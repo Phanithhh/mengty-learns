@@ -1,0 +1,162 @@
+---
+title: "Past continuous + past simple in incident stories"
+description: Show an ongoing background action interrupted by an event during outages and postmortems.
+kind: lesson
+type: tutorial
+level: intermediate
+cefr: B1
+tags: [english, grammar, g3, past-continuous, past-simple, incidents]
+status: stable
+updated: 2026-11-27
+related:
+  - english/g3/past-simple-regular
+  - english/g3/past-perfect
+sources:
+  - title: "Cambridge Dictionary: Past continuous and past simple"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/past-continuous-or-past-simple
+  - title: "British Council: Past continuous and past simple"
+    url: https://learnenglish.britishcouncil.org/grammar/a1-a2-grammar/past-continuous-and-past-simple
+cards:
+  - q: "How do you form the past continuous?"
+    a: "was / were + verb-ing: We were deploying v2.1."
+  - q: "How do past continuous and past simple work together in an incident?"
+    a: "Past continuous sets the background action in progress; past simple marks the sudden event that interrupted it."
+  - q: "Which tense follows 'when' vs 'while' in most incident timelines?"
+    a: "Often: was/were -ing + when + past simple, or while + was/were -ing + past simple."
+  - q: "What if two short past actions happened one after another?"
+    a: "Use past simple for both: We rolled back the release and restarted the pods."
+---
+
+<YouWillLearn
+  items={[
+    "Set the scene in an incident report with was/were + verb-ing",
+    "Mark the interrupting event with past simple",
+    "Use when and while accurately in postmortem timelines",
+  ]}
+/>
+
+<Rule formula="was / were + verb-ing (in progress) + when + past simple (interruption)">
+  Use <strong>past continuous</strong> (<em>was/were + -ing</em>) for an action already in progress at a past moment. Use <strong>past simple</strong> for the shorter event that happened in the middle of it. For sequential steps one after another, use past simple for both.
+</Rule>
+
+## Common mistakes
+
+<Example
+  wrong="We deployed the migration when the database went down."
+  right="We were deploying the migration when the database went down."
+  reason="The deploy was in progress when the outage interrupted it, so use were deploying."
+/>
+
+<Example
+  wrong="The worker was crashing at 14:02."
+  right="The worker crashed at 14:02."
+  reason="A single instant event at 14:02 takes past simple (crashed)."
+/>
+
+<Example
+  wrong="While I tested the API, I was noticing a 500 error."
+  right="While I was testing the API, I noticed a 500 error."
+  reason="Testing was the ongoing background (was testing); noticing was the sudden event (noticed)."
+/>
+
+<Example
+  wrong="The logs were showing errors while we was checking Grafana."
+  right="The logs were showing errors while we were checking Grafana."
+  reason="Plural pronoun we takes were, not was."
+/>
+
+<Example
+  wrong="We were rolling back the release and then we were restarting the pods."
+  right="We rolled back the release and then restarted the pods."
+  reason="Sequential completed steps one after another use past simple."
+/>
+
+<Example
+  wrong="What did you doing when the alert fired?"
+  right="What were you doing when the alert fired?"
+  reason="Past continuous questions invert was/were before the subject (were you doing)."
+/>
+
+## Sentence patterns
+
+<PatternBank
+  patterns={[
+    {
+      pattern: "We were ___ when ___ happened.",
+      example: "We were running the backfill when CPU hit 100%.",
+    },
+    {
+      pattern: "While the job was ___, ___ failed.",
+      example: "While the job was syncing records, the connection timed out.",
+    },
+    {
+      pattern: "At 14:00, traffic was ___.",
+      example: "At 14:00, traffic was growing faster than usual.",
+    },
+    {
+      pattern: "I was checking ___ when I noticed ___.",
+      example: "I was checking the dashboard when I noticed the spike.",
+    },
+    {
+      pattern: "What were you ___ when ___?",
+      example: "What were you testing when the build broke?",
+    },
+    {
+      pattern: "We ___ and then ___.",
+      example: "We drained the node and then replaced the instance.",
+    },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    "Use was/were + -ing for the background action in progress.",
+    "Use past simple for the sudden event that interrupted it.",
+    "Use past simple for sequential steps that happened one after another.",
+  ]}
+/>
+
+<Quiz
+  questions={[
+    {
+      question: "Which sentence describes an interrupted deploy?",
+      options: [
+        { label: "We were deploying v3.1 when the health check failed.", description: "Ongoing deploy (were deploying) + interrupting failure (failed).", correct: true },
+        { label: "We were deploying v3.1 when the health check was failing.", description: "The interrupting event uses past simple." },
+        { label: "We deployed v3.1 when the health check was failing.", description: "The roles of background and interruption are reversed." },
+      ],
+    },
+    {
+      question: "Complete: 'While the script ___ running, memory usage climbed.'",
+      options: [
+        { label: "was", description: "Singular the script takes was + running.", correct: true },
+        { label: "were", description: "Script is singular, so use was." },
+        { label: "did", description: "Past continuous uses was/were, not did." },
+      ],
+    },
+    {
+      question: "Which sentence describes two sequential actions in a fix?",
+      options: [
+        { label: "We reverted the PR and redeployed the service.", description: "Completed steps in order take past simple.", correct: true },
+        { label: "We were reverting the PR and redeploying the service.", description: "Sequential completed actions use past simple." },
+        { label: "We reverted the PR and were redeploy the service.", description: "Were redeploy is not a valid verb form." },
+      ],
+    },
+    {
+      question: "Complete: 'At 09:30, the team ___ reviewing the incident logs.'",
+      options: [
+        { label: "was", description: "Collective singular team in US English takes was.", correct: true },
+        { label: "did", description: "Reviewing needs was/were, not did." },
+        { label: "had", description: "Had + -ing is missing been; past continuous is was reviewing." },
+      ],
+    },
+    {
+      question: "Fix: 'I was open the terminal when the VPN dropped.'",
+      options: [
+        { label: "I was opening the terminal when the VPN dropped.", description: "Use -ing (opening) after was.", correct: true },
+        { label: "I opening the terminal when the VPN dropped.", description: "Include was before opening." },
+        { label: "I was opened the terminal when the VPN dropped.", description: "Active past continuous uses -ing, not -ed." },
+      ],
+    },
+  ]}
+/>

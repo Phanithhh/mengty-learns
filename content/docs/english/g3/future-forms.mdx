@@ -1,0 +1,212 @@
+---
+title: "Future forms: will, going to, present continuous, present simple"
+description: Pick the right future form for instant promises, planned work, scheduled meetings, and release trains.
+kind: lesson
+type: tutorial
+level: intermediate
+cefr: B1
+tags: [english, grammar, g3, future]
+status: stable
+updated: 2026-11-27
+related:
+  - english/g3/future-continuous-and-perfect
+  - english/g3/present-continuous
+sources:
+  - title: "Cambridge Dictionary: Future"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/future
+  - title: "British Council: Talking about the future"
+    url: https://learnenglish.britishcouncil.org/grammar/b1-b2-grammar/future-forms
+cards:
+  - q: "When do you use 'will' for the future?"
+    a: "For instant decisions made right now, offers, promises, and predictions: I'll check the logs now."
+  - q: "When do you use 'be going to'?"
+    a: "For plans and intentions already decided before speaking: We're going to upgrade Node next sprint."
+  - q: "When do you use present continuous for the future?"
+    a: "For confirmed arrangements with a time/place or other people: We're meeting QA at 3 p.m."
+  - q: "When do you use present simple for the future?"
+    a: "For fixed schedules, timetables, and release windows: The maintenance window starts at 02:00 UTC."
+---
+
+<YouWillLearn
+  items={[
+    "Use will for instant decisions, promises, and offers in chat or calls",
+    "Use going to for prior plans and present continuous for booked meetings",
+    "Use present simple for fixed schedules and release times",
+  ]}
+/>
+
+<Rule formula="will (now) · going to (plan) · am/is/are -ing (booked) · present simple (schedule)">
+  English has four common ways to talk about the future, depending on <em>when</em> you decided. Use <strong>will</strong> when you decide or promise at the moment of speaking. Use <strong>going to</strong> for a plan you already made, <strong>present continuous</strong> for a confirmed arrangement, and <strong>present simple</strong> for fixed schedules.
+</Rule>
+
+<DecisionTree
+  id="future-forms-tree"
+  title="Which future form should you use?"
+  caption="Follow the four-step check from fixed schedule down to instant decision."
+  start="q1"
+  nodes={[
+    {
+      id: "q1",
+      label: "Fixed schedule?",
+      question: "Is it on a fixed calendar, timetable, or automated release schedule?",
+      yes: "psim",
+      no: "q2",
+    },
+    {
+      id: "psim",
+      label: "Present simple",
+      result: "Use present simple: The maintenance window starts at 02:00 UTC.",
+    },
+    {
+      id: "q2",
+      label: "Booked / arranged?",
+      question: "Is it a confirmed meeting or deploy slot arranged with other people?",
+      yes: "pcon",
+      no: "q3",
+    },
+    {
+      id: "pcon",
+      label: "Present continuous",
+      result: "Use present continuous: We are deploying v3.0 at 4 p.m.",
+    },
+    {
+      id: "q3",
+      label: "Prior plan?",
+      question: "Did you already decide this plan before speaking?",
+      yes: "going",
+      no: "will",
+    },
+    {
+      id: "going",
+      label: "Use 'going to'",
+      result: "Use going to: We are going to split the monolith next quarter.",
+    },
+    {
+      id: "will",
+      label: "Use 'will'",
+      result: "Use will for instant decisions or promises: I'll check the logs now.",
+    },
+  ]}
+/>
+
+## Common mistakes
+
+<Example
+  wrong="The build is broken! — Wait, I'm going to check the logs right now."
+  right="The build is broken! — Wait, I'll check the logs right now."
+  reason="An instant decision or offer made at the moment of speaking uses will ('ll)."
+/>
+
+<Example
+  wrong="Next quarter, we will migrate to Postgres 16. (decided last month)"
+  right="Next quarter, we're going to migrate to Postgres 16."
+  reason="A plan already decided before the conversation sounds most natural with going to."
+/>
+
+<Example
+  wrong="We'll have a design review with the mobile team tomorrow at 10 a.m."
+  right="We're having a design review with the mobile team tomorrow at 10 a.m."
+  reason="A confirmed meeting on the calendar uses present continuous."
+/>
+
+<Example
+  wrong="The release train will starts at 09:00 UTC every Thursday."
+  right="The release train starts at 09:00 UTC every Thursday."
+  reason="Fixed schedules use present simple, and never put -s after will."
+/>
+
+<Example
+  wrong="I'll to send you the link after standup."
+  right="I'll send you the link after standup."
+  reason="Modal will is followed directly by the base verb without to."
+/>
+
+<Example
+  wrong="Look at that memory graph—the pod will crash."
+  right="Look at that memory graph—the pod is going to crash."
+  reason="For predictions based on clear evidence you can see right now, use going to."
+/>
+
+## Sentence patterns
+
+<PatternBank
+  patterns={[
+    {
+      pattern: "I'll ___ right now.",
+      example: "I'll open a ticket right now.",
+    },
+    {
+      pattern: "Today I'm going to ___.",
+      example: "Today I'm going to add tests for the webhook.",
+    },
+    {
+      pattern: "We're ___ with ___ at ___.",
+      example: "We're pairing with the security team at 2 p.m.",
+    },
+    {
+      pattern: "The ___ starts at ___.",
+      example: "The deployment window starts at 22:00 UTC.",
+    },
+    {
+      pattern: "I promise I won't ___.",
+      example: "I promise I won't merge without your approval.",
+    },
+    {
+      pattern: "Based on the logs, ___ is going to ___.",
+      example: "Based on the logs, the disk is going to fill up tonight.",
+    },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    "Use will ('ll) for instant decisions, offers, and promises made right now.",
+    "Use going to for prior plans and evidence-based predictions.",
+    "Use present continuous for booked meetings and present simple for fixed schedules.",
+  ]}
+/>
+
+<Quiz
+  questions={[
+    {
+      question: "A teammate says: 'The staging API is down.' You reply right away:",
+      options: [
+        { label: "I'll restart the pod now.", description: "Instant offer/decision at the moment of speaking uses will.", correct: true },
+        { label: "I'm restarting the pod next week.", description: "Does not fit an immediate offer." },
+        { label: "I'll to restart the pod now.", description: "Never put to after will." },
+      ],
+    },
+    {
+      question: "Which sentence fits a confirmed calendar meeting?",
+      options: [
+        { label: "We're meeting the infra team at 3 p.m. tomorrow.", description: "Confirmed arrangement uses present continuous.", correct: true },
+        { label: "We meet the infra team at 3 p.m. tomorrow (one-off).", description: "One-off confirmed meetings prefer present continuous." },
+        { label: "We're going to meeting the infra team.", description: "Going to takes base verb, not -ing." },
+      ],
+    },
+    {
+      question: "Which sentence fits a fixed weekly release schedule?",
+      options: [
+        { label: "The weekly release starts at 10:00 UTC.", description: "Timetables and fixed schedules use present simple.", correct: true },
+        { label: "The weekly release is starting at 10:00 UTC every Friday.", description: "Recurring schedules use present simple." },
+        { label: "The weekly release will starts at 10:00 UTC.", description: "Never add -s after will." },
+      ],
+    },
+    {
+      question: "You see CPU at 99% and climbing fast. Which prediction fits best?",
+      options: [
+        { label: "The container is going to OOM-kill soon.", description: "Prediction from present visible evidence uses going to.", correct: true },
+        { label: "The container OOM-kills soon.", description: "Needs going to for an evidence-based prediction." },
+        { label: "The container is OOM-killing yesterday.", description: "Incorrect tense." },
+      ],
+    },
+    {
+      question: "Which standup sentence states your planned work for today?",
+      options: [
+        { label: "Today I'm going to finish the integration tests.", description: "Prior plan for today uses going to.", correct: true },
+        { label: "Today I'm going finish the integration tests.", description: "Include to after going." },
+        { label: "Today I going to finish the integration tests.", description: "Include 'm (am) before going to." },
+      ],
+    },
+  ]}
+/>
