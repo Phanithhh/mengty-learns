@@ -72,6 +72,26 @@ Asynchronous PR reviews catch bugs *after* you spent two days heading down the w
   3. **Person B** takes the keyboard, makes the test pass, and writes the next failing test.
   4. **Take a 5-minute break** at the 45-minute mark.
 
+```typescript
+// Driver writes the failing test first
+type LineItem = { priceCents: number };
+
+it('applies the bulk discount above ten items', () => {
+  const items = Array.from({ length: 11 }, (): LineItem => ({ priceCents: 100 }));
+  expect(totalCents(items)).toBe(990);
+});
+```
+
+```typescript
+// Navigator takes over and writes the smallest implementation that passes
+type LineItem = { priceCents: number };
+
+export function totalCents(items: LineItem[]): number {
+  const subtotal = items.reduce((sum, item) => sum + item.priceCents, 0);
+  return items.length > 10 ? Math.round(subtotal * 0.9) : subtotal;
+}
+```
+
 ## When to pair, mob, or work solo
 
 | Mode | Best for | Avoid for |

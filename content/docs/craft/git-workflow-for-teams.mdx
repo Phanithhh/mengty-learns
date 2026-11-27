@@ -102,6 +102,31 @@ Branching strategy controls how fast your team integrates work. Long-lived branc
   3. Wire UI behind the same flag and test in staging.
   4. Turn the flag on for 10% -> 100% of users, then remove the old code.
 
+```typescript
+// Before: three weeks of work on feature/new-billing, merged all at once
+type BillingClient = { charge(id: string): Promise<void> };
+
+export async function chargeCustomer(id: string, next: BillingClient): Promise<void> {
+  return next.charge(id);
+}
+```
+
+```typescript
+// After: each slice lands on main behind a flag, so main stays releasable
+type BillingClient = { charge(id: string): Promise<void> };
+
+const newBillingEnabled = process.env.ENABLE_NEW_BILLING === 'true';
+
+export async function chargeCustomer(
+  id: string,
+  legacy: BillingClient,
+  next: BillingClient,
+): Promise<void> {
+  const client = newBillingEnabled ? next : legacy;
+  return client.charge(id);
+}
+```
+
 ## Gotchas
 
 - **Trunk-based without CI:** Merging daily into `main` without automated lint, typecheck, and tests breaks `main` for the entire team.
