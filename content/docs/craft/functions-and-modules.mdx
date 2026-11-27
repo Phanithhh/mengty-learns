@@ -1,0 +1,152 @@
+---
+title: "Functions and Modules That Read Well"
+description: Keep functions focused with shallow nesting, early returns, and narrow module boundaries.
+updated: "2026-11-27"
+verified: "2026-11-27"
+kind: note
+type: explanation
+level: beginner
+tags: [craft, functions, modules, guard-clauses, typescript]
+tested_with:
+  typescript: "5.x"
+cards:
+  - q: "How do guard clauses improve function readability?"
+    a: "They handle invalid inputs or edge cases at the top and return early, leaving the main path unindented and easy to scan."
+  - q: "What is a 'deep module' according to John Ousterhout?"
+    a: "A module with a small, simple public interface that hides significant implementation complexity behind it."
+  - q: "Why should you avoid boolean flag parameters like save(user, true)?"
+    a: "At call sites, true has no visible meaning; separate functions or an options object make intent explicit."
+  - q: "When does extracting a tiny helper function hurt readability instead of helping?"
+    a: "When the helper adds indirection without hiding complexity, forcing readers to jump around for a one-line expression."
+related:
+  - craft/naming-things
+  - craft/refactoring-safely
+  - design/solid
+sources:
+  - title: "A Philosophy of Software Design (John Ousterhout, Ch. 4: Modules Should Be Deep)"
+    url: https://web.stanford.edu/~ouster/cgi-bin/book.php
+  - title: "Refactoring (Martin Fowler: Replace Nested Conditional with Guard Clauses)"
+    url: https://refactoring.com/catalog/replaceNestedConditionalWithGuardClauses.html
+---
+
+## TL;DR
+
+Functions read well when edge cases exit early at the top and the main path stays flat. Modules read well when they expose a small, clear surface and keep internal details private.
+
+<YouWillLearn
+  items={[
+    "Flatten nested if-else trees using early returns (guard clauses)",
+    "Replace mysterious boolean flags with explicit options or separate functions",
+    "Design deep modules with narrow public exports",
+  ]}
+/>
+
+<OnePicture
+  id="functions-modules-overview"
+  title="Anatomy of a readable function"
+  caption="Validate and exit early at the top so the happy path stays at one indentation level."
+  nodes={[
+    { id: "input", label: "Validate inputs", subtitle: "Guard clauses", category: "client" },
+    { id: "early", label: "Early return", subtitle: "Exit on edge case", category: "edge" },
+    { id: "core", label: "Happy path", subtitle: "Flat main logic", category: "service" },
+    { id: "output", label: "Clear return", subtitle: "Single shape", category: "concrete" },
+  ]}
+  edges={[
+    { from: "input", to: "early", kind: "response", label: "invalid" },
+    { from: "input", to: "core", kind: "request", label: "valid" },
+    { from: "core", to: "output", kind: "request" },
+  ]}
+/>
+
+## Why it matters
+
+Deeply nested `if` blocks force readers to hold three or four active conditions in working memory before reaching the actual work.
+
+Similarly, modules that export dozens of tiny helpers leak their internal structure, making any refactor break callers across the codebase.
+
+## Before and after: guard clauses
+
+Here is a payout calculation with nested conditionals. The reader has to trace every `else` branch to know what happens for an active account.
+
+```typescript
+// Before: arrow-shaped nesting hides the normal case
+function calculatePayout(account: { isActive: boolean; balanceCents: number; isFrozen: boolean }): number {
+  if (account.isActive) {
+    if (!account.isFrozen) {
+      if (account.balanceCents > 0) {
+        return account.balanceCents;
+      } else {
+        return 0;
+      }
+    } else {
+      return 0;
+    }
+  } else {
+    return 0;
+  }
+}
+```
+
+```typescript
+// After: guard clauses handle edge cases first, leaving the main return flat
+function calculatePayout(account: { isActive: boolean; balanceCents: number; isFrozen: boolean }): number {
+  if (!account.isActive || account.isFrozen) {
+    return 0;
+  }
+  if (account.balanceCents <= 0) {
+    return 0;
+  }
+  return account.balanceCents;
+}
+```
+
+## Keep module interfaces small
+
+A module should hide complexity behind a narrow public API:
+
+- **Export only what callers need:** Keep parsing helpers, retry constants, and internal types unexported.
+- **Avoid boolean flags in parameters:** `formatDate(date, true)` forces readers to check the signature. Use `formatDateIso(date)` and `formatDateShort(date)`, or an options object `{ format: 'iso' }`.
+- **Keep pure logic separate from I/O:** Parsing, validation, and pricing rules are trivial to unit-test when they do not call `fetch` or read the database directly.
+
+## Gotchas
+
+- **Over-splitting into micro-functions:** Breaking a 15-line function into five 3-line private helpers often makes the code harder to follow because readers must jump between definitions. Extract a helper only when it has a clear standalone job or removes real duplication.
+- **Barrel files (`index.ts`) re-exporting everything:** Re-exporting internal helpers makes circular imports more likely and hides which symbols are actually public.
+- **Mutating input arguments:** Changing fields on an object passed into a helper surprises callers. Return a new object or value instead.
+
+## Production checklist
+
+- [ ] Guard clauses handle invalid states at the top of the function.
+- [ ] Nesting stays at two levels or fewer in business logic.
+- [ ] No mystery boolean arguments at call sites; use named options or distinct functions.
+- [ ] Module exports only its public contract; internal helpers remain private.
+
+<KeyTakeaways
+  items={[
+    "Return early on invalid or edge-case inputs so the happy path stays unindented.",
+    "Aim for deep modules: simple public functions hiding complex internal work.",
+    "Replace boolean flag arguments with explicit options or separate functions.",
+    "Only extract a helper when it simplifies the caller or eliminates real duplication.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "What is the main benefit of placing guard clauses at the top of a function?",
+    options: [
+      { label: "It keeps the main logic flat and reduces mental load", description: "Readers do not need to track nested else branches.", correct: true },
+      { label: "It makes the compiled JavaScript file smaller", description: "Readability, not bundle size, is the goal." },
+      { label: "It is required by TypeScript strict mode", description: "TypeScript allows nested blocks; guard clauses are a readability pattern." }
+    ]
+  },
+  {
+    question: "Which call site is easiest to understand without opening the function definition?",
+    options: [
+      { label: "exportUsers({ includeArchived: false })", description: "The option name states what the boolean controls.", correct: true },
+      { label: "exportUsers(false)", description: "The reader cannot tell what false means." },
+      { label: "exportUsers(0)", description: "Numeric flags are even less clear than booleans." }
+    ]
+  }
+]} />

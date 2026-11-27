@@ -1,0 +1,143 @@
+---
+title: "Comments That Earn Their Place"
+description: Write comments that explain why a decision exists or warn of non-obvious constraints, instead of narrating what the code already says.
+updated: "2026-11-27"
+verified: "2026-11-27"
+kind: note
+type: explanation
+level: beginner
+tags: [craft, comments, documentation, maintainability]
+tested_with:
+  typescript: "5.x"
+cards:
+  - q: "What question should a good inline comment answer?"
+    a: "Why the code does something this way, or what external constraint makes a simpler approach unsafe."
+  - q: "Why are comments that restate the code harmful?"
+    a: "They add visual noise and often go stale when the code changes, actively misleading future readers."
+  - q: "What should a TODO comment always include?"
+    a: "A specific owner or ticket reference and the condition under which it can be resolved or removed."
+  - q: "When is a JSDoc comment worth writing?"
+    a: "On exported functions, types, and public APIs to document contracts, invariants, units, and edge cases."
+related:
+  - craft/naming-things
+  - craft/functions-and-modules
+  - process/adr
+sources:
+  - title: "A Philosophy of Software Design (John Ousterhout, Ch. 13: Comments Should Describe Things That Aren't Obvious from the Code)"
+    url: https://web.stanford.edu/~ouster/cgi-bin/book.php
+  - title: "Google Technical Writing One: Clear Sentences"
+    url: https://developers.google.com/tech-writing/one
+---
+
+## TL;DR
+
+Code already shows *what* happens and *how*. Comments earn their place when they explain *why* a non-obvious choice was made, document a public contract, or warn about an external constraint.
+
+<YouWillLearn
+  items={[
+    "Spot and delete noisy comments that merely repeat the syntax",
+    "Write concise 'why' comments for workarounds, ordering, and invariants",
+    "Document public module contracts and actionable TODOs",
+  ]}
+/>
+
+<OnePicture
+  id="comments-value-filter"
+  title="Should you write this comment?"
+  caption="Keep comments that explain intent, invariants, or external constraints; delete syntax narration."
+  nodes={[
+    { id: "need", label: "Reader question", subtitle: "What is unclear?", category: "client" },
+    { id: "what", label: "What it does", subtitle: "Rename code instead", category: "abstraction" },
+    { id: "why", label: "Why / constraint", subtitle: "External rule", category: "service" },
+    { id: "keep", label: "Keep comment", subtitle: "Adds real context", category: "concrete" },
+  ]}
+  edges={[
+    { from: "need", to: "what", kind: "response", label: "obvious" },
+    { from: "need", to: "why", kind: "request", label: "hidden" },
+    { from: "why", to: "keep", kind: "request" },
+  ]}
+/>
+
+## Why it matters
+
+Stale comments are worse than no comments. When a developer changes a condition without updating the comment above it, the next engineer trusts the comment and introduces a bug.
+
+On the other hand, deleting *all* comments leaves future maintainers guessing why a weird `setTimeout(..., 0)` or a specific sort order is there—and they might "clean it up" and break production.
+
+## Before and after: what vs why
+
+In the "before" example, the comments repeat TypeScript syntax line by line. In the "after" example, clear naming replaces the noise, and one short comment explains the external billing rule.
+
+```typescript
+// Before: narrating obvious syntax
+// Loop through items
+for (const item of items) {
+  // Add price multiplied by quantity to total
+  total += item.price * item.qty;
+}
+// Round to 2 decimal places
+return Math.round(total * 100) / 100;
+```
+
+```typescript
+// After: code states what happens; comment explains the billing invariant
+const subtotalCents = items.reduce(
+  (sum, item) => sum + item.unitPriceCents * item.quantity,
+  0,
+);
+
+// Payment gateway requires integer cents rounded half-up per invoice, not per line item.
+return Math.round(subtotalCents);
+```
+
+## Four kinds of comments that earn their place
+
+| Comment type | Example | Why it helps |
+|---|---|---|
+| **External constraint** | `// Stripe webhooks may arrive out of order; ignore older timestamps.` | Prevents someone from removing a crucial guard |
+| **Performance trade-off** | `// Build a Set once (O(n)) instead of nested .includes() (O(n^2)).` | Explains extra setup code |
+| **Public API contract** | JSDoc on exported functions noting units or thrown errors | Shows up in IDE hover tooltips |
+| **Tracked TODO** | `// TODO(ENG-412): remove fallback after v2 mobile clients reach 99%.` | Gives a clear removal trigger |
+
+## Gotchas
+
+- **Commented-out code:** Delete dead code instead of commenting it out. Git history keeps every old version if you ever need it back.
+- **Unanchored TODOs:** A bare `// TODO: fix later` sits in the codebase for years. Always attach a ticket ID or concrete condition.
+- **Using comments to excuse messy code:** If you need a paragraph to explain a complicated expression, extract a well-named helper function first.
+
+## Production checklist
+
+- [ ] No commented-out code blocks remain in the diff.
+- [ ] Every inline comment explains *why* or warns of a constraint, not *what*.
+- [ ] Every `TODO` includes a ticket or clear condition.
+- [ ] Exported functions with non-obvious invariants or units have short JSDoc notes.
+
+<KeyTakeaways
+  items={[
+    "Let clear variable and function names show what the code does.",
+    "Use comments to capture why a choice was made or what external constraint applies.",
+    "Delete commented-out code; rely on Git history instead.",
+    "Attach a ticket or condition to every TODO comment.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "Which inline comment adds real value?",
+    options: [
+      { label: "// Retry 429s only; 400s indicate a bad payload and will never succeed.", description: "Explains the reasoning behind the branch condition.", correct: true },
+      { label: "// Check if status is 429", description: "Restates the if statement right below it." },
+      { label: "// Increment counter by 1", description: "Narrates basic syntax." }
+    ]
+  },
+  {
+    question: "What should you do with old code you no longer need?",
+    options: [
+      { label: "Delete it and rely on Git history if you need it later", description: "Commented-out code clutters searches and confuses readers.", correct: true },
+      { label: "Comment it out with a date", description: "Dead code rarely gets cleaned up and rots quickly." },
+      { label: "Wrap it in if (false)", description: "Still adds dead code to the file." }
+    ]
+  }
+]} />

@@ -1,5 +1,11 @@
 {
   "title": "Coding craft",
   "icon": "craft",
-  "pages": ["index"]
+  "pages": [
+    "index",
+    "naming-things",
+    "functions-and-modules",
+    "comments-that-earn-their-place",
+    "error-handling-patterns"
+  ]
 }

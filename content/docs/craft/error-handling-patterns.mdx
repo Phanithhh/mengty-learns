@@ -1,0 +1,153 @@
+---
+title: "Error Handling Patterns"
+description: Handle expected failures explicitly at boundaries, preserve context when wrapping errors, and never swallow failures silently.
+updated: "2026-11-27"
+verified: "2026-11-27"
+kind: note
+type: how-to
+level: intermediate
+tags: [craft, error-handling, typescript, reliability]
+tested_with:
+  typescript: "5.x"
+cards:
+  - q: "What is the difference between expected errors and unexpected bugs?"
+    a: "Expected errors (invalid input, 404, timeout) should be handled and surfaced cleanly; unexpected bugs should fail fast, log context, and trigger alerts."
+  - q: "Why should you pass { cause: err } when wrapping a caught error in JavaScript/TypeScript?"
+    a: "It preserves the original stack trace and root error for debugging while letting you add higher-level context."
+  - q: "What is wrong with an empty catch (err) {} block?"
+    a: "It hides failures silently, making downstream crashes and corrupted state much harder to diagnose."
+  - q: "Where should errors be caught and translated into HTTP responses or UI messages?"
+    a: "At system boundaries (route handlers, CLI entry points, job runners) rather than deep inside domain helpers."
+related:
+  - craft/functions-and-modules
+  - craft/debugging-method
+  - foundations/observability
+sources:
+  - title: "MDN Web Docs: Error cause"
+    url: https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Error/cause
+  - title: "TypeScript Handbook: Narrowing"
+    url: https://www.typescriptlang.org/docs/handbook/2/narrowing.html
+  - title: "Google SRE Book: Addressing Cascading Failures"
+    url: https://sre.google/sre-book/addressing-cascading-failures/
+---
+
+## TL;DR
+
+Validate inputs at boundaries, handle expected failures explicitly (using discriminated results or typed errors), preserve `{ cause }` when rethrowing, and never swallow an error in a silent `catch` block.
+
+<YouWillLearn
+  items={[
+    "Distinguish expected domain failures from unexpected crashes",
+    "Model expected failures cleanly in TypeScript with discriminated unions",
+    "Wrap errors with { cause } so stack traces and context stay intact",
+  ]}
+/>
+
+<OnePicture
+  id="error-handling-boundary"
+  title="Errors across layers"
+  caption="Validate at the boundary, keep domain logic explicit, and translate errors once at the edge."
+  nodes={[
+    { id: "edge", label: "Boundary", subtitle: "HTTP / CLI input", category: "edge" },
+    { id: "domain", label: "Domain logic", subtitle: "Typed Result / Error", category: "service" },
+    { id: "upstream", label: "External I/O", subtitle: "DB / API call", category: "external" },
+    { id: "response", label: "Mapped output", subtitle: "4xx or 500 + log", category: "concrete" },
+  ]}
+  edges={[
+    { from: "edge", to: "domain", kind: "request" },
+    { from: "domain", to: "upstream", kind: "request" },
+    { from: "upstream", to: "domain", kind: "error", label: "wrap cause" },
+    { from: "domain", to: "response", kind: "response" },
+  ]}
+/>
+
+## Why it matters
+
+Poor error handling creates two expensive failures: silent data corruption when errors are swallowed, and hours of blind debugging when a generic `"Something went wrong"` hides the real stack trace.
+
+## Before and after: silent catch vs explicit result
+
+In the "before" snippet, a network failure and a malformed JSON response both return `null`, hiding the difference between a missing record and a broken upstream service.
+
+```typescript
+// Before: swallows failures and loses the reason
+async function loadUser(id: string): Promise<{ id: string; email: string } | null> {
+  try {
+    const res = await fetch(`/api/users/${id}`);
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+```
+
+```typescript
+// After: expected 404 is explicit; unexpected failures preserve cause
+type LoadUserResult =
+  | { ok: true; user: { id: string; email: string } }
+  | { ok: false; reason: 'not_found' };
+
+async function loadUser(id: string): Promise<LoadUserResult> {
+  const res = await fetch(`/api/users/${id}`);
+  if (res.status === 404) {
+    return { ok: false, reason: 'not_found' };
+  }
+  if (!res.ok) {
+    throw new Error(`User lookup failed with HTTP ${res.status}`, {
+      cause: { userId: id, status: res.status },
+    });
+  }
+  const user = (await res.json()) as { id: string; email: string };
+  return { ok: true, user };
+}
+```
+
+## Practical patterns
+
+1. **Validate at the edge:** Parse request bodies and environment variables once at startup or in the route handler. Internal functions can then trust their types.
+2. **Use `{ cause }` when wrapping:** `throw new Error('Failed to sync invoice', { cause: err })` keeps the original error chain intact for logs.
+3. **Log once, at the boundary:** If a helper logs an error *and* rethrows it, every layer logs the same stack trace, flooding your log viewer. Let the boundary handler log and map to a status code.
+4. **Return actionable messages to users:** Never leak raw SQL errors or stack traces to clients, but tell them what they can fix (e.g., `"Email is already registered"`).
+
+## Gotchas
+
+- **Assuming `err` is always an `Error`:** In TypeScript (`useUnknownInCatchVariables`), `catch (err)` types `err` as `unknown`. Narrow with `err instanceof Error ? err.message : String(err)`.
+- **Catching too broadly:** Wrapping a 100-line function in one `try/catch` catches unrelated `TypeError`s and treats them like a network timeout. Keep `try` blocks tight around the I/O call.
+- **Retrying non-idempotent writes blindly:** Retrying a `POST /payments` call on timeout without an idempotency key can charge a customer twice.
+
+## Production checklist
+
+- [ ] No empty `catch` blocks exist; every catch handles, wraps, or rethrows.
+- [ ] Caught `unknown` values are narrowed safely before reading `.message`.
+- [ ] Wrapped errors pass `{ cause: err }` to preserve root context.
+- [ ] Boundary handlers map expected errors to 4xx responses and log unexpected 5xx errors once.
+
+<KeyTakeaways
+  items={[
+    "Separate expected domain outcomes (404, validation) from unexpected failures.",
+    "Use discriminated unions ({ ok: true } | { ok: false }) for common expected outcomes.",
+    "Wrap rethrown errors with { cause } and log once at the system boundary.",
+    "Narrow catch (err: unknown) values before accessing Error properties.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "Why should you pass { cause: err } when throwing a new Error inside a catch block?",
+    options: [
+      { label: "It preserves the original error and stack trace alongside the new context", description: "Debugging tools and loggers can inspect the full cause chain.", correct: true },
+      { label: "It automatically retries the failed operation", description: "Error cause only attaches metadata; it does not retry." },
+      { label: "It suppresses the error in production logs", description: "It enriches the error rather than hiding it." }
+    ]
+  },
+  {
+    question: "Where should an application log an unexpected error and turn it into an HTTP 500 response?",
+    options: [
+      { label: "At the top-level route or request boundary", description: "Logging once at the boundary avoids duplicate log noise.", correct: true },
+      { label: "Inside every helper function that touches the database", description: "Logging at every layer produces duplicate stack traces." },
+      { label: "Never—let the process crash on every bad request", description: "A single bad request should return 500, not crash the server." }
+    ]
+  }
+]} />
