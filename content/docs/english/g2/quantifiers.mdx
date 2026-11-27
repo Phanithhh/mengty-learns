@@ -1,0 +1,168 @@
+---
+title: "Quantifiers: some, any, much, many, a few, a little, enough"
+description: Talk accurately about counts, latency, memory, and remaining work using the right quantifiers.
+kind: lesson
+type: tutorial
+level: beginner
+cefr: A2
+tags: [english, grammar, g2, quantifiers]
+status: stable
+updated: 2026-11-27
+related:
+  - english/g2/countable-uncountable-nouns
+  - english/g2/plural-s-sounds
+sources:
+  - title: "Cambridge Dictionary: Quantifiers"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/quantifiers
+  - title: "British Council: Quantifiers"
+    url: https://learnenglish.britishcouncil.org/grammar/english-grammar-reference/quantifiers
+cards:
+  - q: "When do you use 'many' and 'a few' vs 'much' and 'a little'?"
+    a: "Use many / a few with plural countable nouns (bugs, tests). Use much / a little with uncountable nouns (time, memory)."
+  - q: "What is the difference between 'a few' and 'few'?"
+    a: "'A few' is positive (enough to be useful: a few tests). 'Few' is negative (almost none: few engineers know this legacy script)."
+  - q: "Where does 'enough' go before a noun vs after an adjective?"
+    a: "Before a noun (enough memory), and after an adjective (fast enough)."
+  - q: "When do you use 'some' vs 'any'?"
+    a: "Use some in positive statements and offers; use any in negatives and most questions."
+---
+
+<YouWillLearn
+  items={[
+    "Match quantifiers to plural countable vs uncountable tech nouns",
+    "Distinguish positive 'a few / a little' from negative 'few / little'",
+    "Place 'enough' before nouns and after adjectives",
+  ]}
+/>
+
+<Rule formula="many / (a) few + plural noun · much / (a) little + uncountable noun">
+  Use <strong>many</strong> and <strong>(a) few</strong> with plural countable nouns like <em>tests</em> or <em>retries</em>. Use <strong>much</strong> and <strong>(a) little</strong> with uncountable nouns like <em>memory</em> or <em>traffic</em>. Put <strong>enough</strong> <em>before</em> nouns (<em>enough CPU</em>) and <em>after</em> adjectives (<em>fast enough</em>).
+</Rule>
+
+## Common mistakes
+
+<Example
+  wrong="We don't have many time before the release."
+  right="We don't have much time before the release."
+  reason="Time is uncountable here, so use much, not many."
+/>
+
+<Example
+  wrong="There isn't much bugs left in the backlog."
+  right="There aren't many bugs left in the backlog."
+  reason="Bugs is plural countable, so use aren't many."
+/>
+
+<Example
+  wrong="The container doesn't have memory enough."
+  right="The container doesn't have enough memory."
+  reason="Put enough before a noun (enough memory)."
+/>
+
+<Example
+  wrong="The query isn't enough fast for production."
+  right="The query isn't fast enough for production."
+  reason="Put enough after an adjective (fast enough)."
+/>
+
+<Example
+  wrong="We didn't find some errors in the logs."
+  right="We didn't find any errors in the logs."
+  reason="Use any in negative statements instead of some."
+/>
+
+<Example
+  wrong="I need a little minutes to check the diff."
+  right="I need a few minutes to check the diff."
+  reason="Minutes is plural countable, so use a few, not a little."
+/>
+
+<Example
+  wrong="We have few time, so let's start."
+  right="We have a little time, so let's start."
+  reason="A little means some positive time; bare few goes with plural nouns and sounds negative."
+/>
+
+## Sentence patterns
+
+<PatternBank
+  patterns={[
+    {
+      pattern: "We don't have much ___ left.",
+      example: "We don't have much disk space left.",
+    },
+    {
+      pattern: "There aren't many ___ in this module.",
+      example: "There aren't many tests in this module.",
+    },
+    {
+      pattern: "I have a few ___ about ___.",
+      example: "I have a few questions about the schema.",
+    },
+    {
+      pattern: "We need a little more ___ for ___.",
+      example: "We need a little more context for this ticket.",
+    },
+    {
+      pattern: "The service doesn't have enough ___.",
+      example: "The service doesn't have enough memory.",
+    },
+    {
+      pattern: "Is the response ___ enough?",
+      example: "Is the response fast enough for mobile users?",
+    },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    "Pair many / a few with plural nouns, and much / a little with uncountable nouns.",
+    "Use some in positive statements and any in negatives and open questions.",
+    "Put enough before nouns (enough RAM) and after adjectives (stable enough).",
+  ]}
+/>
+
+<Quiz
+  questions={[
+    {
+      question: "Which sentence uses 'much' and 'many' correctly?",
+      options: [
+        { label: "We don't have much traffic, and there aren't many errors.", description: "Uncountable traffic takes much; plural errors takes many.", correct: true },
+        { label: "We don't have many traffic, and there aren't much errors.", description: "Traffic is uncountable and errors is plural countable." },
+        { label: "We don't have much traffic, and there isn't many error.", description: "Many requires plural errors and aren't." },
+      ],
+    },
+    {
+      question: "Choose the sentence with the right 'enough' placement.",
+      options: [
+        { label: "The worker isn't fast enough, and it lacks enough memory.", description: "After adjective fast, before noun memory.", correct: true },
+        { label: "The worker isn't enough fast, and it lacks memory enough.", description: "Both placements of enough are reversed." },
+        { label: "The worker isn't fast enough, and it lacks memory enough.", description: "Enough goes before nouns." },
+      ],
+    },
+    {
+      question: "Complete: 'Can you share ___ examples from the log?'",
+      options: [
+        { label: "a few", description: "Examples is plural countable, so use a few.", correct: true },
+        { label: "a little", description: "A little is only for uncountable nouns." },
+        { label: "much", description: "Much is only for uncountable nouns." },
+      ],
+    },
+    {
+      question: "Which negative statement is correct?",
+      options: [
+        { label: "The linter didn't report any warnings.", description: "Negative statements use any.", correct: true },
+        { label: "The linter didn't report some warnings.", description: "Use any instead of some in negative sentences." },
+        { label: "The linter didn't report no warnings.", description: "Avoid double negatives." },
+      ],
+    },
+    {
+      question: "What does 'Few engineers use that flag' mean?",
+      options: [
+        { label: "Almost no engineers use it.", description: "Bare few (without a) emphasizes a very small number.", correct: true },
+        { label: "Several engineers use it happily.", description: "That would be a few engineers." },
+        { label: "All engineers use it.", description: "Few means almost none." },
+      ],
+    },
+  ]}
+/>

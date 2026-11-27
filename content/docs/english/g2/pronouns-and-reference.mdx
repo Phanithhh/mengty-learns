@@ -1,0 +1,162 @@
+---
+title: "Pronouns and it, this, that for referring back"
+description: Keep pronouns clear in docs and PRs so readers always know what it, they, this, or that refers to.
+kind: lesson
+type: tutorial
+level: beginner
+cefr: A2
+tags: [english, grammar, g2, pronouns, technical-writing]
+status: stable
+updated: 2026-11-27
+related:
+  - english/g2/possessives
+  - english/g1/verb-be
+sources:
+  - title: "Cambridge Dictionary: Pronouns"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/pronouns
+  - title: "Google Technical Writing: Clear pronouns"
+    url: https://developers.google.com/tech-writing/one/clear-sentences
+cards:
+  - q: "What is the number-one rule for using pronouns like 'it' or 'they' in docs?"
+    a: "Make sure the pronoun clearly points to one specific noun before it (its antecedent)."
+  - q: "When do you use 'it' vs 'they'?"
+    a: "Use it for a singular thing or uncountable noun (the cache -> it); use they/them for plural nouns (the tests -> they)."
+  - q: "How do you avoid an unclear 'this' at the start of a sentence?"
+    a: "Add a noun right after 'this': Instead of 'This breaks CI', write 'This change breaks CI'."
+  - q: "What is wrong with 'The API returns JSON, it is fast'?"
+    a: "That is a comma splice, and it is unclear whether 'it' means the API or JSON. Split or clarify."
+---
+
+<YouWillLearn
+  items={[
+    "Match it/its with singular nouns and they/them/their with plural nouns",
+    "Fix vague 'this' by adding a clear noun (this change, this error)",
+    "Avoid ambiguous pronouns when two nouns appear in the previous sentence",
+  ]}
+/>
+
+<Rule formula="Singular noun -> it · Plural noun -> they · Vague idea -> this + Noun">
+  Pronouns replace nouns so you do not repeat yourself. Always match number: <strong>it</strong> for one service or uncountable <em>data</em>, and <strong>they/them</strong> for plural <em>pods</em> or <em>logs</em>. In technical writing, follow a standalone <strong>this</strong> or <strong>that</strong> with a noun (<em>this change</em>, <em>that timeout</em>) so the reader never has to guess.
+</Rule>
+
+## Common mistakes
+
+<Example
+  wrong="The tests failed, so I need to rerun it."
+  right="The tests failed, so I need to rerun them."
+  reason="Tests is plural, so use them, not singular it."
+/>
+
+<Example
+  wrong="We added a cache to the API. This improved latency."
+  right="We added a cache to the API. This change improved latency."
+  reason="Add a noun after this (this change) so the reference is unmistakable."
+/>
+
+<Example
+  wrong="The script reads the config file, and it is outdated."
+  right="The script reads the config file, which is outdated."
+  reason="In the original sentence, it could mean either the script or the config file."
+/>
+
+<Example
+  wrong="The service logs errors to stdout, and they helps us debug."
+  right="The service logs errors to stdout, and they help us debug."
+  reason="Plural they takes the plural verb help (no -s)."
+/>
+
+<Example
+  wrong="Me and Sokha reviewed the PR."
+  right="Sokha and I reviewed the PR."
+  reason="Use subject pronoun I (not me) when you are doing the action, and put yourself second."
+/>
+
+<Example
+  wrong="Please send the trace to Sokha and I."
+  right="Please send the trace to Sokha and me."
+  reason="After a preposition (to), use object pronoun me, not I."
+/>
+
+## Sentence patterns
+
+<PatternBank
+  patterns={[
+    {
+      pattern: "We updated the ___, and it now ___.",
+      example: "We updated the parser, and it now handles empty arrays.",
+    },
+    {
+      pattern: "The ___ failed, so we reran them.",
+      example: "The end-to-end tests failed, so we reran them.",
+    },
+    {
+      pattern: "This ___ fixes the ___ issue.",
+      example: "This patch fixes the memory leak issue.",
+    },
+    {
+      pattern: "That ___ happens when ___.",
+      example: "That error happens when the token expires.",
+    },
+    {
+      pattern: "Please assign the ticket to ___ and me.",
+      example: "Please assign the ticket to Dara and me.",
+    },
+    {
+      pattern: "___ and I are pairing on ___.",
+      example: "Dara and I are pairing on the migration.",
+    },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    "Match singular nouns with it and plural nouns with they/them.",
+    "Pair this or that with a clear noun (this update, that error) in docs and PRs.",
+    "Use I as a subject ('Dara and I') and me after prepositions ('to Dara and me').",
+  ]}
+/>
+
+<Quiz
+  questions={[
+    {
+      question: "Which sentence fixes the vague 'this'?",
+      options: [
+        { label: "We indexed the email column. This change cut query time in half.", description: "Adding change after This makes the reference crystal clear.", correct: true },
+        { label: "We indexed the email column. This cut query time in half.", description: "Bare This is slightly vague in technical writing." },
+        { label: "We indexed the email column. It cut they in half.", description: "Wrong object pronoun." },
+      ],
+    },
+    {
+      question: "Complete: 'The containers crashed, so Kubernetes restarted ___.'",
+      options: [
+        { label: "them", description: "Plural containers takes object pronoun them.", correct: true },
+        { label: "it", description: "Containers is plural, not singular." },
+        { label: "they", description: "After a verb (restarted), use object pronoun them, not subject they." },
+      ],
+    },
+    {
+      question: "Choose the correct subject pronoun.",
+      options: [
+        { label: "Lina and I will deploy the release.", description: "Use subject pronoun I before the verb.", correct: true },
+        { label: "Lina and me will deploy the release.", description: "Me is an object pronoun, not a subject." },
+        { label: "Me and Lina will deploy the release.", description: "Use Lina and I." },
+      ],
+    },
+    {
+      question: "Choose the correct object pronoun after 'with'.",
+      options: [
+        { label: "Share the credentials with Lina and me.", description: "After preposition with, use object pronoun me.", correct: true },
+        { label: "Share the credentials with Lina and I.", description: "I is for subjects, not after prepositions." },
+        { label: "Share the credentials with Lina and myself.", description: "Use me instead of myself here." },
+      ],
+    },
+    {
+      question: "Complete: 'The feedback was clear, and ___ helped us simplify the UI.'",
+      options: [
+        { label: "it", description: "Feedback is uncountable and takes singular it.", correct: true },
+        { label: "they", description: "Uncountable nouns take it, not they." },
+        { label: "them", description: "Singular uncountable subject takes it." },
+      ],
+    },
+  ]}
+/>
