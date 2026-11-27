@@ -1,0 +1,142 @@
+---
+title: "Saying No and Negotiating Scope"
+description: Protect quality and timelines by saying yes to the goal while trading off scope, timeline, or resources with clear options.
+updated: "2026-11-27"
+verified: "2026-11-27"
+kind: note
+type: how-to
+level: intermediate
+tags: [communication, scope, negotiation, prioritization]
+tested_with:
+  framework: "Scope / Time / Quality Trade-off"
+cards:
+  - q: "Why is 'Yes, if...' usually more effective than a flat 'No' when negotiating scope?"
+    a: "It shows alignment with the requester's goal while making the real cost (delaying another item or cutting scope) explicit."
+  - q: "What three levers can you trade when a new urgent request arrives mid-sprint?"
+    a: "Scope (what ships), timeline (when it ships), or capacity (what gets paused or who helps)."
+  - q: "What happens when an engineer quietly says 'Yes' to everything without adjusting scope?"
+    a: "Quality drops, tests get skipped, and the original deadline slips anyway—creating surprise instead of trust."
+  - q: "How should you end a scope negotiation?"
+    a: "Confirm the agreed trade-off in writing (what moves in, what moves out, and the new ETA) in the ticket or channel."
+related:
+  - communication/presenting-to-non-technical-people
+  - communication/async-status-updates
+  - process/estimation-and-prioritization
+sources:
+  - title: "Google re:Work: Manager Communication"
+    url: https://rework.withgoogle.com/en/guides/managers-develop-and-support-your-team
+  - title: "Google SRE Book: Service Level Objectives (Error Budgets & Prioritization)"
+    url: https://sre.google/sre-book/service-level-objectives/
+---
+
+## TL;DR
+
+Saying no to unscheduled work is not being unhelpful—it is protecting existing commitments. Use **"Yes, if..."** to align on the goal and ask the stakeholder to pick which scope or deadline moves.
+
+<YouWillLearn
+  items={[
+    "Replace defensive refusals with 'Yes, if...' trade-off options",
+    "Ask stakeholders to choose what gets paused when urgent work arrives",
+    "Lock in scope changes in writing so expectations never drift",
+  ]}
+/>
+
+<OnePicture
+  id="scope-negotiation-tradeoff"
+  title="Handling an urgent mid-sprint request"
+  caption="Align on the goal, show the real capacity cost, and let the owner pick the trade-off."
+  nodes={[
+    { id: "req", label: "New request", subtitle: "Urgent ask arrives", category: "client" },
+    { id: "cost", label: "Show capacity", subtitle: "Current sprint full", category: "edge" },
+    { id: "opts", label: "Offer options", subtitle: "Cut, swap, or delay", category: "abstraction" },
+    { id: "lock", label: "Confirm choice", subtitle: "Write down ETA", category: "concrete" },
+  ]}
+  edges={[
+    { from: "req", to: "cost", kind: "request" },
+    { from: "cost", to: "opts", kind: "request" },
+    { from: "opts", to: "lock", kind: "request" },
+  ]}
+/>
+
+## Why it matters
+
+Quietly accepting extra work without dropping anything looks cooperative on Monday and turns into missed deadlines and burnout by Friday. Stakeholders respect engineers who surface trade-offs early.
+
+## Dialogue: negotiating a mid-sprint request
+
+<Dialogue
+  title="Adding CSV export before a Friday demo"
+  speakers={["PM", "Engineer"]}
+  lines={[
+    { speaker: "PM", text: "Sales asked if we can add full CSV export to the admin table before Friday's demo." },
+    { speaker: "Engineer", text: "We can definitely support the demo. Right now I'm finishing the billing retry fix due Thursday.", note: "Aligns on goal + states current load" },
+    { speaker: "Engineer", text: "Option A: ship CSV export for the top 5 columns by Friday, and move the billing retry fix to Monday. Option B: keep billing retry on Thursday and ship CSV export next Tuesday. Which helps the business more?", note: "Two concrete options" },
+    { speaker: "PM", text: "Billing retry protects revenue—let's keep that for Thursday and schedule CSV export for Tuesday." },
+  ]}
+/>
+
+## Sentence patterns for pushing back constructively
+
+<PatternBank
+  title="Phrases for negotiating scope"
+  patterns={[
+    {
+      pattern: "We can do [new ask] this week if we pause [current item]. Which should take priority?",
+      example: "We can add SSO role mapping this week if we pause the invoice PDF redesign. Which should take priority?",
+      note: "Makes the opportunity cost explicit",
+    },
+    {
+      pattern: "To hit [date], we can ship [core slice] first and follow up with [nice-to-have] next sprint.",
+      example: "To hit Friday's launch, we can ship email notifications first and follow up with Slack webhooks next sprint.",
+      note: "Negotiates scope down to a safe MVP",
+    },
+    {
+      pattern: "I want to say yes, and I also want to be honest that adding this without dropping anything puts [date] at risk.",
+      example: "I want to say yes, and adding custom audit filters puts Tuesday's security release at risk.",
+      note: "Protects quality and delivery honesty",
+    },
+  ]}
+/>
+
+## Gotchas
+
+- **Cutting tests to "fit it in":** Compromising testing or security checks creates hidden debt that costs 10x more during an outage. Negotiate *feature scope* or *date*, never basic quality.
+- **Letting "tiny 10-minute tweaks" pile up:** Five "quick" favors consume an entire day. Track them or group them visibly.
+- **Verbal-only agreements:** Always reply in the ticket or Slack thread confirming what moved out so no one forgets next week.
+
+## Production checklist
+
+- [ ] Acknowledged the stakeholder's goal before raising constraints.
+- [ ] Presented 2 concrete options (swap priority, trim scope, or move date).
+- [ ] Kept quality and testing non-negotiable.
+- [ ] Confirmed the final priority decision in writing.
+
+<KeyTakeaways
+  items={[
+    "Align on the goal first, then say 'Yes, if...' with clear trade-offs.",
+    "Never absorb new work silently; ask stakeholders to swap, trim scope, or move the date.",
+    "Negotiate feature scope or timeline—never basic testing or security.",
+    "Record the agreed trade-off in the ticket or channel right after the conversation.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "A stakeholder asks for an extra feature two days before release. What is the healthiest response?",
+    options: [
+      { label: "Explain the impact on current work and offer two options: swap priority or schedule it right after release", description: "Gives the stakeholder control over the trade-off.", correct: true },
+      { label: "Say yes and skip writing tests to finish on time", description: "Skipping tests risks a production incident." },
+      { label: "Say 'No, that is impossible' with no explanation", description: "Flat refusals without context create friction." }
+    ]
+  },
+  {
+    question: "What should you do right after agreeing to drop a lower-priority task to make room for an urgent one?",
+    options: [
+      { label: "Post the updated priority and dates in the ticket or team channel", description: "Written confirmation prevents confusion later.", correct: true },
+      { label: "Keep it only in your head until sprint review", description: "Others depending on the dropped task need to know right away." },
+      { label: "Delete the old ticket silently", description: "Mark it deferred or moved to the next milestone with context." }
+    ]
+  }
+]} />

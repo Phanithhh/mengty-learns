@@ -1,0 +1,119 @@
+---
+title: "Writing a One-Page Proposal"
+description: Pitch a technical change, tool migration, or feature architecture on one scannable page that leads to a clear yes/no decision.
+updated: "2026-11-27"
+verified: "2026-11-27"
+kind: note
+type: how-to
+level: intermediate
+tags: [communication, proposals, rfc, architecture, writing]
+tested_with:
+  guide: "Google Technical Writing / ADR"
+cards:
+  - q: "Why should an engineering proposal or RFC fit on roughly one page?"
+    a: "Short proposals force clear thinking and actually get read before the review meeting, whereas 12-page docs get skimmed or ignored."
+  - q: "What sections belong in every one-page proposal?"
+    a: "Summary/Ask, Problem & Goal, Proposed Solution, Alternatives Considered, Risks/Rollout, and Decision Needed (owner + deadline)."
+  - q: "Why is 'Alternatives Considered' one of the most important sections in an RFC?"
+    a: "It shows reviewers you weighed simpler options (including doing nothing) and saves them from re-suggesting ideas you already ruled out."
+  - q: "What is the difference between a proposal (RFC) and an ADR?"
+    a: "A proposal seeks feedback and approval before committing; an ADR records the final decision and trade-offs permanently."
+related:
+  - communication/writing-bottom-line-first
+  - process/adr
+  - communication/running-effective-meetings
+sources:
+  - title: "Google Technical Writing Two: Editing and Structuring Docs"
+    url: https://developers.google.com/tech-writing/two
+  - title: "Michael Nygard: Documenting Architecture Decisions (ADR)"
+    url: https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions
+---
+
+## TL;DR
+
+Before spending a week building a new service or migration, write a **1-page proposal** covering Problem, Proposed Solution, Alternatives Considered, Risks, and Decision Needed. Keep it short enough that teammates can read it in 5 minutes.
+
+<YouWillLearn
+  items={[
+    "Structure a 1-page RFC or technical proposal that gets read and approved",
+    "Include 'Alternatives Considered' (including doing nothing) to preempt obvious objections",
+    "Turn an approved proposal into a lasting Architecture Decision Record (ADR)",
+  ]}
+/>
+
+<OnePicture
+  id="one-page-proposal-flow"
+  title="One-page proposal lifecycle"
+  caption="Draft 1 page -> collect async comments -> decide in 25 minutes -> archive as an ADR."
+  nodes={[
+    { id: "draft", label: "1-page draft", subtitle: "Problem + options", category: "client" },
+    { id: "review", label: "Async review", subtitle: "48h comment window", category: "edge" },
+    { id: "decide", label: "Decision", subtitle: "Approve or revise", category: "abstraction" },
+    { id: "adr", label: "Save as ADR", subtitle: "Permanent record", category: "concrete" },
+  ]}
+  edges={[
+    { from: "draft", to: "review", kind: "request" },
+    { from: "review", to: "decide", kind: "request" },
+    { from: "decide", to: "adr", kind: "request" },
+  ]}
+/>
+
+## Why it matters
+
+Building first and asking for review in a 2,000-line PR wastes days when someone points out a simpler approach or a compliance blocker. A 1-page proposal catches those issues in 30 minutes of writing.
+
+## Template: one-page proposal (RFC)
+
+<Template
+  title="One-page engineering proposal"
+  text={"Title: [Short action title, e.g. Move PDF generation to a background worker]\nAuthor: [@name] · Status: Draft · Decision needed by: [YYYY-MM-DD]\n\n1. Summary & Ask\n- We propose [change] to solve [problem]. Need approval from [@leads] to start [date].\n\n2. Problem & Goal\n- Current pain: [measurable issue, e.g. 8s HTTP timeouts on large invoices].\n- Goal: [target outcome, e.g. <200ms API response, async retry on failure].\n- Non-goals: [what this proposal explicitly will NOT change].\n\n3. Proposed Solution\n- [3–5 bullets or a small diagram describing the architecture and rollout].\n\n4. Alternatives Considered\n- Option A (Do nothing): [why insufficient].\n- Option B ([Simpler/other option]): [trade-off vs proposed].\n\n5. Risks & Rollback\n- Risk: [what could break] -> Mitigation: [feature flag / fallback].\n- Rollback plan: [how to revert safely in <10 minutes]."}
+/>
+
+## Tips that double approval speed
+
+- **State Non-Goals explicitly:** Half of RFC debates happen because reviewers assume you are also rewriting three adjacent systems. Listing *"Non-goal: changing the billing schema"* stops scope creep immediately.
+- **Give a clear comment deadline:** *"Comments welcome until Wednesday 17:00 UTC; if no blockers, we'll proceed Thursday."*
+- **Include "Do nothing" as an option:** Proving why the status quo is worse than your proposal is the cleanest way to justify the engineering cost.
+
+## Gotchas
+
+- **Writing a 10-page spec for a 3-day task:** Match proposal weight to risk. A 1-day refactor needs a PR description; a multi-team data migration needs a 1-page RFC.
+- **Hiding the rollback plan:** Reviewers trust proposals that clearly explain how to turn the change off if production misbehaves.
+- **Forgetting to record the final decision:** Once approved, copy the final decision into an [ADR](/docs/process/adr) so future teammates know *why* the system looks this way.
+
+## Production checklist
+
+- [ ] Fits on roughly one screen/page (~300–500 words).
+- [ ] Opens with a 2-sentence Summary & Ask plus a decision deadline.
+- [ ] Includes Non-Goals and at least two Alternatives Considered.
+- [ ] States concrete risks and a fast rollback plan.
+
+<KeyTakeaways
+  items={[
+    "Write a 1-page proposal before investing days into risky or cross-team changes.",
+    "Include Non-Goals to prevent scope creep during review.",
+    "Always list Alternatives Considered (including doing nothing) and a rollback plan.",
+    "Archive approved proposals as ADRs for long-term team memory.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "Why should a one-page proposal include a 'Non-Goals' section?",
+    options: [
+      { label: "It clarifies boundaries so reviewers do not derail the doc with out-of-scope requests", description: "Explicit boundaries keep discussions focused.", correct: true },
+      { label: "It lists features you plan to break", description: "Non-goals are out-of-scope items, not broken features." },
+      { label: "It replaces the rollback plan", description: "You still need a separate risks and rollback section." }
+    ]
+  },
+  {
+    question: "What should happen after a one-page proposal is approved and shipped?",
+    options: [
+      { label: "Record the final decision and trade-offs in an ADR", description: "ADRs preserve why the choice was made.", correct: true },
+      { label: "Delete the proposal so nobody sees old drafts", description: "Keeping the decision record helps future onboarding." },
+      { label: "Turn it into a 20-page manual", description: "Keep architecture records concise." }
+    ]
+  }
+]} />

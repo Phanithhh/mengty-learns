@@ -1,0 +1,141 @@
+---
+title: "Team Conflict and Trust"
+description: Handle technical disagreements constructively by separating ideas from ego, anchoring on shared goals, and keeping postmortems blameless.
+updated: "2026-11-27"
+verified: "2026-11-27"
+kind: note
+type: explanation
+level: intermediate
+tags: [communication, conflict, psychological-safety, trust]
+tested_with:
+  guide: "Google re:Work (Project Aristotle)"
+cards:
+  - q: "What did Google's Project Aristotle find was the #1 predictor of team effectiveness?"
+    a: "Psychological safety—the shared belief that teammates can speak up, ask questions, and admit mistakes without humiliation."
+  - q: "Does high psychological safety mean avoiding technical disagreement?"
+    a: "No. High safety pairs rigorous, honest debate about ideas with respect for the people."
+  - q: "How do you break a deadlock between two engineers arguing over approaches?"
+    a: "List the shared goal and measurable criteria (latency, cost, reversibility), compare both options against them, or run a timeboxed prototype."
+  - q: "What is the focus of a blameless postmortem?"
+    a: "Fixing the missing system guardrails, alerts, or review checks that allowed an error—never punishing the person who ran the command."
+related:
+  - leadership/trust-safety-conflict
+  - communication/difficult-conversations
+  - process/incident-management
+sources:
+  - title: "Google re:Work: Guide to Understanding Team Effectiveness"
+    url: https://rework.withgoogle.com/en/guides/understanding-team-effectiveness
+  - title: "Google SRE Book: Postmortem Culture"
+    url: https://sre.google/sre-book/postmortem-culture/
+  - title: "Amy Edmondson: Psychological Safety (cited)"
+    url: https://hbswk.hbs.edu/item/how-to-foster-psychological-safety-on-your-team
+---
+
+## TL;DR
+
+Healthy teams disagree often about *code and architecture* while trusting each other as *people*. Separate ideas from identity, compare options against shared criteria, and treat mistakes as system gaps rather than personal failures.
+
+*(For the leadership playbook on building safety and running 7-step conflict mediation, see [Trust, Psychological Safety, and Conflict](/docs/leadership/trust-safety-conflict).)*
+
+<YouWillLearn
+  items={[
+    "Debate technical trade-offs rigorously without making them personal",
+    "Resolve architecture deadlocks using shared criteria or a timeboxed spike",
+    "Keep incident reviews blameless so engineers report risks early",
+  ]}
+/>
+
+<OnePicture
+  id="conflict-to-alignment"
+  title="Turning technical friction into alignment"
+  caption="Anchor on the shared goal, compare trade-offs with evidence, and document the decision."
+  nodes={[
+    { id: "friction", label: "Disagreement", subtitle: "Option A vs B", category: "client" },
+    { id: "goal", label: "Shared goal", subtitle: "What must succeed?", category: "abstraction" },
+    { id: "eval", label: "Test / criteria", subtitle: "Cost, risk, speed", category: "service" },
+    { id: "adr", label: "Record & commit", subtitle: "ADR + move forward", category: "concrete" },
+  ]}
+  edges={[
+    { from: "friction", to: "goal", kind: "request" },
+    { from: "goal", to: "eval", kind: "request" },
+    { from: "eval", to: "adr", kind: "request" },
+  ]}
+/>
+
+## Why it matters
+
+When engineers fear looking wrong, they stop asking *"Wait—does this migration lock the table?"* in design reviews. Conversely, when engineers turn every PR into an ego battle, simple changes stall for days. Trust lets teams argue hard on Monday and ship together on Tuesday.
+
+## Before and after: personal debate vs criteria-based debate
+
+<Example
+  wrong="Your caching idea is over-engineered and ignores how our API works. We've always queried Postgres directly."
+  right="We both want sub-100ms response times on /orders. Querying Postgres with an index takes 2 hours and keeps one source of truth; Redis adds cache invalidation complexity. Can we benchmark the indexed query first and only add Redis if p95 stays above 100ms?"
+  reason="Anchors on the shared latency goal and proposes a concrete, reversible test."
+/>
+
+## Ways to break a technical deadlock
+
+| Deadlock situation | Fast way out |
+|---|---|
+| Two people arguing from intuition | Agree on a 2-hour timeboxed prototype or benchmark and look at real numbers |
+| Disagreement over reversible choices (naming, folder layout) | Follow the team's existing convention or let the module owner decide ("disagree and commit") |
+| Disagreement over hard-to-reverse choices (DB engine, public API) | Write a 1-page [ADR](/docs/process/adr) listing pros/cons and have the tech lead make the call |
+| Friction in PR comments | Stop typing after 2 rounds; jump on a 10-minute call and post the outcome |
+
+## Dialogue: turning a cache-vs-index argument into a test
+
+<Dialogue
+  title="Orders page is slow: Redis cache or a database index?"
+  speakers={["Mara", "Jin", "Tech lead"]}
+  lines={[
+    { speaker: "Mara", text: "The orders page is slow. I want to put Redis in front of Postgres this sprint.", note: "Opens with a proposed solution" },
+    { speaker: "Jin", text: "I am worried about stale data when an order is refunded. A composite index on (customer_id, created_at) might be enough and keeps one source of truth.", note: "Names a concrete risk, not a person" },
+    { speaker: "Mara", text: "Fair. We both need p95 under 100ms. Let us benchmark the indexed query on a copy of production data before we add a cache.", note: "Anchors on the shared criterion" },
+    { speaker: "Jin", text: "Agreed. If the index gets us under 100ms, we skip Redis. If it does not, we add the cache behind a flag with a short TTL." },
+    { speaker: "Tech lead", text: "Post the benchmark numbers and the decision in the ADR by Friday. If the index wins, we close the cache ticket.", note: "Records the decision and the owner" },
+  ]}
+/>
+
+## Gotchas
+
+- **Confusing "nice" with "safe":** Avoiding honest critique out of politeness creates silent resentment and weak architecture. Speak plainly *and* respectfully.
+- **Blaming individuals in incidents:** Asking *"Why didn't you double-check the prod config?"* teaches people to hide mistakes. Ask *"Why did our deploy script allow staging config to target prod?"*
+- **Re-litigating settled decisions:** Once a decision is made and recorded, support it unless genuinely new evidence appears.
+
+## Production checklist
+
+- [ ] Technical debates reference shared criteria (latency, complexity, reversibility), not personal preference.
+- [ ] Unresolved PR threads move to a short live call after 2 replies.
+- [ ] Postmortems focus on system guardrails and automated checks, never individual blame.
+- [ ] Settled decisions are documented in an ADR so the team does not re-argue them.
+
+<KeyTakeaways
+  items={[
+    "Psychological safety enables honest technical debate without personal attacks.",
+    "Anchor disagreements on the shared goal and measurable criteria.",
+    "Use timeboxed spikes or benchmarks to settle intuition battles.",
+    "Keep postmortems blameless so risks surface early.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "Two engineers have spent 15 comments on a PR arguing whether a new index or an in-memory cache will be faster. What breaks the deadlock fastest?",
+    options: [
+      { label: "Run a quick benchmark on realistic data or hop on a 10-minute call to agree on criteria", description: "Evidence and live conversation beat endless text debates.", correct: true },
+      { label: "Leave the PR open for two weeks until one gives up", description: "Stalled PRs block delivery and hurt morale." },
+      { label: "Ask a third person to pick whichever engineer they like more", description: "Decisions should be based on trade-offs, not popularity." }
+    ]
+  },
+  {
+    question: "What question belongs in a blameless postmortem?",
+    options: [
+      { label: "'What missing check or safeguard allowed this bad config to reach production?'", description: "Focuses on strengthening the system.", correct: true },
+      { label: "'Which engineer forgot to read the checklist?'", description: "Blaming individuals makes people hide future mistakes." },
+      { label: "'Who should we restrict from deploying?'", description: "Fixing automation and guardrails scales better than blame." }
+    ]
+  }
+]} />
