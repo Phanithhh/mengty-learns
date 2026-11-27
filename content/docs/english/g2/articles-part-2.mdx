@@ -1,0 +1,168 @@
+---
+title: "Articles part 2: generics, products, acronyms"
+description: Choose a vs an by spoken sound (an API, a URL, an SSH key) and handle product names cleanly.
+kind: lesson
+type: tutorial
+level: intermediate
+cefr: B1
+tags: [english, grammar, g2, articles, acronyms]
+status: stable
+updated: 2026-11-27
+related:
+  - english/g2/articles-part-1
+  - english/g2/plural-s-sounds
+sources:
+  - title: "Cambridge Dictionary: A/an and the"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/a-an-and-the
+  - title: "Merriam-Webster: A vs. An with acronyms"
+    url: https://www.merriam-webster.com/grammar/is-it-a-or-an
+cards:
+  - q: "Do you choose 'a' or 'an' by spelling or by spoken sound?"
+    a: "Always by the first spoken sound: a URL (/juː/), an API (/eɪ/), an SSH key (/ɛs/)."
+  - q: "Why is it 'an SSH key' and 'an HTTP error' even though S and H are consonants?"
+    a: "The letter names S (/ɛs/) and H (/eɪtʃ/) start with vowel sounds."
+  - q: "Why is it 'a user' and 'a URL' even though U is a vowel letter?"
+    a: "Both start with the consonant /j/ sound ('you-zer', 'you-are-el')."
+  - q: "Do product names like Docker, GitHub, or Postgres take 'the'?"
+    a: "No, when used alone as proper nouns: We use Docker. (Use the when followed by a noun: the Docker image.)"
+---
+
+<YouWillLearn
+  items={[
+    "Pick a or an by the spoken sound of an acronym or word",
+    "Know when product and tool names take zero article vs the",
+    "Write clean generic statements about systems and users",
+  ]}
+/>
+
+<Rule formula="a + consonant sound (/j/, /w/, /h/) · an + vowel sound (/eɪ/, /ɛ/, /aɪ/, /oʊ/)">
+  Choose <strong>a</strong> or <strong>an</strong> by how the next word <em>sounds</em>, not how it is spelled. Acronyms like <strong>API</strong> (/eɪ/), <strong>SQL</strong> (/ɛs/), and <strong>HTTP</strong> (/eɪtʃ/) start with vowel sounds, so they take <strong>an</strong>. Words like <strong>URL</strong> (/juː/) and <strong>user</strong> (/juː/) start with a /j/ consonant sound, so they take <strong>a</strong>.
+</Rule>
+
+## Common mistakes
+
+<Example
+  wrong="We need an URL for the webhook."
+  right="We need a URL for the webhook."
+  reason="URL is pronounced /juː.ɑːr.ɛl/, starting with a /j/ consonant sound."
+/>
+
+<Example
+  wrong="Add a SSH key to your GitHub account."
+  right="Add an SSH key to your GitHub account."
+  reason="The letter S is pronounced /ɛs/, which begins with a vowel sound."
+/>
+
+<Example
+  wrong="The server returned a HTTP 502 error."
+  right="The server returned an HTTP 502 error."
+  reason="H is pronounced /eɪtʃ/, starting with a vowel sound."
+/>
+
+<Example
+  wrong="We deploy to the Kubernetes in production."
+  right="We deploy to Kubernetes in production."
+  reason="Proper names of tools and platforms take no article when used alone."
+/>
+
+<Example
+  wrong="A Kubernetes cluster is down. (referring to our known cluster)"
+  right="The Kubernetes cluster is down."
+  reason="When a product name modifies a noun (cluster), use the/a as normal."
+/>
+
+<Example
+  wrong="The every request must include a token."
+  right="Every request must include a token."
+  reason="Never put the before determiners like every, each, or this."
+/>
+
+<Example
+  wrong="I wrote a RFC for the new auth flow."
+  right="I wrote an RFC for the new auth flow."
+  reason="R is pronounced /ɑːr/, starting with a vowel sound."
+/>
+
+## Sentence patterns
+
+<PatternBank
+  patterns={[
+    {
+      pattern: "We expose an API for ___.",
+      example: "We expose an API for billing webhooks.",
+    },
+    {
+      pattern: "Pass a URL as the ___ parameter.",
+      example: "Pass a URL as the callback parameter.",
+    },
+    {
+      pattern: "Generate an SSH key before ___.",
+      example: "Generate an SSH key before cloning the repo.",
+    },
+    {
+      pattern: "We run ___ on ___.",
+      example: "We run Postgres on AWS.",
+    },
+    {
+      pattern: "The ___ config lives in ___.",
+      example: "The Nginx config lives in /etc/nginx.",
+    },
+    {
+      pattern: "An ___ error means ___.",
+      example: "An HTTP 429 error means you hit the rate limit.",
+    },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    "Choose a or an by spoken sound: a URL, a user, an API, an SSH key, an HTTP error.",
+    "Use no article before standalone tool names like Docker, Postgres, or GitHub.",
+    "Use a or the when a tool name acts as an adjective before a noun (the Docker container).",
+  ]}
+/>
+
+<Quiz
+  questions={[
+    {
+      question: "Which phrase is correct?",
+      options: [
+        { label: "an SSL certificate", description: "S starts with the vowel sound /ɛs/.", correct: true },
+        { label: "a SSL certificate", description: "Even though S is a consonant letter, its spoken name starts with /ɛ/." },
+        { label: "the SSL certificates (for one cert)", description: "One certificate is singular." },
+      ],
+    },
+    {
+      question: "Choose the right article before 'user'.",
+      options: [
+        { label: "a user", description: "User starts with the consonant /j/ sound (/juːzər/).", correct: true },
+        { label: "an user", description: "U here sounds like /juː/, not a vowel sound." },
+        { label: "user (singular)", description: "Singular countable user needs an article." },
+      ],
+    },
+    {
+      question: "Which sentence uses product names naturally?",
+      options: [
+        { label: "We host our repos on GitHub.", description: "Standalone product names take no article.", correct: true },
+        { label: "We host our repos on the GitHub.", description: "Do not put the before GitHub." },
+        { label: "We host our repos on a GitHub.", description: "GitHub is a proper noun, not a generic countable noun." },
+      ],
+    },
+    {
+      question: "Complete: 'The client sent ___ invalid XML payload.'",
+      options: [
+        { label: "an", description: "Invalid starts with the vowel sound /ɪ/.", correct: true },
+        { label: "a", description: "Use an before vowel sounds." },
+        { label: "(no article)", description: "Payload is singular countable and needs an article." },
+      ],
+    },
+    {
+      question: "Which acronym takes 'a'?",
+      options: [
+        { label: "a UUID", description: "U is pronounced /juː/, starting with a /j/ consonant sound.", correct: true },
+        { label: "an UUID", description: "UUID starts with /j/, so it takes a." },
+        { label: "a IAM role", description: "IAM starts with /aɪ/, a vowel sound, so it takes an." },
+      ],
+    },
+  ]}
+/>

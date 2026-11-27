@@ -1,0 +1,191 @@
+---
+title: "Plural -s and its three sounds"
+description: Always mark plural countable nouns with -s/-es and pronounce /s/, /z/, and /ɪz/ clearly.
+kind: lesson
+type: tutorial
+level: beginner
+cefr: A1
+tags: [english, grammar, g2, kh-focus, plurals, pronunciation]
+status: stable
+updated: 2026-11-27
+related:
+  - english/g2/countable-uncountable-nouns
+  - english/g3/present-simple
+sources:
+  - title: "Cambridge Dictionary: Plurals"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/nouns-singular-and-plural
+  - title: "Oxford Learner's Dictionaries: Pronunciation of -s endings"
+    url: https://www.oxfordlearnersdictionaries.com/
+  - title: "Moore & Bounchan (2010): Khmer Learner English (LEiA)"
+    url: https://www.camtesol.org/
+cards:
+  - q: "Why do Khmer speakers often omit plural -s?"
+    a: "Khmer does not change noun endings for plural, so English requires adding -s or -es whenever there is more than one."
+  - q: "When is plural -s pronounced /s/?"
+    a: "After voiceless consonants like /p/, /t/, /k/, /f/, /θ/: scripts, commits, endpoints."
+  - q: "When is plural -s pronounced /z/?"
+    a: "After voiced consonants and vowels: servers, logs, APIs, bugs."
+  - q: "When is plural -es pronounced /ɪz/?"
+    a: "After sibilant sounds (/s/, /z/, /ʃ/, /tʃ/, /dʒ/): branches, fixes, services, packages."
+---
+
+<YouWillLearn
+  items={[
+    "Add -s or -es to every plural countable noun after numbers and quantifiers",
+    "Choose the right plural sound: /s/, /z/, or /ɪz/",
+    "Keep final -s audible in standups and technical demos",
+  ]}
+/>
+
+<Rule formula="two + noun + -s / -es · sounds: /s/, /z/, /ɪz/">
+  In Khmer, nouns stay the same whether you mean one or many. In English, countable nouns almost always take <strong>-s</strong> or <strong>-es</strong> when there are two or more. The ending has three sounds depending on the last sound of the word: voiceless <strong>/s/</strong>, voiced <strong>/z/</strong>, or an extra syllable <strong>/ɪz/</strong> after sibilants.
+</Rule>
+
+## Common mistakes
+
+<Example
+  wrong="We have two server running in staging."
+  right="We have two servers running in staging."
+  reason="After numbers greater than one, countable nouns must take plural -s."
+/>
+
+<Example
+  wrong="I pushed three commit to the feature branch."
+  right="I pushed three commits to the feature branch."
+  reason="Three commits is plural and takes -s (/s/)."
+/>
+
+<Example
+  wrong="There are five branchs open right now."
+  right="There are five branches open right now."
+  reason="Nouns ending in -ch take -es, pronounced /ɪz/."
+/>
+
+<Example
+  wrong="Both service need a health check."
+  right="Both services need a health check."
+  reason="After both, use plural services (/ɪz/)."
+/>
+
+<Example
+  wrong="All the unit test passed in CI."
+  right="All the unit tests passed in CI."
+  reason="All + plural countable noun requires -s (tests)."
+/>
+
+<Example
+  wrong="We fixed several bug in the parser."
+  right="We fixed several bugs in the parser."
+  reason="Several is always followed by a plural noun (bugs)."
+/>
+
+<Example
+  wrong="Many engineer use Docker locally."
+  right="Many engineers use Docker locally."
+  reason="Many takes a plural countable noun (engineers)."
+/>
+
+<Say
+  word="scripts /s/"
+  ipa="/skrɪpts/"
+  sound="voiceless /s/ after /p, t, k, f/"
+  note="Keep the final /ts/ cluster clear in words like scripts, tests, and endpoints."
+/>
+
+<Say
+  word="servers /z/"
+  ipa="/ˈsɜːrvərz/"
+  sound="voiced /z/ after vowels and /b, d, g, l, m, n, r, v/"
+  note="Feel a light vibration in your throat on servers, logs, and APIs."
+/>
+
+<Say
+  word="branches /ɪz/"
+  ipa="/ˈbræntʃɪz/"
+  sound="extra syllable /ɪz/ after /s, z, ʃ, tʃ, dʒ/"
+  note="Add a clear /ɪz/ syllable to branches, fixes, caches, and packages."
+/>
+
+## Sentence patterns
+
+<PatternBank
+  patterns={[
+    {
+      pattern: "There are ___ ___ in the queue.",
+      example: "There are twelve jobs in the queue.",
+    },
+    {
+      pattern: "I reviewed two ___ this morning.",
+      example: "I reviewed two pull requests this morning.",
+    },
+    {
+      pattern: "All ___ passed after the rebase.",
+      example: "All tests passed after the rebase.",
+    },
+    {
+      pattern: "We updated three ___ in the last sprint.",
+      example: "We updated three services in the last sprint.",
+    },
+    {
+      pattern: "Several ___ reported the same timeout.",
+      example: "Several users reported the same timeout.",
+    },
+    {
+      pattern: "Both ___ run on port 8080.",
+      example: "Both containers run on port 8080.",
+    },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    "Add -s or -es after numbers, many, several, both, and all.",
+    "Pronounce -s as /s/ after voiceless sounds, /z/ after voiced sounds, and /ɪz/ after sibilants.",
+    "Never drop the final -s in standups; it changes singular vs plural meaning.",
+  ]}
+/>
+
+<Quiz
+  questions={[
+    {
+      question: "Which sentence marks the plural noun correctly?",
+      options: [
+        { label: "We deployed four microservices last week.", description: "Plural four microservices takes -s.", correct: true },
+        { label: "We deployed four microservice last week.", description: "Numbers above one require plural -s." },
+        { label: "We deployed four microservice's last week.", description: "Do not use an apostrophe for a plural noun." },
+      ],
+    },
+    {
+      question: "How is the -s in 'endpoints' pronounced?",
+      options: [
+        { label: "/s/", description: "After voiceless /t/, plural -s is pronounced /s/.", correct: true },
+        { label: "/z/", description: "/t/ is voiceless, so it does not take /z/." },
+        { label: "/ɪz/", description: "/ɪz/ only follows sibilants like /s/, /z/, /ʃ/, /tʃ/, /dʒ/." },
+      ],
+    },
+    {
+      question: "How is the ending in 'branches' pronounced?",
+      options: [
+        { label: "/ɪz/", description: "After /tʃ/, -es adds a syllable pronounced /ɪz/.", correct: true },
+        { label: "/s/", description: "Sibilant endings require the extra /ɪz/ syllable." },
+        { label: "/z/", description: "You cannot say /tʃz/ without the /ɪ/ vowel." },
+      ],
+    },
+    {
+      question: "How is the -s in 'logs' pronounced?",
+      options: [
+        { label: "/z/", description: "After voiced /g/, plural -s is pronounced /z/.", correct: true },
+        { label: "/s/", description: "/g/ is voiced, so the ending is /z/." },
+        { label: "/ɪz/", description: "/g/ is not a sibilant sound." },
+      ],
+    },
+    {
+      question: "Fix: 'Several developer reviewed the design doc.'",
+      options: [
+        { label: "Several developers reviewed the design doc.", description: "Several always takes a plural noun.", correct: true },
+        { label: "Several developer's reviewed the design doc.", description: "No apostrophe in a plural noun." },
+        { label: "Several developeres reviewed the design doc.", description: "Developer takes -s, not -es." },
+      ],
+    },
+  ]}
+/>
