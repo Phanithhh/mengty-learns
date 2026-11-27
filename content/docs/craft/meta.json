@@ -10,6 +10,10 @@
     "refactoring-safely",
     "reading-unfamiliar-code",
     "debugging-method",
-    "git-workflow-for-teams"
+    "git-workflow-for-teams",
+    "writing-a-good-pr",
+    "reviewing-a-pr",
+    "pairing-and-mob-programming",
+    "working-with-ai-assistants"
   ]
 }
