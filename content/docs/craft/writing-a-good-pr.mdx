@@ -70,7 +70,7 @@ A 1,200-line PR sits untouched in the review queue for days because nobody has a
   > `updated checkout.ts and tests`
 
 - **After:**
-  > **Why:** Coupon discounts were applied after tax, overcharging users by ~8% on discounted orders.
+  > **Why:** Coupon discounts were applied after tax, so discounted orders were overcharged.
   > **What:** Moved `applyCoupon` before `calculateTax` in `calculateOrderTotalCents` and added a regression test.
   > **Verified:** `pnpm test` (unit test for `SAVE10` + tax) and manual check on staging checkout.
 
