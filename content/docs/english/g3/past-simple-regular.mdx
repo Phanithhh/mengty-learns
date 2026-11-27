@@ -1,0 +1,171 @@
+---
+title: "Past simple: regular -ed and its three sounds"
+description: Mark finished past actions with -ed and pronounce /t/, /d/, and /ɪd/ clearly in standups.
+kind: lesson
+type: tutorial
+level: beginner
+cefr: A2
+tags: [english, grammar, g3, kh-focus, past-simple, pronunciation]
+status: stable
+updated: 2026-11-27
+related:
+  - english/g3/irregular-verbs
+  - english/g3/present-perfect-vs-past-simple
+sources:
+  - title: "Cambridge Dictionary: Past simple"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/past-simple-i-worked
+  - title: "British Council: Past simple"
+    url: https://learnenglish.britishcouncil.org/grammar/a1-a2-grammar/past-simple
+  - title: "Moore & Bounchan (2010): Khmer Learner English (LEiA)"
+    url: https://www.camtesol.org/
+cards:
+  - q: "When do you use the past simple?"
+    a: "For finished actions at a specific past time (yesterday, last week, an hour ago)."
+  - q: "When is regular -ed pronounced /t/?"
+    a: "After voiceless sounds (except /t/): fixed, pushed, checked, crashed."
+  - q: "When is regular -ed pronounced /d/?"
+    a: "After voiced sounds (except /d/) and vowels: deployed, merged, logged, failed."
+  - q: "When is regular -ed pronounced /ɪd/?"
+    a: "Only after /t/ or /d/ sounds: tested, updated, restarted, added."
+---
+
+<YouWillLearn
+  items={[
+    "Mark finished past actions with -ed instead of leaving verbs bare",
+    "Pronounce -ed as /t/, /d/, or /ɪd/ without adding extra syllables by mistake",
+    "Keep the main verb in base form after didn't and did",
+  ]}
+/>
+
+<Rule formula="Subject + verb-ed (positive) · Subject + didn't + base verb (negative)">
+  Khmer uses time words like <em>yesterday</em> without changing the verb, so learners often say <em>"I fix it yesterday"</em>. In English, you must mark the verb for past tense (<strong>fixed</strong>). Regular <strong>-ed</strong> has three sounds: <strong>/t/</strong> after voiceless sounds, <strong>/d/</strong> after voiced sounds, and <strong>/ɪd/</strong> only after <em>t</em> or <em>d</em>.
+</Rule>
+
+## Common mistakes
+
+<Example
+  wrong="Yesterday I fix the login redirect."
+  right="Yesterday I fixed the login redirect."
+  reason="Yesterday requires past tense fixed (/t/), not base fix."
+/>
+
+<Example
+  wrong="We deploy the hotfix two hours ago."
+  right="We deployed the hotfix two hours ago."
+  reason="Two hours ago is a finished time, so use deployed (/d/)."
+/>
+
+<Example
+  wrong="QA test the checkout flow last night."
+  right="QA tested the checkout flow last night."
+  reason="Last night requires past tense tested (/ɪd/)."
+/>
+
+<Example
+  wrong="The worker didn't crashed in staging."
+  right="The worker didn't crash in staging."
+  reason="After didn't, always return to the base verb (crash)."
+/>
+
+<Example
+  wrong="I was pushed my commit before lunch."
+  right="I pushed my commit before lunch."
+  reason="Do not add was before an active past-simple verb."
+/>
+
+<Example
+  wrong="She stoped the container to check the config."
+  right="She stopped the container to check the config."
+  reason="One-syllable verbs ending in consonant-vowel-consonant double the final letter (stopped)."
+/>
+
+<Say
+  word="fixed /t/ · deployed /d/ · tested /ɪd/"
+  ipa="/fɪkst/ · /dɪˈplɔɪd/ · /ˈtɛstɪd/"
+  sound="only add an extra syllable /ɪd/ after /t/ or /d/"
+  note="Fixed (/fɪkst/) and deployed (/dɪˈplɔɪd/) stay the same number of syllables; only words ending in /t/ or /d/ like tested and updated add /ɪd/."
+/>
+
+## Sentence patterns
+
+<PatternBank
+  patterns={[
+    {
+      pattern: "Yesterday I fixed ___.",
+      example: "Yesterday I fixed the CORS header bug.",
+    },
+    {
+      pattern: "We deployed ___ to ___ last night.",
+      example: "We deployed v2.4.1 to production last night.",
+    },
+    {
+      pattern: "I merged ___ an hour ago.",
+      example: "I merged the feature branch an hour ago.",
+    },
+    {
+      pattern: "QA tested ___ and approved it.",
+      example: "QA tested the mobile build and approved it.",
+    },
+    {
+      pattern: "The pipeline failed because ___.",
+      example: "The pipeline failed because a snapshot was outdated.",
+    },
+    {
+      pattern: "We didn't ___ during the maintenance window.",
+      example: "We didn't restart the primary database during the maintenance window.",
+    },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    "Always mark finished past actions with -ed, even when yesterday or ago is in the sentence.",
+    "Pronounce -ed as /t/ (fixed), /d/ (deployed), and /ɪd/ only after t/d (tested).",
+    "Use didn't + base verb in negatives and did + base verb in questions.",
+  ]}
+/>
+
+<Quiz
+  questions={[
+    {
+      question: "Which standup update is grammatically correct?",
+      options: [
+        { label: "I pushed the migration script yesterday.", description: "Finished time yesterday takes past tense pushed.", correct: true },
+        { label: "I push the migration script yesterday.", description: "Yesterday requires past tense -ed." },
+        { label: "I was push the migration script yesterday.", description: "Do not add was before base push." },
+      ],
+    },
+    {
+      question: "How is -ed pronounced in 'pushed'?",
+      options: [
+        { label: "/t/", description: "After voiceless /ʃ/, -ed is pronounced /t/ (one syllable).", correct: true },
+        { label: "/ɪd/", description: "Only /t/ and /d/ endings add /ɪd/." },
+        { label: "/d/", description: "/ʃ/ is voiceless, so -ed is /t/." },
+      ],
+    },
+    {
+      question: "How is -ed pronounced in 'updated'?",
+      options: [
+        { label: "/ɪd/", description: "Update ends in /t/, so -ed adds /ɪd/.", correct: true },
+        { label: "/t/", description: "After /t/, you need the /ɪd/ syllable." },
+        { label: "/d/", description: "After /t/, you need /ɪd/." },
+      ],
+    },
+    {
+      question: "How is -ed pronounced in 'merged'?",
+      options: [
+        { label: "/d/", description: "After voiced /dʒ/, -ed is pronounced /d/.", correct: true },
+        { label: "/ɪd/", description: "/dʒ/ is not /t/ or /d/, so there is no extra syllable." },
+        { label: "/t/", description: "/dʒ/ is voiced, so it takes /d/." },
+      ],
+    },
+    {
+      question: "Fix: 'Did you restarted the worker?'",
+      options: [
+        { label: "Did you restart the worker?", description: "Use the base verb restart after did.", correct: true },
+        { label: "Were you restarted the worker?", description: "Active questions use did + base verb." },
+        { label: "You restarted the worker?", description: "Standard questions use Did you + base verb." },
+      ],
+    },
+  ]}
+/>

@@ -1,0 +1,171 @@
+---
+title: "Present simple: facts, systems, and 3rd-person -s"
+description: Describe how systems work and add -s/-es for he, she, it, and singular services.
+kind: lesson
+type: tutorial
+level: beginner
+cefr: A1
+tags: [english, grammar, g3, kh-focus, present-simple]
+status: stable
+updated: 2026-11-27
+related:
+  - english/g3/present-continuous
+  - english/g2/plural-s-sounds
+sources:
+  - title: "Cambridge Dictionary: Present simple"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/present-simple-i-work
+  - title: "British Council: Present simple"
+    url: https://learnenglish.britishcouncil.org/grammar/a1-a2-grammar/present-simple
+  - title: "Moore & Bounchan (2010): Khmer Learner English (LEiA)"
+    url: https://www.camtesol.org/
+cards:
+  - q: "When do you use the present simple in engineering?"
+    a: "For facts, system behavior, architecture docs, and daily habits: The service returns JSON."
+  - q: "When do you add -s or -es to a present simple verb?"
+    a: "With he, she, it, or any singular noun subject: The worker retries three times."
+  - q: "What happens to the verb after 'does' or 'doesn't'?"
+    a: "Drop the -s: Does the API support webhooks? It doesn't cache errors."
+  - q: "What are the three pronunciations of 3rd-person -s?"
+    a: "/s/ (checks), /z/ (runs), and /ɪz/ (pushes, caches)."
+---
+
+<YouWillLearn
+  items={[
+    "Use present simple to describe how APIs, jobs, and systems behave",
+    "Add -s or -es for singular third-person subjects (it, the service)",
+    "Pronounce 3rd-person -s clearly as /s/, /z/, or /ɪz/",
+  ]}
+/>
+
+<Rule formula="I/you/we/they + base verb · he/she/it/singular noun + verb-s / -es">
+  Use the present simple for facts, how a system works, and regular routines. Khmer verbs do not change for person, so it is easy to forget the <strong>-s</strong> or <strong>-es</strong> on singular third-person subjects (<em>the server</em>, <em>this function</em>, <em>it</em>). Keep the ending clear when speaking.
+</Rule>
+
+## Common mistakes
+
+<Example
+  wrong="The service return JSON on port 8080."
+  right="The service returns JSON on port 8080."
+  reason="Singular subject (the service) needs -s on the verb (returns)."
+/>
+
+<Example
+  wrong="This endpoint validate the JWT token first."
+  right="This endpoint validates the JWT token first."
+  reason="Singular this endpoint takes -s (validates)."
+/>
+
+<Example
+  wrong="The worker retry three times before failing."
+  right="The worker retries three times before failing."
+  reason="Verbs ending in consonant + y change -y to -ies (retries)."
+/>
+
+<Example
+  wrong="Our CI pipeline run every night at midnight."
+  right="Our CI pipeline runs every night at midnight."
+  reason="Singular pipeline takes runs."
+/>
+
+<Example
+  wrong="The APIs returns a 429 status on rate limit."
+  right="The APIs return a 429 status on rate limit."
+  reason="Plural subject (the APIs) takes the base verb return without -s."
+/>
+
+<Example
+  wrong="Does the cache stores user sessions?"
+  right="Does the cache store user sessions?"
+  reason="After does or doesn't, drop -s from the main verb (store)."
+/>
+
+<Say
+  word="checks /s/ · runs /z/ · pushes /ɪz/"
+  ipa="/tʃɛks/ · /rʌnz/ · /ˈpʊʃɪz/"
+  sound="3rd-person -s follows the same 3 sounds as plural -s"
+  note="Say /s/ after voiceless sounds (checks, starts), /z/ after voiced sounds (runs, logs), and /ɪz/ after sibilants (pushes, caches, matches)."
+/>
+
+## Sentence patterns
+
+<PatternBank
+  patterns={[
+    {
+      pattern: "The service ___ JSON over HTTPS.",
+      example: "The service returns JSON over HTTPS.",
+    },
+    {
+      pattern: "This function ___ the input before ___.",
+      example: "This function validates the input before saving.",
+    },
+    {
+      pattern: "The cron job runs every ___.",
+      example: "The cron job runs every five minutes.",
+    },
+    {
+      pattern: "Our team deploys ___ on ___.",
+      example: "Our team deploys releases on Tuesdays.",
+    },
+    {
+      pattern: "When a request fails, the client ___.",
+      example: "When a request fails, the client retries.",
+    },
+    {
+      pattern: "The cache stores ___ for ___ seconds.",
+      example: "The cache stores session keys for 300 seconds.",
+    },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    "Use present simple for system facts, docs, and recurring schedules.",
+    "Always add -s or -es for singular subjects like it, the API, or this script.",
+    "Pronounce -s as /s/, /z/, or /ɪz/, and drop -s after does or doesn't.",
+  ]}
+/>
+
+<Quiz
+  questions={[
+    {
+      question: "Which sentence describes system behavior correctly?",
+      options: [
+        { label: "The gateway forwards requests to the auth service.", description: "Singular the gateway takes forwards.", correct: true },
+        { label: "The gateway forward requests to the auth service.", description: "Missing -s on forward." },
+        { label: "The gateway forwarding requests to the auth service.", description: "Missing auxiliary is or finite verb." },
+      ],
+    },
+    {
+      question: "Choose the correct spelling for 'try' with 'the client'.",
+      options: [
+        { label: "The client tries again after two seconds.", description: "Consonant + y becomes -ies.", correct: true },
+        { label: "The client trys again after two seconds.", description: "Try changes y to ies." },
+        { label: "The client try again after two seconds.", description: "Singular subject needs -ies." },
+      ],
+    },
+    {
+      question: "Which sentence is correct with a plural subject?",
+      options: [
+        { label: "Both workers read from the same queue.", description: "Plural both workers takes base verb read.", correct: true },
+        { label: "Both workers reads from the same queue.", description: "Do not add -s with plural subjects." },
+        { label: "Both worker reads from the same queue.", description: "Both requires plural workers." },
+      ],
+    },
+    {
+      question: "How is -es pronounced in 'caches' ('The CDN caches static files')?",
+      options: [
+        { label: "/ɪz/", description: "After /ʃ/, -es adds a syllable pronounced /ɪz/.", correct: true },
+        { label: "/s/", description: "Sibilant /ʃ/ requires /ɪz/." },
+        { label: "/z/", description: "Sibilant /ʃ/ requires /ɪz/." },
+      ],
+    },
+    {
+      question: "Fix: 'It doesn't supports dark mode.'",
+      options: [
+        { label: "It doesn't support dark mode.", description: "Use base verb support after doesn't.", correct: true },
+        { label: "It don't support dark mode.", description: "Singular it takes doesn't." },
+        { label: "It isn't support dark mode.", description: "Use doesn't with action verb support." },
+      ],
+    },
+  ]}
+/>

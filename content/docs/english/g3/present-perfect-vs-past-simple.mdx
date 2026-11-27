@@ -1,0 +1,200 @@
+---
+title: "Present perfect vs past simple"
+description: Choose between past simple for finished past times and present perfect for results relevant now.
+kind: lesson
+type: tutorial
+level: intermediate
+cefr: B1
+tags: [english, grammar, g3, present-perfect, past-simple]
+status: stable
+updated: 2026-11-27
+related:
+  - english/g3/past-simple-regular
+  - english/g3/present-perfect-time-words
+sources:
+  - title: "Cambridge Dictionary: Present perfect simple or past simple?"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/present-perfect-simple-or-past-simple
+  - title: "British Council: Present perfect"
+    url: https://learnenglish.britishcouncil.org/grammar/b1-b2-grammar/present-perfect
+cards:
+  - q: "When must you use past simple instead of present perfect?"
+    a: "Whenever the sentence names a finished past time (yesterday, last week, in 2024, at 9 a.m.)."
+  - q: "When do you use present perfect (have/has + past participle)?"
+    a: "When an action happened at an unstated time and its result matters now: I have deployed the fix."
+  - q: "Why is 'I have deployed it yesterday' wrong?"
+    a: "Yesterday is a finished time, which cannot go with present perfect. Say 'I deployed it yesterday.'"
+  - q: "Which tense do you use to announce news first, and which to give details?"
+    a: "Announce with present perfect ('We've fixed the bug'), then give past details with past simple ('We found it in the cache')."
+---
+
+<YouWillLearn
+  items={[
+    "Decide between past simple and present perfect using one clear test",
+    "Never mix have/has + past participle with finished time words like yesterday",
+    "Combine both tenses naturally in standups and incident updates",
+  ]}
+/>
+
+<Rule formula="Past simple (V2 + finished time) · Present perfect (have/has + V3, result now)">
+  Ask one question: <strong>Is there a finished past time?</strong> If you name <em>yesterday, last sprint, at 10 a.m.,</em> or <em>two hours ago</em>, use the <strong>past simple</strong>. If no finished time is named and the result matters right now, use the <strong>present perfect</strong>.
+</Rule>
+
+<DecisionTree
+  id="perf-vs-past-tree"
+  title="Present perfect or past simple?"
+  caption="Check whether the sentence includes a finished past time."
+  start="q1"
+  nodes={[
+    {
+      id: "q1",
+      label: "Finished time?",
+      question: "Does the sentence name a finished time (yesterday, last week, at 9 a.m., in 2024)?",
+      yes: "past",
+      no: "q2",
+    },
+    {
+      id: "past",
+      label: "Past simple",
+      result: "Use past simple: I deployed the fix yesterday.",
+    },
+    {
+      id: "q2",
+      label: "Result now?",
+      question: "Does the past action have a clear result or relevance right now?",
+      yes: "perf",
+      no: "past2",
+    },
+    {
+      id: "perf",
+      label: "Present perfect",
+      result: "Use present perfect: I have deployed the fix (it is live now).",
+    },
+    {
+      id: "past2",
+      label: "Past simple",
+      result: "Use past simple for completed past events with no link to now.",
+    },
+  ]}
+/>
+
+## Common mistakes
+
+<Example
+  wrong="I have deployed the hotfix yesterday."
+  right="I deployed the hotfix yesterday."
+  reason="Yesterday is a finished time, so use past simple, not present perfect."
+/>
+
+<Example
+  wrong="We have fixed the bug two hours ago."
+  right="We fixed the bug two hours ago."
+  reason="Ago always marks a finished past time and takes past simple."
+/>
+
+<Example
+  wrong="Look, the build finished! You can merge now."
+  right="Look, the build has finished! You can merge now."
+  reason="When announcing a fresh result that matters right now, present perfect is most natural."
+/>
+
+<Example
+  wrong="Did you ever use Kubernetes?"
+  right="Have you ever used Kubernetes?"
+  reason="Life or career experience up to now uses present perfect (Have you ever...?)."
+/>
+
+<Example
+  wrong="When have you pushed that commit?"
+  right="When did you push that commit?"
+  reason="Questions starting with When ask for a specific past time, so use past simple."
+/>
+
+<Example
+  wrong="Our team shipped five releases last quarter."
+  right="Our team shipped five releases last quarter."
+  reason="Last quarter is finished, so past simple shipped is correct (use present perfect for 'this quarter')."
+/>
+
+## Sentence patterns
+
+<PatternBank
+  patterns={[
+    {
+      pattern: "I've fixed ___, so you can ___ now.",
+      example: "I've fixed the auth bug, so you can test login now.",
+    },
+    {
+      pattern: "We deployed ___ yesterday.",
+      example: "We deployed the new search index yesterday.",
+    },
+    {
+      pattern: "Have you ever ___?",
+      example: "Have you ever debugged a memory leak in Node?",
+    },
+    {
+      pattern: "When did you ___?",
+      example: "When did you notice the spike in errors?",
+    },
+    {
+      pattern: "We've shipped ___ this month.",
+      example: "We've shipped three features this month.",
+    },
+    {
+      pattern: "Last sprint we ___, and this sprint we've ___.",
+      example: "Last sprint we cleaned up tests, and this sprint we've added caching.",
+    },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    "Finished time (yesterday, ago, last week, When...?) -> past simple.",
+    "Unfinished time or result relevant now -> present perfect.",
+    "Start updates with present perfect ('I've fixed it'), then give past details ('I found a typo in the config').",
+  ]}
+/>
+
+<Quiz
+  questions={[
+    {
+      question: "Which sentence is correct?",
+      options: [
+        { label: "We migrated the database last Sunday.", description: "Last Sunday is a finished time -> past simple.", correct: true },
+        { label: "We have migrated the database last Sunday.", description: "Do not use present perfect with last Sunday." },
+        { label: "We migrate the database last Sunday.", description: "Last Sunday requires past tense." },
+      ],
+    },
+    {
+      question: "Which question asks about career experience up to now?",
+      options: [
+        { label: "Have you ever configured Terraform?", description: "Experience up to now uses present perfect.", correct: true },
+        { label: "Did you ever configured Terraform?", description: "Incorrect form after did." },
+        { label: "Were you ever configure Terraform?", description: "Incorrect auxiliary verb." },
+      ],
+    },
+    {
+      question: "Complete: 'When ___ you open this pull request?'",
+      options: [
+        { label: "did", description: "When questions ask for a finished time -> past simple.", correct: true },
+        { label: "have", description: "Avoid When + present perfect." },
+        { label: "were", description: "Open is an action verb, so use did." },
+      ],
+    },
+    {
+      question: "Which update fits 'this week' (the week is not finished yet)?",
+      options: [
+        { label: "We've closed 14 tickets this week.", description: "Unfinished time period (this week) takes present perfect.", correct: true },
+        { label: "We've closed 14 tickets last week.", description: "Last week is finished, so it needs past simple." },
+        { label: "We closing 14 tickets this week.", description: "Missing auxiliary verb." },
+      ],
+    },
+    {
+      question: "Choose the natural two-sentence update.",
+      options: [
+        { label: "I've updated the PR. I renamed the helper function an hour ago.", description: "Present perfect for current status, past simple for the finished time.", correct: true },
+        { label: "I updated the PR. I have renamed the helper function an hour ago.", description: "An hour ago must take past simple." },
+        { label: "I've updated the PR. I've renamed the helper function an hour ago.", description: "An hour ago cannot go with present perfect." },
+      ],
+    },
+  ]}
+/>
