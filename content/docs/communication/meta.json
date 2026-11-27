@@ -1,5 +1,10 @@
 {
   "title": "Communication",
   "icon": "communication",
-  "pages": ["index"]
+  "pages": [
+    "index",
+    "giving-and-receiving-feedback",
+    "difficult-conversations",
+    "writing-bottom-line-first"
+  ]
 }
