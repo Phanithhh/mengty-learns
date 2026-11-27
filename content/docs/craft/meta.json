@@ -6,6 +6,10 @@
     "naming-things",
     "functions-and-modules",
     "comments-that-earn-their-place",
-    "error-handling-patterns"
+    "error-handling-patterns",
+    "refactoring-safely",
+    "reading-unfamiliar-code",
+    "debugging-method",
+    "git-workflow-for-teams"
   ]
 }

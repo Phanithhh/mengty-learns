@@ -1,0 +1,139 @@
+---
+title: "Debugging Method"
+description: Replace random guesswork with a repeatable four-step loop—reproduce, isolate, hypothesise, and verify with a regression test.
+updated: "2026-11-27"
+verified: "2026-11-27"
+kind: concept
+type: explanation
+level: beginner
+tags: [craft, debugging, root-cause, testing]
+tested_with:
+  typescript: "5.x"
+cards:
+  - q: "What is the first step in a structured debugging loop?"
+    a: "Reproduce the failure reliably so you can observe it on demand and verify when it is truly fixed."
+  - q: "How does binary search (or git bisect) speed up isolating a bug?"
+    a: "It cuts the search space in half at every step, narrowing down a thousand commits or lines in roughly ten checks."
+  - q: "Why should you form a written hypothesis before editing code during debugging?"
+    a: "It prevents random trial-and-error edits that mask symptoms without fixing the root cause."
+  - q: "What should follow every bug fix?"
+    a: "A regression test that fails before the fix and passes after it, preventing the same bug from returning."
+related:
+  - craft/error-handling-patterns
+  - craft/reading-unfamiliar-code
+  - foundations/observability
+sources:
+  - title: "Google SRE Book: Effective Troubleshooting"
+    url: https://sre.google/sre-book/effective-troubleshooting/
+  - title: "Git Documentation: git-bisect"
+    url: https://git-scm.com/docs/git-bisect
+---
+
+## Intent
+
+Debugging is often treated as intuition, which turns a 10-minute bug into a 3-hour guessing game. A disciplined four-step loop turns debugging into a predictable engineering process.
+
+<YouWillLearn
+  items={[
+    "Build a minimal, reliable reproduction before touching production code",
+    "Isolate the failing boundary using binary search and git bisect",
+    "Test one hypothesis at a time and lock the fix with a regression test",
+  ]}
+/>
+
+## Problem
+
+When a bug hits production, engineers under pressure often change three things at once, restart the server, and hope the error disappears. Even if the symptom stops, nobody knows which change fixed it—or whether the root cause is still corrupting data.
+
+## Solution
+
+Run a tight, evidence-driven loop: **Reproduce -> Isolate -> Hypothesise -> Verify**. Never skip straight to editing code before you can trigger the failure reliably.
+
+## ▶ Flow: watch the debugging loop
+
+<Flow
+  id="debugging-method"
+  title="Structured debugging loop"
+  caption="Reproduce first, narrow the failing boundary, test one hypothesis, and add a regression test."
+  nodes={[
+    { id: "repro", label: "Reproduce", subtitle: "Trigger reliably", category: "client", rank: 0 },
+    { id: "isolate", label: "Isolate", subtitle: "Narrow scope", category: "edge", rank: 1 },
+    { id: "hypo", label: "Hypothesise", subtitle: "Predict cause", category: "abstraction", rank: 2 },
+    { id: "verify", label: "Verify fix", subtitle: "Add test", category: "concrete", rank: 3 },
+  ]}
+  steps={[
+    { edge: "repro->isolate", title: "Reproduce reliably", text: "Capture the exact input, environment, and steps that trigger the failure.", kind: "request", label: "1. Repro" },
+    { edge: "isolate->hypo", title: "Isolate the boundary", text: "Cut the system in half (logs, binary search, or git bisect) to find the failing layer.", kind: "request", label: "2. Isolate" },
+    { edge: "hypo->verify", title: "Test one hypothesis", text: "Predict what a single change or inspection will show, then test it.", kind: "request", label: "3. Test" },
+    { edge: "verify->isolate", title: "Refine if wrong", text: "If the prediction fails, revert the probe and narrow the scope further.", kind: "error", label: "mismatch" },
+  ]}
+/>
+
+## Before and after: shotgun edits vs minimal repro
+
+Suppose users report that `"Export CSV"` occasionally drops the last row.
+
+- **Before (guesswork):** Add `await sleep(500)` before closing the file stream, push to staging, and wait to see if anyone complains again.
+- **After (debugging loop):**
+  1. **Reproduce:** Write a 10-line unit test exporting 3 rows and assert `lines.length === 4` (header + 3 rows).
+  2. **Isolate:** Log the buffer flush; notice the last chunk is written *after* `stream.end()` resolves.
+  3. **Hypothesise:** Awaiting `finished(stream)` instead of `stream.write()` will include the final chunk.
+  4. **Verify:** Apply the one-line fix; the new test fails before the fix and passes after.
+
+```typescript
+// Minimal regression test that reproduces the dropped-row bug
+import { expect, it } from 'vitest';
+
+it('includes the final row when flushing CSV output', async () => {
+  const csv = await exportRowsToCsv([
+    { id: '1', name: 'Ada' },
+    { id: '2', name: 'Grace' },
+  ]);
+  expect(csv.trim().split('\n')).toHaveLength(3);
+});
+```
+
+## When to use / when to avoid
+
+- **Use this loop** for every non-trivial bug, flaky test, or production incident.
+- **Triage first during an active outage:** If production is down, roll back or mitigate customer impact first, then run the full root-cause loop on the captured logs or failing commit.
+
+## Pros / Cons
+
+- **Pros:** Finds the actual root cause, prevents recurring bugs with regression tests, and keeps diffs small.
+- **Cons:** Feels slower for the first 5 minutes than editing randomly—until it saves hours of chasing phantom causes.
+
+## Relations
+
+- Pairs with [Error Handling Patterns](/docs/craft/error-handling-patterns) (good `{ cause }` chains shorten the Isolate step).
+- Uses [Reading Unfamiliar Code](/docs/craft/reading-unfamiliar-code) when the bug crosses module boundaries.
+
+<KeyTakeaways
+  items={[
+    "Never guess-edit before you can reproduce the failure reliably.",
+    "Use binary search (logs, minimal inputs, git bisect) to halve the search space.",
+    "Change one variable at a time so you know what actually fixed the bug.",
+    "Lock every fix with a regression test that failed before the change.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "Why should you reproduce a bug in a minimal test before writing a fix?",
+    options: [
+      { label: "It proves the bug exists on demand and confirms when your fix actually works", description: "Without a reproduction, you cannot tell if the fix worked or the symptom just hid.", correct: true },
+      { label: "It automatically runs git bisect", description: "You run git bisect separately when searching commit history." },
+      { label: "It deletes stale cache files", description: "Reproduction tests do not clear caches." }
+    ]
+  },
+  {
+    question: "A feature worked last Tuesday and is broken today, 64 commits later. Which tool isolates the breaking commit in ~6 checks?",
+    options: [
+      { label: "git bisect", description: "Binary search across commit history.", correct: true },
+      { label: "git rebase", description: "Rebase replays commits; it does not search for regressions." },
+      { label: "git stash", description: "Stash saves uncommitted local edits." }
+    ]
+  }
+]} />
