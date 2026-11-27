@@ -1,0 +1,120 @@
+---
+title: "Running a Meeting That Ends with Decisions"
+description: Keep engineering meetings short and useful with an explicit decision goal, pre-read context, active facilitation, and written action items.
+updated: "2026-11-27"
+verified: "2026-11-27"
+kind: note
+type: how-to
+level: beginner
+tags: [communication, meetings, facilitation, decisions]
+tested_with:
+  guide: "Google re:Work (Meetings)"
+cards:
+  - q: "What should every meeting invite include before anyone joins the call?"
+    a: "The specific goal or decision needed, a short pre-read link, and only the people required to make or execute that decision."
+  - q: "What is the difference between a status meeting and a decision meeting?"
+    a: "Status updates belong in async text; synchronous meetings should be reserved for decisions, discovery, conflict resolution, or live pairing."
+  - q: "How do you prevent the loudest voice from dominating a technical discussion?"
+    a: "Use silent 5-minute reading/writing at the start or invite quieter teammates to speak before senior leads anchor the room."
+  - q: "What three fields must every action item have before ending a meeting?"
+    a: "What will be done, who owns it (one person), and the due date."
+related:
+  - communication/async-status-updates
+  - leadership/decision-making
+  - process/adr
+sources:
+  - title: "Google re:Work: Guide to Developing and Supporting Your Team"
+    url: https://rework.withgoogle.com/en/guides/managers-develop-and-support-your-team
+  - title: "Google Engineering Practices: Design Docs and Review"
+    url: https://google.github.io/eng-practices/
+---
+
+## TL;DR
+
+If a meeting has no decision to make, replace it with an async message. When you do meet, share a 1-page pre-read first, invite quieter voices early, and end 5 minutes before the hour with **written decisions, owners, and dates**.
+
+<YouWillLearn
+  items={[
+    "Decide whether a topic actually needs a live meeting or an async thread",
+    "Run a 30-minute decision meeting with silent pre-read and balanced participation",
+    "Capture decisions and action items so the same debate never repeats",
+  ]}
+/>
+
+<OnePicture
+  id="decision-meeting-arc"
+  title="30-minute decision meeting"
+  caption="Read silently first, compare options, decide explicitly, and write down owners."
+  nodes={[
+    { id: "prep", label: "Pre-read", subtitle: "Goal & options", category: "client" },
+    { id: "align", label: "Discuss gaps", subtitle: "Invite all voices", category: "service" },
+    { id: "decide", label: "Make decision", subtitle: "Pick option / owner", category: "abstraction" },
+    { id: "notes", label: "Post summary", subtitle: "Owner + due date", category: "concrete" },
+  ]}
+  edges={[
+    { from: "prep", to: "align", kind: "request", label: "5 min" },
+    { from: "align", to: "decide", kind: "request", label: "15 min" },
+    { from: "decide", to: "notes", kind: "request", label: "5 min" },
+  ]}
+/>
+
+## Why it matters
+
+Unstructured meetings drain engineering focus and still end with *"Let's schedule a follow-up next week."* A crisp 25-minute meeting with a written decision note saves hours of repeated Slack debates.
+
+## Template: meeting decision notes
+
+<Template
+  title="Decision meeting notes"
+  text={"Topic: [e.g. Queue technology for email jobs]\nDate: [YYYY-MM-DD] · Participants: [@names]\n\nDecision:\n- [What we agreed to do]\n\nWhy / Trade-offs:\n- [Key reason option A beat option B]\n\nAction items:\n- [ ] [Action] — Owner: [@name] — Due: [YYYY-MM-DD]\n- [ ] [Action] — Owner: [@name] — Due: [YYYY-MM-DD]"}
+/>
+
+## Practical facilitation habits
+
+1. **Default to 25 or 50 minutes:** Give people 5–10 minutes between calls to breathe and write down notes.
+2. **Start with 5 minutes of silent reading:** Nobody reads pre-reads before the call. Five quiet minutes at the start puts everyone on the same page.
+3. **Call on quieter engineers first:** Ask *"Sam, since you touched the billing webhooks last month, what risk do you see?"* before senior leads lock in an opinion.
+4. **Timebox tangents:** *"Good question about multi-region failover—let's park that for Thursday's infra sync and finish the schema decision first."*
+
+## Gotchas
+
+- **Inviting 12 people "just in case":** Large groups turn into passive audiences. Keep decision meetings to 3–6 people and share notes publicly afterward.
+- **Ending with "We'll figure it out":** If you cannot reach consensus in the room, name who makes the final call (e.g., the DRI or tech lead) and by what time.
+- **No written record:** If the decision is architectural, copy the decision and trade-offs into an [ADR](/docs/process/adr) right after the call.
+
+## Production checklist
+
+- [ ] Invite states the exact question or decision needed.
+- [ ] Only decision-makers and key contributors are required; others are optional.
+- [ ] Pre-read or options summary is shared in the invite.
+- [ ] Meeting ends with written decisions, single owners, and due dates posted in the team channel.
+
+<KeyTakeaways
+  items={[
+    "Skip live meetings for pure status updates; meet to decide, discover, or resolve conflict.",
+    "Use 5 minutes of silent reading so everyone starts with the same context.",
+    "Actively invite quieter voices before senior opinions anchor the room.",
+    "End with written decisions, single owners, and dates—never 'we will follow up'.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "How can you ensure everyone in a decision meeting actually knows the context of a 1-page proposal?",
+    options: [
+      { label: "Spend the first 5 minutes of the meeting reading the doc silently together", description: "Silent reading levels context even when attendees had back-to-back calls.", correct: true },
+      { label: "Spend 20 minutes reading slides aloud word-for-word", description: "Reading aloud wastes meeting time and lowers engagement." },
+      { label: "Jump straight into debate and assume everyone read the email", description: "Half the room will argue from incomplete context." }
+    ]
+  },
+  {
+    question: "What makes a meeting action item reliable?",
+    options: [
+      { label: "One named owner, a concrete deliverable, and a due date", description: "Shared ownership ('the team will look into it') usually means nobody does it.", correct: true },
+      { label: "Assigning it to 'Engineering'", description: "Group assignments diffuse responsibility." },
+      { label: "Leaving off dates so nobody feels pressured", description: "Without a date, follow-ups drift indefinitely." }
+    ]
+  }
+]} />

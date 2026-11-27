@@ -1,0 +1,128 @@
+---
+title: "Presenting Technical Ideas to Non-Technical People"
+description: Translate architecture, risk, and technical debt into user impact, cost, and clear trade-offs for product and business stakeholders.
+updated: "2026-11-27"
+verified: "2026-11-27"
+kind: note
+type: how-to
+level: intermediate
+tags: [communication, stakeholders, presentations, tech-debt]
+tested_with:
+  guide: "Google Technical Writing"
+cards:
+  - q: "What should you lead with when explaining a technical problem to non-technical stakeholders?"
+    a: "The user, revenue, or delivery impact—not the internal mechanism or library name."
+  - q: "How should you pitch technical debt or refactoring work to product leaders?"
+    a: "Frame it as buying speed, reliability, or lower risk for upcoming features, with concrete options and timelines."
+  - q: "What is the 'So what?' test for a slide or update?"
+    a: "After stating any technical fact (e.g., 'CPU is at 90%'), explicitly answer what breaks for users or the business if nothing changes."
+  - q: "Why should you offer 2–3 concrete options instead of a single 'we have to rewrite everything' demand?"
+    a: "Options with cost, timeline, and risk let decision-makers trade off scope rather than feeling cornered."
+related:
+  - communication/writing-bottom-line-first
+  - communication/saying-no-and-negotiating-scope
+  - leadership/stakeholder-communication
+sources:
+  - title: "Google Technical Writing: Audience Analysis"
+    url: https://developers.google.com/tech-writing/one/audience
+  - title: "Martin Fowler: Technical Debt Quadrant"
+    url: https://martinfowler.com/bliki/TechnicalDebtQuadrant.html
+---
+
+## TL;DR
+
+Non-technical stakeholders do not care about Postgres locks or React re-renders—they care about **customer experience, launch dates, cost, and risk**. Translate every technical detail into *"What does this change for users or the business?"* and offer clear options.
+
+<YouWillLearn
+  items={[
+    "Translate implementation details into user, cost, and schedule impact",
+    "Pitch technical debt or reliability work using concrete options",
+    "Avoid jargon traps while keeping technical accuracy intact",
+  ]}
+/>
+
+<OnePicture
+  id="tech-to-business-bridge"
+  title="Translating technical facts into decisions"
+  caption="Connect internal mechanisms to user impact and clear options before asking for approval."
+  nodes={[
+    { id: "fact", label: "System fact", subtitle: "Unindexed table", category: "data" },
+    { id: "impact", label: "User impact", subtitle: "Checkout stalls 4s", category: "edge" },
+    { id: "opts", label: "2-3 options", subtitle: "Cost vs speed", category: "abstraction" },
+    { id: "dec", label: "Decision", subtitle: "Approved plan", category: "concrete" },
+  ]}
+  edges={[
+    { from: "fact", to: "impact", kind: "request", label: "so what?" },
+    { from: "impact", to: "opts", kind: "request" },
+    { from: "opts", to: "dec", kind: "request" },
+  ]}
+/>
+
+## Why it matters
+
+When engineers pitch *"We need 2 weeks to decouple the monolith's event bus,"* product managers hear *"Zero features for 2 weeks."* When you say *"Fixing our order queue cuts checkout timeouts in half and lets us ship the loyalty feature in 3 days instead of 2 weeks,"* everyone aligns immediately.
+
+## Translation table: jargon to impact
+
+| Engineering statement | Stakeholder translation |
+|---|---|
+| *"We have an N+1 query on the dashboard."* | *"Loading the dashboard makes 200 database calls, so customers wait 6 seconds on login."* |
+| *"Our test suite is flaky and takes 35 minutes."* | *"Every bug fix takes an extra half-day to ship safely because CI fails randomly."* |
+| *"We need to upgrade Node 18 before April."* | *"Security patches end in April; upgrading now avoids an emergency compliance freeze."* |
+| *"We are coupling billing directly to Stripe webhooks."* | *"Adding a second payment provider later will take 4 weeks unless we isolate billing now (3 days)."* |
+
+## Dialogue: pitching a 3-day refactor
+
+<Dialogue
+  title="Discussing checkout cleanup in sprint planning"
+  speakers={["Lina (Engineer)", "Marcus (PM)"]}
+  lines={[
+    { speaker: "Lina (Engineer)", text: "Before we build gift cards next sprint, I recommend spending 3 days splitting tax and discount math out of the checkout handler.", note: "Clear ask + timebox" },
+    { speaker: "Marcus (PM)", text: "Why not just add gift cards straight into the existing handler? We're tight on time." },
+    { speaker: "Lina (Engineer)", text: "Right now every discount rule is tangled with database writes. Adding gift cards directly has a high chance of miscalculating tax, and debugging takes twice as long.", note: "Connects to risk & speed" },
+    { speaker: "Lina (Engineer)", text: "Option A: 3 days to separate the math, then gift cards ship cleanly next sprint. Option B: ship gift cards directly in 5 days with higher regression risk. Which trade-off fits Q4?", note: "Offers options" },
+  ]}
+/>
+
+## Gotchas
+
+- **Talking down to the audience:** Simple language is not dumbed-down language. Respect their domain expertise in product, finance, or operations.
+- **Using scare tactics:** Claiming *"everything will crash tomorrow"* when a system simply needs maintenance erodes your credibility the first time nothing crashes. Be honest about probability and impact.
+- **Showing code or stack traces on slides:** Replace code screenshots with a simple 3-box diagram or a before/after user metric.
+
+## Production checklist
+
+- [ ] Opening sentence states the user or business outcome, not the implementation.
+- [ ] Every technical term is either removed or paired with a plain-English effect.
+- [ ] Request includes 2–3 options with time, cost, and risk trade-offs.
+- [ ] Ask is concrete (timebox, owner, or decision needed).
+
+<KeyTakeaways
+  items={[
+    "Pass every technical fact through the 'So what?' test for users and business goals.",
+    "Pitch technical debt as buying delivery speed, reliability, or lower risk.",
+    "Present 2–3 concrete options with trade-offs instead of an all-or-nothing demand.",
+    "Use plain language without talking down to non-technical peers.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "Which framing is most effective when asking a PM for time to fix a flaky CI pipeline?",
+    options: [
+      { label: "'Fixing these 4 flaky tests takes 2 days and cuts our release cycle from 3 hours to 25 minutes.'", description: "Connects engineering work directly to delivery speed.", correct: true },
+      { label: "'Vitest worker isolation is misconfigured in our monorepo.'", description: "Explains the mechanism without the business impact." },
+      { label: "'Engineering needs a week of cleanup sprints.'", description: "Vague requests without outcomes are hard to prioritize." }
+    ]
+  },
+  {
+    question: "Why should you present 2–3 options when proposing a technical trade-off?",
+    options: [
+      { label: "It lets stakeholders weigh speed, cost, and risk together instead of feeling forced into one choice", description: "Shared trade-offs build alignment.", correct: true },
+      { label: "It hides which option you actually recommend", description: "Always state your recommendation clearly alongside the options." },
+      { label: "It makes the slide deck longer", description: "Brevity is still better; keep each option to two lines." }
+    ]
+  }
+]} />
