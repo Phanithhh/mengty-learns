@@ -1,0 +1,162 @@
+---
+title: "Negatives: don't, doesn't, didn't, isn't, haven't"
+description: Form accurate negative statements in bug reports, status updates, and code reviews.
+kind: lesson
+type: tutorial
+level: beginner
+cefr: A1
+tags: [english, grammar, g1, negatives]
+status: stable
+updated: 2026-11-27
+related:
+  - english/g1/questions
+  - english/g1/verb-be
+sources:
+  - title: "Cambridge Dictionary: Negation"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/negation
+  - title: "British Council: Negatives"
+    url: https://learnenglish.britishcouncil.org/grammar/a1-a2-grammar/present-simple
+cards:
+  - q: "How do you make a negative sentence with a regular verb?"
+    a: "Use don't, doesn't, or didn't + base verb: The script didn't run."
+  - q: "How do you make a negative sentence with 'be'?"
+    a: "Add not after am/is/are/was/were: The server isn't ready."
+  - q: "What is wrong with 'I no understand the error'?"
+    a: "Never put bare 'no' or 'not' before a verb. Use 'I don't understand the error.'"
+  - q: "What form follows 'doesn't' or 'didn't'?"
+    a: "Always the base verb without -s or -ed: It doesn't work. It didn't crash."
+---
+
+<YouWillLearn
+  items={[
+    "Use don't, doesn't, and didn't + base verb for regular verbs",
+    "Use isn't, aren't, wasn't, and weren't for the verb be",
+    "Avoid bare 'no' or 'not' before a main verb",
+  ]}
+/>
+
+<Rule formula="Subject + don't/doesn't/didn't + Base Verb · Subject + be + not">
+  Put <strong>don't</strong>, <strong>doesn't</strong>, or <strong>didn't</strong> before the base verb for actions, and keep the main verb free of <em>-s</em> or <em>-ed</em>. For <strong>be</strong> (<em>is/are/was/were</em>) and <strong>have</strong> as an auxiliary (<em>haven't/hasn't</em>), attach <strong>not</strong> directly. Never use bare <em>no</em> before a verb.
+</Rule>
+
+## Common mistakes
+
+<Example
+  wrong="The webhook no trigger on update."
+  right="The webhook doesn't trigger on update."
+  reason="Use doesn't + base verb, never bare no before a verb."
+/>
+
+<Example
+  wrong="I didn't received the alert."
+  right="I didn't receive the alert."
+  reason="After didn't, use the base verb (receive, not received)."
+/>
+
+<Example
+  wrong="The cache doesn't stores user tokens."
+  right="The cache doesn't store user tokens."
+  reason="After doesn't, drop -s from the main verb."
+/>
+
+<Example
+  wrong="The test environment doesn't ready yet."
+  right="The test environment isn't ready yet."
+  reason="Ready is an adjective, so negate be (isn't), not doesn't."
+/>
+
+<Example
+  wrong="We not deployed the change to production."
+  right="We didn't deploy the change to production."
+  reason="Regular past verbs need didn't + base verb, not bare not."
+/>
+
+<Example
+  wrong="I haven't no access to that bucket."
+  right="I don't have access to that bucket."
+  reason="Avoid double negatives (haven't + no); use don't have."
+/>
+
+## Sentence patterns
+
+<PatternBank
+  patterns={[
+    {
+      pattern: "The ___ doesn't ___.",
+      example: "The retry loop doesn't handle 429 responses.",
+    },
+    {
+      pattern: "We didn't ___ yesterday.",
+      example: "We didn't touch the billing table yesterday.",
+    },
+    {
+      pattern: "The ___ isn't ___ yet.",
+      example: "The staging cluster isn't healthy yet.",
+    },
+    {
+      pattern: "I haven't ___ yet.",
+      example: "I haven't tested this on Safari yet.",
+    },
+    {
+      pattern: "They aren't ___ in this release.",
+      example: "They aren't changing the schema in this release.",
+    },
+    {
+      pattern: "That config didn't ___ in CI.",
+      example: "That config didn't pass validation in CI.",
+    },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    "Use don't, doesn't, or didn't + base verb for regular verbs.",
+    "Negate adjectives and locations with isn't, aren't, wasn't, or weren't.",
+    "Never put bare no or not directly before an action verb.",
+  ]}
+/>
+
+<Quiz
+  questions={[
+    {
+      question: "Which sentence is correct?",
+      options: [
+        { label: "The job didn't finish on time.", description: "Didn't + base verb finish is correct.", correct: true },
+        { label: "The job didn't finished on time.", description: "Drop -ed after didn't." },
+        { label: "The job not finished on time.", description: "Past negatives require didn't." },
+      ],
+    },
+    {
+      question: "Choose the correct negative with an adjective.",
+      options: [
+        { label: "The database isn't available right now.", description: "Use isn't before the adjective available.", correct: true },
+        { label: "The database doesn't available right now.", description: "Available is an adjective, not a verb." },
+        { label: "The database no available right now.", description: "Never use bare no before an adjective." },
+      ],
+    },
+    {
+      question: "Fix: 'This endpoint doesn't accepts XML.'",
+      options: [
+        { label: "This endpoint doesn't accept XML.", description: "Use base verb accept after doesn't.", correct: true },
+        { label: "This endpoint don't accept XML.", description: "Singular this endpoint takes doesn't." },
+        { label: "This endpoint isn't accept XML.", description: "Use doesn't, not isn't, with the verb accept." },
+      ],
+    },
+    {
+      question: "Which sentence correctly uses 'haven't'?",
+      options: [
+        { label: "We haven't merged the PR yet.", description: "Auxiliary haven't + past participle merged.", correct: true },
+        { label: "We haven't no time to merge it.", description: "Avoid double negatives like haven't no." },
+        { label: "We didn't merged the PR yet.", description: "After didn't, use base merge." },
+      ],
+    },
+    {
+      question: "Complete: 'The logs ___ show any errors.'",
+      options: [
+        { label: "don't", description: "Plural the logs takes don't + base verb show.", correct: true },
+        { label: "doesn't", description: "Plural subjects take don't, not doesn't." },
+        { label: "aren't", description: "Show is an action verb, so use don't." },
+      ],
+    },
+  ]}
+/>

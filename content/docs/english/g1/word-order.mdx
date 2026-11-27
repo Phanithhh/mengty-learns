@@ -1,0 +1,168 @@
+---
+title: "Word order: subject, verb, object, place, time"
+description: Put subject, verb, object, place, and time in natural English order for engineering updates.
+kind: lesson
+type: tutorial
+level: beginner
+cefr: A1
+tags: [english, grammar, g1, word-order]
+status: stable
+updated: 2026-11-27
+related:
+  - english/g1/verb-be
+  - english/g1/questions
+sources:
+  - title: "Cambridge Dictionary: Word order and focus"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/word-order-and-focus
+  - title: "British Council: Word order in statements"
+    url: https://learnenglish.britishcouncil.org/grammar/english-grammar-reference/word-order
+cards:
+  - q: "What is the standard order of a basic English statement?"
+    a: "Subject + Verb + Object (for example: We deployed the fix)."
+  - q: "Where do place and time go at the end of a sentence?"
+    a: "Place comes before time: We deployed the fix to production yesterday."
+  - q: "Can an adverb go between a verb and its object?"
+    a: "Usually no. Put the object right after the verb: We fixed the bug quickly."
+  - q: "Where can a time phrase go for emphasis?"
+    a: "At the very start of the sentence, followed by a comma or pause: Yesterday, we deployed the fix."
+---
+
+<YouWillLearn
+  items={[
+    "Build clear statements using Subject + Verb + Object order",
+    "Put place before time at the end of an update",
+    "Keep verbs and objects together without extra words in between",
+  ]}
+/>
+
+<Rule formula="Subject + Verb + Object + Place + Time">
+  English statements follow a strict Subject + Verb + Object order. Keep the object directly after the verb, and put place before time at the end. You can also move the time phrase to the start of a standup update.
+</Rule>
+
+## Common mistakes
+
+<Example
+  wrong="We deployed yesterday the fix to production."
+  right="We deployed the fix to production yesterday."
+  reason="Keep the object (the fix) right after the verb, and put place before time."
+/>
+
+<Example
+  wrong="The team fixed quickly the login bug."
+  right="The team fixed the login bug quickly."
+  reason="Do not split the verb and its object with an adverb of manner."
+/>
+
+<Example
+  wrong="In staging the script ran we."
+  right="We ran the script in staging."
+  reason="Start with the subject (we) before the verb (ran)."
+/>
+
+<Example
+  wrong="She pushed at 9 a.m. her commit to GitHub."
+  right="She pushed her commit to GitHub at 9 a.m."
+  reason="Place (to GitHub) comes before time (at 9 a.m.)."
+/>
+
+<Example
+  wrong="Reviewed I the pull request this morning."
+  right="I reviewed the pull request this morning."
+  reason="Statements put the subject before the verb."
+/>
+
+<Example
+  wrong="The build passed on CI at night yesterday."
+  right="The build passed on CI last night."
+  reason="Use natural time expressions like last night instead of at night yesterday."
+/>
+
+<Example
+  wrong="I tested carefully the API endpoint."
+  right="I tested the API endpoint carefully."
+  reason="Put manner adverbs (carefully) after the object, not before it."
+/>
+
+## Sentence patterns
+
+<PatternBank
+  patterns={[
+    {
+      pattern: "We deployed ___ to ___ ___.",
+      example: "We deployed the hotfix to production yesterday.",
+    },
+    {
+      pattern: "I reviewed ___ in ___ this morning.",
+      example: "I reviewed two pull requests in GitHub this morning.",
+    },
+    {
+      pattern: "Yesterday, I fixed ___ on ___.",
+      example: "Yesterday, I fixed the timeout bug on the auth service.",
+    },
+    {
+      pattern: "The team ran ___ in ___ before lunch.",
+      example: "The team ran the migration in staging before lunch.",
+    },
+    {
+      pattern: "She merged ___ into ___ an hour ago.",
+      example: "She merged the feature branch into main an hour ago.",
+    },
+    {
+      pattern: "Our service sends ___ to ___ every minute.",
+      example: "Our service sends metrics to Prometheus every minute.",
+    },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    "Follow Subject + Verb + Object in every statement.",
+    "Never place time or manner adverbs between a verb and its object.",
+    "Put place before time at the end of a sentence.",
+  ]}
+/>
+
+<Quiz
+  questions={[
+    {
+      question: "Which sentence has the most natural English word order?",
+      options: [
+        { label: "We deployed the patch to staging yesterday.", description: "Subject + verb + object + place + time is standard.", correct: true },
+        { label: "We deployed yesterday the patch to staging.", description: "Time should not sit between the verb and its object." },
+        { label: "We deployed the patch yesterday to staging.", description: "Place normally comes before time at the end." },
+      ],
+    },
+    {
+      question: "Where should 'carefully' go in: 'I checked the logs'?",
+      options: [
+        { label: "I checked the logs carefully.", description: "Put manner adverbs after the object.", correct: true },
+        { label: "I checked carefully the logs.", description: "Avoid splitting the verb and object." },
+        { label: "Carefully the logs I checked.", description: "Statements need Subject + Verb + Object order." },
+      ],
+    },
+    {
+      question: "Which standup opener is correct?",
+      options: [
+        { label: "Yesterday, I updated the API docs.", description: "Time at the start followed by Subject + Verb + Object works well.", correct: true },
+        { label: "Yesterday updated I the API docs.", description: "Do not invert subject and verb after a time phrase." },
+        { label: "I updated yesterday the API docs.", description: "Keep the object directly after the verb." },
+      ],
+    },
+    {
+      question: "Choose the sentence with place before time.",
+      options: [
+        { label: "The tests failed in CI at 3 p.m.", description: "Place (in CI) comes before time (at 3 p.m.).", correct: true },
+        { label: "The tests failed at 3 p.m. in CI.", description: "Standard order puts place before time." },
+        { label: "In CI at 3 p.m. failed the tests.", description: "Keep the subject before the verb." },
+      ],
+    },
+    {
+      question: "Fix: 'Merged he the PR into main.'",
+      options: [
+        { label: "He merged the PR into main.", description: "Subject (He) comes first, then verb (merged), then object (the PR).", correct: true },
+        { label: "He the PR merged into main.", description: "The verb must come right after the subject." },
+        { label: "The PR he merged into main.", description: "Use standard Subject + Verb + Object order in neutral updates." },
+      ],
+    },
+  ]}
+/>

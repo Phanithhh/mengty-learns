@@ -1,0 +1,177 @@
+---
+title: "The verb be: never drop it"
+description: Always include am, is, are, was, or were before adjectives, nouns, and locations in English.
+kind: lesson
+type: tutorial
+level: beginner
+cefr: A1
+tags: [english, grammar, g1, kh-focus, verb-be]
+status: stable
+updated: 2026-11-27
+related:
+  - english/g1/word-order
+  - english/g1/negatives
+sources:
+  - title: "Cambridge Dictionary: Be"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/be
+  - title: "British Council: Present simple of be"
+    url: https://learnenglish.britishcouncil.org/grammar/a1-a2-grammar/present-simple-be
+  - title: "Moore & Bounchan (2010): Khmer Learner English (LEiA)"
+    url: https://www.camtesol.org/
+cards:
+  - q: "Why can you not write 'The build green' in English?"
+    a: "English sentences require a verb. Adjectives like green need a form of be: 'The build is green.'"
+  - q: "Which form of be goes with 'The tests' and 'The server'?"
+    a: "Plural 'The tests' takes are/were. Singular 'The server' takes is/was."
+  - q: "What is the past form of be for 'I', 'he', 'she', 'it' vs 'you', 'we', 'they'?"
+    a: "Use was for I/he/she/it, and were for you/we/they."
+  - q: "Do you use 'be' with a main action verb like 'works'?"
+    a: "No. Say 'The API works', not 'The API is work'."
+---
+
+<YouWillLearn
+  items={[
+    "Include am, is, are, was, or were before adjectives and locations",
+    "Avoid adding be before a regular present-simple verb",
+    "Pronounce contractions like it's and we're clearly in calls",
+  ]}
+/>
+
+<Rule formula="Subject + am / is / are / was / were + Adjective / Noun / Place">
+  Every English clause needs a verb. In Khmer, adjectives can act like predicates without a linking verb, so learners often drop <strong>is</strong> or <strong>are</strong>. In English, always keep <strong>be</strong> before adjectives, nouns, and locations—and never add it before a plain verb like <em>work</em> or <em>run</em>.
+</Rule>
+
+## Common mistakes
+
+<Example
+  wrong="The build green now."
+  right="The build is green now."
+  reason="Adjectives like green need a linking verb (is)."
+/>
+
+<Example
+  wrong="Our staging servers down."
+  right="Our staging servers are down."
+  reason="Plural subjects (servers) take are."
+/>
+
+<Example
+  wrong="I ready for code review."
+  right="I am ready for code review."
+  reason="Always include am (or I'm) before ready."
+/>
+
+<Example
+  wrong="The database was slow yesterday, and the logs empty."
+  right="The database was slow yesterday, and the logs were empty."
+  reason="Each clause needs its own verb (were for plural logs)."
+/>
+
+<Example
+  wrong="The endpoint is work fine now."
+  right="The endpoint works fine now."
+  reason="Do not combine is with a base verb (work); use works."
+/>
+
+<Example
+  wrong="We at the office today."
+  right="We are at the office today."
+  reason="Locations like at the office require a form of be."
+/>
+
+<Example
+  wrong="The deployment successful last night."
+  right="The deployment was successful last night."
+  reason="Use past-tense was for a finished event last night."
+/>
+
+<Say
+  word="it's / is"
+  ipa="/ɪts/ · /ɪz/"
+  sound="keep final /s/ and /z/ audible"
+  note="Do not drop the final consonant in it's ('it's ready') or is ('the build is green')."
+/>
+
+## Sentence patterns
+
+<PatternBank
+  patterns={[
+    {
+      pattern: "The build is ___ now.",
+      example: "The build is green now.",
+    },
+    {
+      pattern: "The ___ are ___ in staging.",
+      example: "The integration tests are flaky in staging.",
+    },
+    {
+      pattern: "I'm ___ for ___.",
+      example: "I'm available for a quick pairing session.",
+    },
+    {
+      pattern: "The ___ was ___ yesterday.",
+      example: "The latency was high yesterday.",
+    },
+    {
+      pattern: "We're ___ on ___ this week.",
+      example: "We're on call this week.",
+    },
+    {
+      pattern: "My PR is ___ for review.",
+      example: "My PR is ready for review.",
+    },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    "Never drop am, is, are, was, or were before adjectives, nouns, or places.",
+    "Never put is or are before a plain base verb like work or fail.",
+    "Match singular subjects with is/was and plural subjects with are/were.",
+  ]}
+/>
+
+<Quiz
+  questions={[
+    {
+      question: "Which sentence is correct?",
+      options: [
+        { label: "The CI pipeline is green.", description: "The adjective green requires the verb is.", correct: true },
+        { label: "The CI pipeline green.", description: "English clauses cannot omit the verb be." },
+        { label: "The CI pipeline are green.", description: "Singular pipeline takes is, not are." },
+      ],
+    },
+    {
+      question: "Choose the right update for yesterday's outage.",
+      options: [
+        { label: "The API servers were unreachable.", description: "Plural servers in the past takes were.", correct: true },
+        { label: "The API servers unreachable.", description: "Missing the past verb were." },
+        { label: "The API servers was unreachable.", description: "Plural subjects take were, not was." },
+      ],
+    },
+    {
+      question: "Which sentence avoids the extra 'be' error?",
+      options: [
+        { label: "The new script runs in two seconds.", description: "Use the action verb runs without is.", correct: true },
+        { label: "The new script is run in two seconds.", description: "Do not add is before an active base verb here." },
+        { label: "The new script is runs in two seconds.", description: "Never combine is with a third-person -s verb." },
+      ],
+    },
+    {
+      question: "Complete: 'We ___ ready to deploy the fix.'",
+      options: [
+        { label: "are", description: "Plural pronoun we takes are.", correct: true },
+        { label: "is", description: "Is is for singular third-person subjects." },
+        { label: "(no verb needed)", description: "English requires be before the adjective ready." },
+      ],
+    },
+    {
+      question: "Fix: 'My laptop slow today.'",
+      options: [
+        { label: "My laptop is slow today.", description: "Add is between the singular subject and the adjective.", correct: true },
+        { label: "My laptop are slow today.", description: "Laptop is singular, so use is." },
+        { label: "My laptop is be slow today.", description: "Use is alone, not is be." },
+      ],
+    },
+  ]}
+/>
