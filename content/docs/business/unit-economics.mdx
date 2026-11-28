@@ -1,0 +1,205 @@
+---
+title: "Unit economics: CAC, LTV, and payback"
+description: "Check whether one customer is worth more than it costs to acquire and serve, using cohort data and honest assumptions."
+kind: concept
+type: explanation
+level: intermediate
+tags: [business, unit-economics, cac, ltv, payback]
+status: stable
+updated: "2026-11-28"
+verified: "2026-11-28"
+cards:
+  - q: "What does CAC measure?"
+    a: "Customer acquisition cost: sales and marketing spend divided by the number of new customers acquired in the same period and segment."
+  - q: "Why must gross margin be included in LTV?"
+    a: "Revenue is not profit. Hosting, support, payment fees, and delivery costs reduce what each customer actually contributes."
+  - q: "What is payback period?"
+    a: "The number of months it takes for a customer's gross profit to repay the cost of acquiring that customer."
+  - q: "Why is a high LTV:CAC ratio not enough on its own?"
+    a: "It can hide a long payback, high churn, or a cash problem. A business can look efficient and still run out of cash."
+  - q: "What is the difference between blended and paid CAC?"
+    a: "Blended CAC includes all acquisition channels, including organic. Paid CAC isolates the channels you pay for, which is more useful for a spending decision."
+related:
+  - business/pricing-basics
+  - business/early-metrics
+  - business/product-market-fit
+sources:
+  - title: "Y Combinator Startup Library"
+    url: https://www.ycombinator.com/library
+  - title: "Lean Analytics (Alistair Croll and Benjamin Yoskovitz)"
+    url: https://leananalyticsbook.com/
+  - title: "Paul Graham: Startup = Growth"
+    url: https://paulgraham.com/growth.html
+---
+
+## TL;DR
+
+Unit economics asks whether one customer is worth more than it costs to get and serve. Compute CAC, gross profit per customer, LTV, and payback. Use cohort data, and write down every assumption.
+
+<YouWillLearn
+  items={[
+    "Calculate CAC, LTV, and payback from first principles",
+    "See how margin and churn change the answer",
+    "Avoid the common ways unit economics mislead",
+  ]}
+/>
+
+## 1. The four numbers
+
+Start with four inputs:
+
+- **CAC:** sales and marketing spend divided by new customers acquired in the same period.
+- **ARPU:** average revenue per user per month. Use ARPA if you sell per account.
+- **Gross margin:** the share of revenue left after the cost of serving the customer.
+- **Monthly churn:** the share of customers who leave each month.
+
+Then:
+
+- **Gross profit per month** = ARPU × gross margin.
+- **LTV** = gross profit per month ÷ monthly churn.
+- **Payback months** = CAC ÷ gross profit per month.
+
+These formulas assume constant churn and no expansion revenue. That is a simplification. Write it down so you do not forget it.
+
+## 2. The path from cost to payback
+
+<OnePicture
+  id="unit-economics-path"
+  title="From acquisition cost to payback"
+  caption="Each customer must generate enough gross profit to repay CAC, then keep contributing."
+  nodes={[
+    { id: 'cac', label: 'Acquisition cost', subtitle: 'Spend per customer', icon: 'db', category: 'data', rank: 0, order: 0 },
+    { id: 'customer', label: 'New customer', subtitle: 'Same segment', icon: 'user', category: 'client', rank: 1, order: 0 },
+    { id: 'margin', label: 'Gross profit', subtitle: 'Revenue minus serve', icon: 'service', category: 'service', rank: 2, order: 0 },
+    { id: 'ltv', label: 'Lifetime value', subtitle: 'While they stay', icon: 'class', category: 'abstraction', rank: 3, order: 0 },
+    { id: 'payback', label: 'Payback', subtitle: 'Months to repay', icon: 'gateway', category: 'edge', rank: 4, order: 0 },
+  ]}
+  edges={[
+    { from: 'cac', to: 'customer', kind: 'request' },
+    { from: 'customer', to: 'margin', kind: 'request' },
+    { from: 'margin', to: 'ltv', kind: 'request' },
+    { from: 'ltv', to: 'payback', kind: 'request' },
+  ]}
+/>
+
+## 3. Worked example
+
+Assume a subscription product with these numbers:
+
+| Input | Value |
+|---|---:|
+| CAC | $600 |
+| ARPU | $50 per month |
+| Gross margin | 80% |
+| Monthly churn | 4% |
+
+Gross profit per month = 50 × 0.8 = **$40**.
+
+LTV = 40 ÷ 0.04 = **$1,000**.
+
+Payback = 600 ÷ 40 = **15 months**.
+
+LTV:CAC = 1,000 ÷ 600 = **1.67**.
+
+The example is illustrative. It shows why a healthy-looking price can still produce a weak unit economic. Fifteen months of payback may be fine for a low-churn business with cash in the bank. It is dangerous for a business that pays for growth before the cash arrives.
+
+## 4. The same calculation in code
+
+```ts
+type UnitEconomics = {
+  cac: number;
+  arpu: number;
+  grossMargin: number;
+  monthlyChurn: number;
+};
+
+function grossProfitPerMonth({ arpu, grossMargin }: UnitEconomics): number {
+  return arpu * grossMargin;
+}
+
+function ltv(economics: UnitEconomics): number {
+  if (economics.monthlyChurn <= 0) return Infinity;
+  return grossProfitPerMonth(economics) / economics.monthlyChurn;
+}
+
+function paybackMonths(economics: UnitEconomics): number {
+  const profit = grossProfitPerMonth(economics);
+  return profit <= 0 ? Infinity : economics.cac / profit;
+}
+
+function ltvToCac(economics: UnitEconomics): number {
+  return ltv(economics) / economics.cac;
+}
+
+const example: UnitEconomics = {
+  cac: 600,
+  arpu: 50,
+  grossMargin: 0.8,
+  monthlyChurn: 0.04,
+};
+
+ltv(example); // 1000
+paybackMonths(example); // 15
+ltvToCac(example); // 1.666...
+```
+
+The snippet is illustrative and is not run by this site. The guards matter: zero churn and zero gross profit would otherwise produce a misleading number.
+
+## 5. What changes the answer
+
+| Lever | Effect | Caution |
+|---|---|---|
+| Higher price | More gross profit per month | Can reduce conversion or increase churn |
+| Better gross margin | More profit per customer | Do not cut support or reliability to get there |
+| Lower churn | Longer lifetime and higher LTV | Churn is not constant across cohorts |
+| Lower CAC | Faster payback | Cheap channels may bring worse customers |
+| Expansion revenue | Higher revenue over time | Model it separately from the base plan |
+| Annual prepayment | Better cash timing | Does not fix weak lifetime value |
+
+## 6. Caveats that matter
+
+- **Blended versus paid CAC.** Blended CAC includes organic customers. Use paid CAC when deciding whether to spend more on a channel.
+- **Gross margin must be honest.** Include hosting, support, payment fees, and any human delivery cost.
+- **Churn is not constant.** Early cohorts often churn faster. Segment by plan and acquisition channel.
+- **Expansion can hide churn.** Net revenue retention can look healthy while small customers leave.
+- **Cash timing is separate.** A good LTV:CAC ratio does not pay this month's bills.
+- **Heuristics are not laws.** A 3:1 LTV:CAC ratio and a 12-month payback are common reference points, not universal rules.
+
+## 7. A monthly unit-economics review
+
+<Template
+  title="Monthly unit-economics review"
+  text={"Segment: ...\nPeriod: ...\nSales and marketing spend: ...\nNew customers: ...\nCAC (blended / paid): ...\nARPU or ARPA: ...\nGross margin and what it includes: ...\nMonthly churn: ...\nLTV: ...\nPayback months: ...\nLTV:CAC: ...\nAssumption that worries us most: ...\nOne change to test next month: ..."}
+/>
+
+## 8. Common mistakes
+
+- Using revenue instead of gross profit in LTV.
+- Dividing total spend by all customers, including organic ones, and calling it paid CAC.
+- Assuming churn stays the same for every cohort.
+- Ignoring support and hosting costs.
+- Celebrating a high LTV:CAC ratio while payback is longer than the cash runway.
+- Using a single blended number for very different segments.
+
+## Key takeaways
+
+<KeyTakeaways
+  items={[
+    "Unit economics compares the cost to acquire a customer with the gross profit they return.",
+    "Include gross margin, not just revenue, when you calculate LTV.",
+    "Payback period is a cash signal, not only an efficiency ratio.",
+    "Segment the numbers and write down the assumptions.",
+  ]}
+/>
+
+## Related
+
+- [Pricing basics](/docs/business/pricing-basics)
+- [Metrics that matter early](/docs/business/early-metrics)
+- [Finding product-market fit](/docs/business/product-market-fit)
+
+## Sources
+
+- [Y Combinator Startup Library](https://www.ycombinator.com/library)
+- [Lean Analytics (Alistair Croll and Benjamin Yoskovitz)](https://leananalyticsbook.com/)
+- [Paul Graham: Startup = Growth](https://paulgraham.com/growth.html)

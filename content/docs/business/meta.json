@@ -1,5 +1,5 @@
 {
   "title": "Business & startups",
   "icon": "business",
-  "pages": ["index"]
+  "pages": ["idea-to-problem", "customer-interviews", "mvp-make-something-people-want", "product-market-fit", "lean-canvas", "pricing-basics", "unit-economics", "early-metrics", "fundraising-basics", "company-legal-basics", "side-project-to-product", "founder-weekly-rhythm"]
 }

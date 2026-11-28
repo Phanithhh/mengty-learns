@@ -1,0 +1,186 @@
+---
+title: "Customer interviews that don't lie"
+description: "Ask about specific past behaviour instead of opinions, and record evidence you can act on."
+kind: note
+type: how-to
+level: beginner
+tags: [business, discovery, interviews, research]
+status: stable
+updated: "2026-11-28"
+verified: "2026-11-28"
+cards:
+  - q: "What should you ask about in a customer interview?"
+    a: "Specific past events: the last time the problem happened, what the person did, what it cost, and what they tried before."
+  - q: "Why are hypothetical questions weak?"
+    a: "People are poor at predicting their own future behaviour. A concrete past event is closer to what they will actually do."
+  - q: "Who should you interview first?"
+    a: "People who have done the job recently and feel the pain, not friends who want to be supportive."
+  - q: "What should you do with the answers?"
+    a: "Record exact words, score the strength of the evidence, and look for the same pattern across several interviews."
+  - q: "When should you stop interviewing?"
+    a: "When new interviews stop changing the pattern, or when the evidence is strong enough to run a small test."
+related:
+  - business/idea-to-problem
+  - business/mvp-make-something-people-want
+  - process/prd-and-user-stories
+sources:
+  - title: "The Mom Test (Rob Fitzpatrick)"
+    url: https://www.momtestbook.com/
+  - title: "Y Combinator: How to talk to users"
+    url: https://www.ycombinator.com/library/6q-how-to-talk-to-users
+  - title: "Paul Graham: How to Get Startup Ideas"
+    url: https://paulgraham.com/startupideas.html
+---
+
+## TL;DR
+
+Interviews are research, not sales. Ask about specific past events, not opinions about your idea. Talk less, record exact words, and decide from patterns across several interviews.
+
+<YouWillLearn
+  items={[
+    "Ask questions that produce facts instead of compliments",
+    "Run a 20-minute interview without pitching",
+    "Turn notes into a decision with a small evidence score",
+  ]}
+/>
+
+## 1. Why interviews lie
+
+Three things ruin most interviews:
+
+- **Compliments.** Friends say the idea is interesting. That tells you nothing about demand.
+- **Hypotheticals.** "Would you use this?" asks people to predict behaviour they cannot see.
+- **Pitching.** Once you describe your solution, the other person starts helping you instead of describing their work.
+
+The fix is to keep the conversation on their life and their past. Ask what happened, not what might happen.
+
+## 2. Who to talk to
+
+Start with people who have done the job recently. A person who filed an expense report last week remembers the steps. A person who filed one two years ago is guessing.
+
+Talk to both sides when they differ:
+
+- **The user** feels the work and the workaround.
+- **The buyer** approves the budget and feels the cost.
+
+If you cannot reach the buyer, say so in your notes. It changes what you can conclude.
+
+## 3. The interview loop
+
+<OnePicture
+  id="customer-interview-loop"
+  title="A short interview loop"
+  caption="Choose a recent event, ask for specifics, record facts, then score the evidence."
+  nodes={[
+    { id: 'pick', label: 'Pick a recent event', subtitle: 'Last week, not someday', icon: 'user', category: 'client', rank: 0, order: 0 },
+    { id: 'ask', label: 'Ask about the past', subtitle: 'What happened next?', icon: 'service', category: 'service', rank: 1, order: 0 },
+    { id: 'record', label: 'Record exact words', subtitle: 'Facts and quotes', icon: 'db', category: 'data', rank: 2, order: 0 },
+    { id: 'score', label: 'Score the evidence', subtitle: 'Weak, medium, strong', icon: 'class', category: 'abstraction', rank: 3, order: 0 },
+  ]}
+  edges={[
+    { from: 'pick', to: 'ask', kind: 'request' },
+    { from: 'ask', to: 'record', kind: 'request' },
+    { from: 'record', to: 'score', kind: 'request' },
+  ]}
+/>
+
+## 4. A script that gets specifics
+
+<Template
+  title="20-minute customer interview script"
+  text={"Thanks for the time. I am researching how people handle this job today. I am not selling anything.\n\n1. What does a normal week look like for you?\n2. When did this problem last happen? Walk me through that day.\n3. What did you do first? What did you try next?\n4. What did it cost you in time, money, or mistakes?\n5. Who else was involved?\n6. What have you already tried to fix it?\n7. What would have to be true for you to change how you do it?\n8. Who else should I talk to?\n\nClose: May I follow up if I have one more question?"}
+/>
+
+Keep the interview under 30 minutes. Ask one question at a time. Let silence do some work. If the person asks what you are building, give a one-line answer and return to their work.
+
+## 5. Bad question, good question
+
+<Dialogue
+  title="The same interview, two ways"
+  speakers={["Founder", "User"]}
+  lines={[
+    { speaker: "Founder", text: "Would you use a tool that creates the weekly client report automatically?", note: "Hypothetical and leading. The user is now helping the founder." },
+    { speaker: "User", text: "Maybe. It sounds useful.", note: "A polite answer, not evidence." },
+    { speaker: "Founder", text: "Tell me about the last time you made that report. What did you do first?", note: "A specific past event." },
+    { speaker: "User", text: "Last Friday I pulled numbers from three dashboards, then fixed two mismatches by hand. It took most of the morning." },
+    { speaker: "Founder", text: "What did the mismatches cost you?", note: "Ask about the cost, not the feature." },
+    { speaker: "User", text: "The client noticed one. My manager asked me to add a manual check every week." },
+  ]}
+/>
+
+## 6. Patterns to reuse
+
+<PatternBank
+  title="Interview question patterns"
+  patterns={[
+    {
+      pattern: "Tell me about the last time you ___.",
+      example: "Tell me about the last time you closed the month.",
+    },
+    {
+      pattern: "What did you do next?",
+      example: "What did you do next when the export failed?",
+    },
+    {
+      pattern: "What did that cost you in ___?",
+      example: "What did that cost you in time or rework?",
+    },
+    {
+      pattern: "What have you already tried?",
+      example: "What have you already tried to keep the numbers consistent?",
+    },
+    {
+      pattern: "Who else should I talk to?",
+      example: "Who else on the team handles this every week?",
+    },
+  ]}
+/>
+
+## 7. Score the evidence
+
+| Signal | Weak | Strong |
+|---|---|---|
+| Time | "Someday" | A dated event with a duration |
+| Money | "It might save money" | A current invoice, overtime, or lost work |
+| Workaround | "I would probably" | A spreadsheet, script, or manual process in use |
+| Urgency | "Nice to have" | A deadline, penalty, or repeated complaint |
+| Access | "I know someone" | A follow-up meeting with the buyer |
+
+Write one row per interview. If the same strong signal appears in several rows, you have a pattern.
+
+## 8. How many, and when to stop
+
+There is no magic number. Start with five interviews in the same segment. If the answers are all over the place, narrow the segment. If they repeat, run a small test.
+
+Stop when new interviews stop changing what you would build. More interviews can wait until you have a real decision to make.
+
+## 9. Common mistakes
+
+- Asking about your solution before understanding the current process.
+- Interviewing only people who are easy to reach.
+- Recording opinions instead of events.
+- Mixing users and buyers in one summary.
+- Treating one enthusiastic person as a market.
+
+## Key takeaways
+
+<KeyTakeaways
+  items={[
+    "Ask about the last time it happened, not what might happen.",
+    "Keep the conversation on their work, not your idea.",
+    "Record exact words and score the evidence.",
+    "Stop when the pattern is stable and a small test can answer the rest.",
+  ]}
+/>
+
+## Related
+
+- [From idea to problem](/docs/business/idea-to-problem)
+- [MVP: make something people want](/docs/business/mvp-make-something-people-want)
+- [PRDs and user stories](/docs/process/prd-and-user-stories)
+
+## Sources
+
+- [The Mom Test (Rob Fitzpatrick)](https://www.momtestbook.com/)
+- [Y Combinator: How to talk to users](https://www.ycombinator.com/library/6q-how-to-talk-to-users)
+- [Paul Graham: How to Get Startup Ideas](https://paulgraham.com/startupideas.html)

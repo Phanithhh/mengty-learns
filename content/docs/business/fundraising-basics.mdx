@@ -1,0 +1,198 @@
+---
+title: "Fundraising basics: bootstrap or raise?"
+description: "Decide whether outside money buys speed or just buys a bigger burn, with a simple decision tree."
+kind: decision
+type: explanation
+level: beginner
+tags: [business, fundraising, bootstrapping, decision]
+status: stable
+updated: "2026-11-28"
+verified: "2026-11-28"
+cards:
+  - q: "What does raising money actually buy?"
+    a: "Time and speed: cash to hire, build, and reach a milestone sooner than revenue alone would allow. It does not prove demand."
+  - q: "When is bootstrapping the stronger choice?"
+    a: "When revenue can fund the next milestone, the market does not reward speed above all, and you want to keep control and optionality."
+  - q: "What is dilution?"
+    a: "The share of the company you give up in exchange for investment. A $500k raise at a $2M pre-money valuation sells 20% of the post-money company."
+  - q: "What should a fundraising one-pager prove?"
+    a: "The problem, the evidence of demand, the use of funds, and the milestone the money unlocks. A vision alone is not enough."
+  - q: "When should you delay a raise?"
+    a: "When you cannot show evidence of demand or explain what the money will prove. More time spent on traction usually improves the terms."
+related:
+  - business/company-legal-basics
+  - business/unit-economics
+  - business/product-market-fit
+sources:
+  - title: "Paul Graham: How to Fund a Startup"
+    url: https://paulgraham.com/startupfunding.html
+  - title: "Paul Graham: Default Alive or Default Dead?"
+    url: https://paulgraham.com/aord.html
+  - title: "Y Combinator Startup Library"
+    url: https://www.ycombinator.com/library
+  - title: "Y Combinator Startup School"
+    url: https://www.startupschool.org/
+---
+
+## TL;DR
+
+Raising money buys speed, not validation. Bootstrap when revenue can fund the next step. Raise when more capital unlocks a step change you can prove. Decide with a rule, not with the size of an investor's fund.
+
+<YouWillLearn
+  items={[
+    "Compare bootstrapping and raising on control, speed, and risk",
+    "Use a decision tree before you start pitching",
+    "Explain dilution and use of funds in plain numbers",
+  ]}
+/>
+
+## 1. What fundraising is
+
+Fundraising sells a piece of the company for cash. The cash is used to reach a milestone faster than revenue alone would allow. The investor expects the company to become more valuable.
+
+It is not a quality badge. It is not a substitute for demand. It is a financing choice with a cost: ownership, control, reporting, and the expectation of a large outcome.
+
+This page is education, not legal, tax, or investment advice.
+
+## 2. Bootstrap or raise
+
+| Dimension | Bootstrap | Raise |
+|---|---|---|
+| Cash | Comes from revenue, savings, or customer prepayment | Comes from investors |
+| Speed | Limited by cash flow | Can hire and build faster |
+| Control | Founders keep the decisions | Board seats and investor consent rights appear |
+| Risk | Personal financial risk may be higher | Runway risk moves to the company and investors |
+| Discipline | Revenue is the feedback | A funding milestone can hide weak demand |
+| Exit | Many options, including a small profitable business | Investors usually need a large exit |
+
+Neither column is morally better. The right choice depends on the market and the milestone.
+
+## 3. The decision tree
+
+<DecisionTree
+  id="raise-or-bootstrap"
+  title="Should you raise money?"
+  caption="Start with the next 12 months, then test whether capital changes the outcome."
+  start="q1"
+  nodes={[
+    {
+      id: "q1",
+      label: "Fund 12 months?",
+      question: "Can revenue and current cash fund the next 12 months?",
+      yes: "boot",
+      no: "q2",
+    },
+    {
+      id: "q2",
+      label: "Step change?",
+      question: "Would more money unlock a step change in growth or product?",
+      yes: "q3",
+      no: "fix",
+    },
+    {
+      id: "q3",
+      label: "Evidence to raise?",
+      question: "Can you show evidence of demand that justifies the next milestone?",
+      yes: "raise",
+      no: "fix",
+    },
+    {
+      id: "boot",
+      label: "Bootstrap",
+      result: "Keep the cash and the control. Use revenue to reach the next milestone, then revisit.",
+    },
+    {
+      id: "raise",
+      label: "Raise",
+      result: "Raise for a specific milestone. Write down what the money will prove before you pitch.",
+    },
+    {
+      id: "fix",
+      label: "Fix the engine",
+      result: "Do not raise to search for demand. Improve retention, pricing, or the evidence first.",
+    },
+  ]}
+/>
+
+## 4. The math of dilution
+
+Suppose an investor puts in $500,000 at a $2,000,000 pre-money valuation.
+
+- Post-money valuation = 2,000,000 + 500,000 = **$2,500,000**.
+- Investor ownership = 500,000 ÷ 2,500,000 = **20%**.
+- Existing owners keep **80%**, before any option pool changes.
+
+The example is illustrative. Real terms include option pools, liquidation preferences, and other rights that a lawyer should review. The point is simple: the cheque has a price in ownership.
+
+## 5. What investors look for
+
+Most early investors look for the same few things:
+
+- A large market that is growing.
+- A team that can execute and learn quickly.
+- Evidence of demand, even if small: retention, revenue, or a strong pilot.
+- A reason this is possible now.
+- A defensible advantage that compounds.
+
+A polished deck helps. It does not replace evidence. If the product retains users and the numbers are clear, the story is easier to tell.
+
+## 6. The process
+
+| Stage | What happens | What you need |
+|---|---|---|
+| Prepare | Build the story and the data room | One-pager, metrics, cap table, financial model |
+| Intro | Warm introductions to relevant investors | A short, specific ask |
+| First meeting | The investor tests the team and the market | Clear answers, honest gaps |
+| Diligence | Documents and customer calls | Contracts, metrics, references |
+| Term sheet | The main terms are proposed | A lawyer to review |
+| Close | Documents are signed and money moves | Patience and organisation |
+
+Timelines vary. A round can take weeks or months. Plan for the longer case.
+
+## 7. A one-page fundraising brief
+
+<Template
+  title="Fundraising one-pager"
+  text={"Company: ...\nProblem: ...\nWho has it: ...\nSolution: ...\nEvidence of demand: ...\nMarket and why now: ...\nTeam: ...\nWhat we will prove with this round: ...\nAmount and use of funds: ...\nKey risks and how we will test them: ..."}
+/>
+
+## 8. When not to raise
+
+- Revenue can fund the next milestone.
+- You cannot show evidence of demand.
+- You want the money to "figure out" the product.
+- You cannot explain what the money will prove.
+- The only reason is that other companies are raising.
+
+## 9. Common mistakes
+
+- Treating a raise as a success instead of a tool.
+- Pitching a vision with no evidence of demand.
+- Raising more than the milestone needs.
+- Ignoring the cash cost of reporting and board management.
+- Comparing valuations without comparing terms.
+- Signing a term sheet without a lawyer.
+
+## Key takeaways
+
+<KeyTakeaways
+  items={[
+    "Fundraising buys speed and time, not product-market fit.",
+    "Bootstrap when revenue can fund the next milestone.",
+    "Raise for a specific milestone with evidence behind it.",
+    "Dilution, control, and terms matter more than the headline valuation.",
+  ]}
+/>
+
+## Related
+
+- [Company and legal basics](/docs/business/company-legal-basics)
+- [Unit economics](/docs/business/unit-economics)
+- [Finding product-market fit](/docs/business/product-market-fit)
+
+## Sources
+
+- [Paul Graham: How to Fund a Startup](https://paulgraham.com/startupfunding.html)
+- [Paul Graham: Default Alive or Default Dead?](https://paulgraham.com/aord.html)
+- [Y Combinator Startup Library](https://www.ycombinator.com/library)
+- [Y Combinator Startup School](https://www.startupschool.org/)

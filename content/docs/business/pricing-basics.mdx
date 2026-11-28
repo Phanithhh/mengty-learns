@@ -1,0 +1,185 @@
+---
+title: "Pricing basics for software products"
+description: "Price against value, choose one simple metric, and test willingness to pay with real buyers."
+kind: concept
+type: explanation
+level: beginner
+tags: [business, pricing, revenue, packaging]
+status: stable
+updated: "2026-11-28"
+verified: "2026-11-28"
+cards:
+  - q: "What should software pricing be based on?"
+    a: "The value the customer gets, expressed through a simple value metric, not only the cost of building or running the product."
+  - q: "What is a value metric?"
+    a: "The unit that grows as the customer gets more value, such as seats, transactions, active projects, or storage."
+  - q: "Why is a good-better-best package useful?"
+    a: "It gives buyers a clear choice, anchors the middle option, and lets you serve different sizes without a custom quote for everyone."
+  - q: "Why is discounting a weak first response to slow sales?"
+    a: "It trains buyers to wait for a discount and hides whether the value is strong enough. Fix the offer or the segment first."
+  - q: "What should a pricing test measure?"
+    a: "Real buyer behaviour: accepted quotes, conversion at the new price, expansion, and churn, not opinions from a survey alone."
+related:
+  - business/unit-economics
+  - business/lean-canvas
+  - business/product-market-fit
+sources:
+  - title: "Y Combinator Startup Library"
+    url: https://www.ycombinator.com/library
+  - title: "Y Combinator Startup School"
+    url: https://www.startupschool.org/
+  - title: "The Lean Startup (Eric Ries)"
+    url: https://theleanstartup.com/
+---
+
+## TL;DR
+
+Price against the value the customer gets, not your costs. Pick one value metric, package around it, and test willingness to pay with real buyers. Raise prices before you add discounts.
+
+<YouWillLearn
+  items={[
+    "Choose a value metric that grows with customer value",
+    "Build a simple good-better-best package",
+    "Run a pricing test without guessing from surveys alone",
+  ]}
+/>
+
+## 1. Cost-plus versus value-based
+
+Cost-plus pricing starts with your costs and adds a margin. It is easy to explain and easy to copy. It also ignores what the customer saves or earns.
+
+Value-based pricing starts with the outcome. If the product saves a clinic ten hours of admin each month, the price can be a fraction of that value and still feel cheap. The customer does not care about your server bill. They care about the result.
+
+Use cost as a floor, not as the whole story. You still need gross margin, but the ceiling comes from value.
+
+## 2. Choose one value metric
+
+A value metric is the unit you charge for. It should grow as the customer gets more value, and it should be easy to understand.
+
+| Metric | Good when | Risk |
+|---|---|---|
+| Seats | People collaborate in the product | Customers share one login to avoid paying |
+| Usage | Cost and value scale with volume | Bills become unpredictable |
+| Transactions | Each transaction has clear value | Small customers feel punished |
+| Active projects | Work is organised by project | Customers archive and recreate projects |
+| Outcome | You can measure the result | Attribution is hard and disputes are common |
+
+Pick one primary metric. Add a second only when it closes an obvious gap. Two metrics can be explained; five cannot.
+
+## 3. Package around the metric
+
+<OnePicture
+  id="pricing-loop"
+  title="A simple pricing loop"
+  caption="Choose the value metric, package it, set a price, then learn from real buyers."
+  nodes={[
+    { id: 'metric', label: 'Value metric', subtitle: 'What grows?', icon: 'class', category: 'abstraction', rank: 0, order: 0 },
+    { id: 'package', label: 'Package', subtitle: 'Good, better, best', icon: 'service', category: 'service', rank: 1, order: 0 },
+    { id: 'price', label: 'Price', subtitle: 'A clear number', icon: 'db', category: 'data', rank: 2, order: 0 },
+    { id: 'learn', label: 'Buyer feedback', subtitle: 'Yes, no, or later', icon: 'user', category: 'client', rank: 3, order: 0 },
+  ]}
+  edges={[
+    { from: 'metric', to: 'package', kind: 'request' },
+    { from: 'package', to: 'price', kind: 'request' },
+    { from: 'price', to: 'learn', kind: 'request' },
+  ]}
+/>
+
+## 4. Worked example: three plans
+
+Imagine a checklist tool for small clinics. The value metric is seats, because the checklist is shared by the practice manager and the front desk.
+
+| Plan | Monthly price per seat | Included | Who it fits |
+|---|---:|---|---|
+| Starter | 29 | One checklist, version history | A single-site clinic |
+| Team | 99 | Shared checklists, roles, monthly rule update | A multi-room clinic |
+| Business | 299 | Multiple sites, audit export, priority support | A small clinic group |
+
+If the month ends with 20 Starter seats, 8 Team seats, and 3 Business seats, the monthly recurring revenue is:
+
+```ts
+type Plan = { name: string; monthlyPricePerSeat: number };
+type Subscription = { plan: Plan; seats: number };
+
+function mrr(subscriptions: Subscription[]): number {
+  return subscriptions.reduce(
+    (total, sub) => total + sub.plan.monthlyPricePerSeat * sub.seats,
+    0,
+  );
+}
+
+const plans = {
+  starter: { name: "Starter", monthlyPricePerSeat: 29 },
+  team: { name: "Team", monthlyPricePerSeat: 99 },
+  business: { name: "Business", monthlyPricePerSeat: 299 },
+};
+
+const monthlyRevenue = mrr([
+  { plan: plans.starter, seats: 20 },
+  { plan: plans.team, seats: 8 },
+  { plan: plans.business, seats: 3 },
+]);
+// 20 * 29 + 8 * 99 + 3 * 299 = 2,269
+```
+
+The snippet is illustrative and is not run by this site. The arithmetic is the point: small changes in the mix can matter more than a small change in the list price.
+
+## 5. Test willingness to pay
+
+Talk to buyers who have a budget. Ask what the current workaround costs, what would make the product worth paying for, and what would make it too expensive.
+
+Then show a price. A real quote is stronger than a survey. Watch what happens:
+
+- Do buyers accept the quote without a discount?
+- Do they ask for a smaller package instead of saying no?
+- Do they compare the price with a person or tool they already pay for?
+- Do they delay because the value is unclear?
+
+If most buyers accept immediately, the price may be too low. If most say no without asking about the package, the segment or the value promise may be wrong.
+
+## 6. Discounts and annual plans
+
+Discounts are a tool, not a default. Use them for a clear reason: annual prepayment, a case study, a design partner, or a short pilot with a defined end.
+
+Annual plans improve cash flow and reduce churn, but they should not hide a weak monthly offer. Offer two months free for annual prepayment only when the unit economics still work.
+
+## 7. A pricing page checklist
+
+- One primary value metric, explained in one sentence.
+- Three packages with a clear difference, not a feature dump.
+- A price that is visible or a clear "contact us" reason.
+- A short answer to "why is this worth it?"
+- A path for a small customer to start without a sales call.
+- A path for a larger customer to ask for a quote.
+
+## 8. Common mistakes
+
+- Pricing from your costs and ignoring customer value.
+- Charging per feature instead of per outcome.
+- Making the middle plan impossible to compare.
+- Discounting before testing the list price.
+- Hiding the price and forcing every buyer into a call.
+- Changing prices without grandfathering existing customers.
+
+## Key takeaways
+
+<KeyTakeaways
+  items={[
+    "Price against value, with cost as the floor.",
+    "Choose one value metric that grows with customer value.",
+    "Use a simple good-better-best package and a visible price.",
+    "Test with real buyers and protect existing customers when prices change.",
+  ]}
+/>
+
+## Related
+
+- [Unit economics](/docs/business/unit-economics)
+- [Lean Canvas worksheet](/docs/business/lean-canvas)
+- [Finding product-market fit](/docs/business/product-market-fit)
+
+## Sources
+
+- [Y Combinator Startup Library](https://www.ycombinator.com/library)
+- [Y Combinator Startup School](https://www.startupschool.org/)
+- [The Lean Startup (Eric Ries)](https://theleanstartup.com/)

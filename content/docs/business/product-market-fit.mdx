@@ -1,0 +1,157 @@
+---
+title: "Finding product-market fit"
+description: "Look for retention, pull, and payment instead of applause, and read the signals by cohort."
+kind: concept
+type: explanation
+level: intermediate
+tags: [business, product-market-fit, retention, metrics]
+status: stable
+updated: "2026-11-28"
+verified: "2026-11-28"
+cards:
+  - q: "What is the strongest early sign of product-market fit?"
+    a: "Retention: people who try the product keep coming back, by cohort, without heavy discounts or reminders."
+  - q: "Why are total sign-ups a weak fit signal?"
+    a: "They mix many cohorts and can grow while most users leave. Cohort retention shows whether each group stays."
+  - q: "What does a flattening retention curve suggest?"
+    a: "Some users keep getting value over time. A curve that keeps falling toward zero suggests the product is not yet a habit."
+  - q: "What should you do when growth is high but retention is falling?"
+    a: "Fix onboarding and the core job before spending more on acquisition, or you will keep filling a leaking bucket."
+  - q: "Why is 'the market pulls the product' a useful definition?"
+    a: "It shifts attention from your push to user behaviour: repeated use, referrals, and willingness to pay."
+related:
+  - business/early-metrics
+  - business/mvp-make-something-people-want
+  - business/unit-economics
+sources:
+  - title: "Paul Graham: Startup = Growth"
+    url: https://paulgraham.com/growth.html
+  - title: "The Lean Startup (Eric Ries)"
+    url: https://theleanstartup.com/
+  - title: "Y Combinator Startup Library"
+    url: https://www.ycombinator.com/library
+---
+
+## TL;DR
+
+Product-market fit is when the market pulls the product: users keep coming back, refer others, and pay without heavy discounts. Measure retention by cohort, not total sign-ups. A flattening curve is a better sign than a busy launch.
+
+<YouWillLearn
+  items={[
+    "Separate leading signals from lagging revenue",
+    "Read retention by cohort instead of one average",
+    "Choose the next fix from what the numbers show",
+  ]}
+/>
+
+## 1. What fit feels like
+
+Fit is not a launch day. It is a repeated pull. Users complain when the product is down. They ask for more of the same core job. They introduce it to other people without being asked.
+
+Paul Graham frames growth as the measure that matters for a startup. Growth is necessary, but growth without retention is a leak. A product can add users quickly and still fail because most of them leave.
+
+## 2. Leading and lagging signals
+
+| Signal | Type | What it tells you |
+|---|---|---|
+| Week-4 retention by cohort | Leading | Whether the core job becomes a habit |
+| Organic referrals | Leading | Whether users pull other users |
+| Activation rate | Leading | Whether new users reach the first value |
+| Willingness to pay | Leading | Whether the value is worth a budget line |
+| Revenue growth | Lagging | The result of retention and acquisition |
+| Churn | Lagging | The cost of weak fit or weak onboarding |
+
+## 3. The pull loop
+
+<OnePicture
+  id="pmf-pull-loop"
+  title="From first use to a pull"
+  caption="Fit shows up as activation, retention, referral, and payment. Each stage has a different failure."
+  nodes={[
+    { id: 'activate', label: 'Activation', subtitle: 'First real value', icon: 'user', category: 'client', rank: 0, order: 0 },
+    { id: 'retain', label: 'Retention', subtitle: 'They come back', icon: 'service', category: 'service', rank: 1, order: 0 },
+    { id: 'refer', label: 'Referral', subtitle: 'They bring others', icon: 'user', category: 'network', rank: 2, order: 0 },
+    { id: 'pay', label: 'Payment', subtitle: 'Budget follows value', icon: 'db', category: 'data', rank: 3, order: 0 },
+  ]}
+  edges={[
+    { from: 'activate', to: 'retain', kind: 'request' },
+    { from: 'retain', to: 'refer', kind: 'request' },
+    { from: 'refer', to: 'pay', kind: 'request' },
+  ]}
+/>
+
+## 4. Retention is the first hard test
+
+A cohort is a group of users who started together. Track each cohort separately. The question is not "how many users do we have?" It is "does each new group stay longer than the last one?"
+
+| Cohort | Sign-ups | Active in week 1 | Active in week 4 | Week-4 retention |
+|---|---:|---:|---:|---:|
+| January | 100 | 60 | 30 | 30% |
+| February | 100 | 64 | 34 | 34% |
+| March | 100 | 70 | 41 | 41% |
+
+The numbers above are illustrative. The shape matters: retention is improving and starting to flatten. A curve that keeps falling toward zero is a sign to change the product or the audience.
+
+Avoid one blended average. A large old cohort can hide a small new cohort that is doing much better or much worse.
+
+## 5. The disappointment question
+
+A common fit survey asks users how they would feel if the product disappeared:
+
+- Very disappointed
+- Somewhat disappointed
+- Not disappointed
+
+The share of "very disappointed" users is a useful signal, especially when paired with retention. It is not a substitute for behaviour. Someone can say they would be disappointed and still cancel next month.
+
+Ask the question after users have used the product, not on the sign-up page.
+
+## 6. Worked example: choose the next fix
+
+| What you see | Likely problem | Next move |
+|---|---|---|
+| Retention is flat but low | The core job is not valuable enough | Narrow the segment or change the job |
+| Retention is strong, growth is flat | Not enough people hear about it | Fix acquisition and referral |
+| Growth is strong, retention is falling | Onboarding promises too much | Fix activation before spending more |
+| Payment is low, retention is strong | Value is real but the buyer is missing | Find the budget owner or change the package |
+
+This table is a starting point, not an algorithm. Use it to ask a better question, then test the answer.
+
+## 7. A monthly fit review
+
+<Template
+  title="Monthly product-market fit review"
+  text={"Cohorts this month: ...\nWeek-1 and week-4 retention by cohort: ...\nActivation definition and rate: ...\nOrganic referrals: ...\nPaid conversion: ...\nTop reason users leave: ...\nOne change we will test next month: ...\nWhat would make us change the segment: ..."}
+/>
+
+## 8. Common mistakes
+
+- Celebrating sign-ups while retention falls.
+- Averaging all cohorts into one number.
+- Buying growth before the product retains users.
+- Discounting heavily to create demand that is not there.
+- Ignoring the buyer when the user is not the payer.
+- Calling a spike "fit" before the launch traffic stops.
+
+## Key takeaways
+
+<KeyTakeaways
+  items={[
+    "Fit is a pull from the market, not a push from the team.",
+    "Read retention by cohort, not as one blended average.",
+    "A flattening curve is more useful than a busy launch.",
+    "Fix activation or retention before you spend more on growth.",
+  ]}
+/>
+
+## Related
+
+- [Metrics that matter early](/docs/business/early-metrics)
+- [MVP: make something people want](/docs/business/mvp-make-something-people-want)
+- [Unit economics](/docs/business/unit-economics)
+
+## Sources
+
+- [Paul Graham: Startup = Growth](https://paulgraham.com/growth.html)
+- [The Lean Startup (Eric Ries)](https://theleanstartup.com/)
+- [Y Combinator Startup Library](https://www.ycombinator.com/library)

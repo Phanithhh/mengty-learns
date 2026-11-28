@@ -1,0 +1,189 @@
+---
+title: "Metrics that matter early: retention over vanity"
+description: "Track whether people reach value and come back, by cohort, instead of counting clicks and sign-ups."
+kind: concept
+type: explanation
+level: beginner
+tags: [business, metrics, retention, activation]
+status: stable
+updated: "2026-11-28"
+verified: "2026-11-28"
+cards:
+  - q: "What makes a metric actionable?"
+    a: "It has a clear definition, a owner, a cadence, and a decision it can change. A number nobody acts on is vanity."
+  - q: "What is activation?"
+    a: "The first moment a user gets real value from the product, such as importing data and sharing the first report, not merely creating an account."
+  - q: "Why is retention measured by cohort?"
+    a: "A cohort follows the same group over time. It shows whether each new group stays, while a blended average can hide a worsening trend."
+  - q: "What should you check when activation is high but retention is low?"
+    a: "Whether the core job is repeated often enough and whether the product delivers value after the first session."
+  - q: "Why is monthly active users a weak early metric?"
+    a: "It mixes new and old users and can grow while retention falls. It does not show whether a cohort keeps getting value."
+related:
+  - business/product-market-fit
+  - business/unit-economics
+  - leadership/engineering-health-metrics
+sources:
+  - title: "Lean Analytics (Alistair Croll and Benjamin Yoskovitz)"
+    url: https://leananalyticsbook.com/
+  - title: "Paul Graham: Startup = Growth"
+    url: https://paulgraham.com/growth.html
+  - title: "Y Combinator Startup Library"
+    url: https://www.ycombinator.com/library
+---
+
+## TL;DR
+
+Early on, measure whether people reach value and come back. Track activation and retention by cohort, then revenue. Page views and sign-ups are context, not proof.
+
+<YouWillLearn
+  items={[
+    "Tell an actionable metric from a vanity metric",
+    "Define activation as the first moment of value",
+    "Read retention by cohort and choose the next fix",
+  ]}
+/>
+
+## 1. Vanity versus actionable
+
+| Vanity metric | Why it misleads | Actionable replacement |
+|---|---|---|
+| Page views | Traffic is not value | Activation rate |
+| Total sign-ups | Mixes many cohorts | Week-1 and week-4 retention |
+| Social followers | Attention is not use | Repeat use by the same people |
+| Downloads | Installation is not a habit | Weekly active teams |
+| Total users | Can grow while retention falls | Retention by cohort |
+
+An actionable metric has a definition, an owner, a cadence, and a decision it can change. If no decision changes when the number moves, it is decoration.
+
+## 2. The early metric path
+
+<OnePicture
+  id="early-metric-path"
+  title="From visit to revenue"
+  caption="Each step answers a different question. Fix the first weak step before optimising the next."
+  nodes={[
+    { id: 'visit', label: 'Visit', subtitle: 'Did they arrive?', icon: 'user', category: 'client', rank: 0, order: 0 },
+    { id: 'activate', label: 'Activation', subtitle: 'Did they get value?', icon: 'service', category: 'service', rank: 1, order: 0 },
+    { id: 'retain', label: 'Retention', subtitle: 'Did they come back?', icon: 'db', category: 'data', rank: 2, order: 0 },
+    { id: 'pay', label: 'Payment', subtitle: 'Did they pay?', icon: 'class', category: 'concrete', rank: 3, order: 0 },
+  ]}
+  edges={[
+    { from: 'visit', to: 'activate', kind: 'request' },
+    { from: 'activate', to: 'retain', kind: 'request' },
+    { from: 'retain', to: 'pay', kind: 'request' },
+  ]}
+/>
+
+## 3. Define activation
+
+Activation is the first moment a user gets real value. It is not the sign-up. It is not the first login. It is the first completed job.
+
+For the weekly report tool from [MVP: make something people want](/docs/business/mvp-make-something-people-want), activation could be:
+
+- Import data.
+- Generate one report.
+- Share it with a client.
+
+Three steps are fine, but the definition must be stable. If you change it every month, the trend means nothing.
+
+## 4. Retention by cohort
+
+A cohort is a group that started in the same period. Follow each group forward.
+
+| Cohort | Users | Week 1 active | Week 4 active | Week 4 retention | Week 8 active | Week 8 retention |
+|---|---:|---:|---:|---:|---:|---:|
+| January | 100 | 60 | 30 | 30% | 22 | 22% |
+| February | 100 | 64 | 34 | 34% | 26 | 26% |
+| March | 100 | 70 | 41 | 41% | 33 | 33% |
+
+The numbers are illustrative. The useful question is whether the curve flattens and whether newer cohorts do better. A curve that keeps falling to zero means the product is not becoming a habit.
+
+## 5. Compute retention in code
+
+```ts
+type Cohort = {
+  name: string;
+  users: number;
+  activeByWeek: Record<number, number>;
+};
+
+function retentionRate(users: number, active: number): number {
+  return users === 0 ? 0 : active / users;
+}
+
+function cohortRetention(cohort: Cohort, week: number): number {
+  return retentionRate(cohort.users, cohort.activeByWeek[week] ?? 0);
+}
+
+const march: Cohort = {
+  name: "March",
+  users: 100,
+  activeByWeek: { 1: 70, 4: 41, 8: 33 },
+};
+
+cohortRetention(march, 4); // 0.41
+cohortRetention(march, 8); // 0.33
+```
+
+The snippet is illustrative and is not run by this site. Keep the cohort definition next to the code so the number cannot drift.
+
+## 6. Keep a small dashboard
+
+| Metric | Definition | Source | Owner | Cadence |
+|---|---|---|---|---|
+| Activation | Imported data and shared a report | Product events | Product | Weekly |
+| Week-4 retention | Active in week 4 divided by cohort size | Cohort table | Product | Weekly |
+| Paid conversion | New paid accounts divided by activated accounts | Billing | Sales | Weekly |
+| Gross churn | Revenue lost divided by starting revenue | Billing | Finance | Monthly |
+| Payback | CAC divided by gross profit per month | Finance | Founder | Monthly |
+
+Five metrics are enough for a small team. More than that, and nobody looks at the page.
+
+## 7. Worked example: choose the next fix
+
+| What you see | What it suggests | Next move |
+|---|---|---|
+| Low activation | The first value is hard to reach | Shorten onboarding or do it by hand |
+| High activation, low retention | The job is not repeated | Narrow the job or change the audience |
+| High retention, low payment | The value is real but the buyer is missing | Find the budget owner or change the package |
+| High payment, high churn | The promise is stronger than the product | Fix delivery before adding sales |
+
+## 8. Common mistakes
+
+- Reporting monthly active users without cohorts.
+- Using averages that hide a small, worsening segment.
+- Changing the activation definition every month.
+- Measuring only what is easy to instrument.
+- Optimising a funnel step that does not produce value.
+- Keeping a dashboard nobody owns.
+
+## 9. A weekly review
+
+<Template
+  title="Weekly metrics review"
+  text={"Week: ...\nNew users: ...\nActivated users and activation rate: ...\nWeek-4 retention for the newest complete cohort: ...\nPaid conversion: ...\nChurn and top reason: ...\nOne surprise in the data: ...\nDecision for next week: ...\nMetric definition we need to fix: ..."}
+/>
+
+## Key takeaways
+
+<KeyTakeaways
+  items={[
+    "Measure activation and retention, not only traffic and sign-ups.",
+    "Define activation as the first completed job, not the first login.",
+    "Follow cohorts so a worsening trend cannot hide in an average.",
+    "Keep five owned metrics and one decision for the week.",
+  ]}
+/>
+
+## Related
+
+- [Finding product-market fit](/docs/business/product-market-fit)
+- [Unit economics](/docs/business/unit-economics)
+- [Engineering health metrics](/docs/leadership/engineering-health-metrics)
+
+## Sources
+
+- [Lean Analytics (Alistair Croll and Benjamin Yoskovitz)](https://leananalyticsbook.com/)
+- [Paul Graham: Startup = Growth](https://paulgraham.com/growth.html)
+- [Y Combinator Startup Library](https://www.ycombinator.com/library)
