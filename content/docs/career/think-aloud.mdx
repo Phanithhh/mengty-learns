@@ -1,0 +1,155 @@
+---
+title: "How to think aloud in a coding interview"
+description: "Narrate the loop interviewers score: restate, plan, code in small steps, test, and explain the trade-offs."
+kind: note
+type: how-to
+level: intermediate
+tags: [career, interviews, coding, communication]
+updated: "2026-11-28"
+status: stable
+cards:
+  - q: "Why do interviewers ask candidates to think aloud?"
+    a: "The code is only part of the signal; they want to see how you clarify a problem, choose an approach, and react when something fails."
+  - q: "What should you say before you start writing code?"
+    a: "Restate the problem in your own words, state the input and output, name the approach, and give the time and space complexity."
+  - q: "What is a good way to recover when you get stuck?"
+    a: "Say what you know, name the part that is unclear, and try a small example by hand instead of going silent."
+  - q: "How should you test your solution out loud?"
+    a: "Walk through a normal case, an empty or single-element case, and one edge case that stresses the approach."
+related:
+  - career/coding-interview-patterns
+  - career/interview-loop
+  - career/system-design-framework
+  - process/testing-strategy
+sources:
+  - title: "Tech Interview Handbook: Coding Interview"
+    url: https://www.techinterviewhandbook.org/coding-interview-prep/
+  - title: "Cracking the Coding Interview"
+    url: https://www.crackingthecodinginterview.com/
+  - title: "Google Technical Writing"
+    url: https://developers.google.com/tech-writing
+---
+
+## TL;DR
+
+Thinking aloud is a repeatable loop: understand, plan, code, test, explain. Narrate the decisions and the evidence. Silence hides the reasoning the interviewer is trying to score.
+
+## You will learn
+
+<YouWillLearn
+  items={[
+    "Run a five-step loop under time pressure",
+    "Say the right thing at each step without rambling",
+    "Recover visibly when you get stuck",
+  ]}
+/>
+
+## 1. What the interviewer is scoring
+
+The interviewer already knows the answer. They are watching how you move from a vague prompt to a working solution. Four behaviours matter:
+
+- **Clarification:** do you find the input bounds and the expected output before coding?
+- **Planning:** can you choose an approach and state its cost?
+- **Execution:** can you write small, correct steps and test them?
+- **Communication:** can you explain a trade-off or a bug without panicking?
+
+A correct solution with no narration gives weak evidence. A correct solution with clear reasoning gives strong evidence.
+
+## 2. The loop
+
+<Flow
+  id="career-think-aloud-loop"
+  title="The think-aloud loop"
+  nodes={[
+    { id: 'understand', label: 'Understand', subtitle: 'Restate and ask', icon: 'user', category: 'client', rank: 0, order: 0 },
+    { id: 'plan', label: 'Plan', subtitle: 'Approach and cost', icon: 'interface', category: 'abstraction', rank: 1, order: 0 },
+    { id: 'code', label: 'Code', subtitle: 'Small steps', icon: 'service', category: 'service', rank: 2, order: 0 },
+    { id: 'test', label: 'Test', subtitle: 'Examples and edges', icon: 'ci', category: 'external', rank: 3, order: 0 },
+    { id: 'explain', label: 'Explain', subtitle: 'Trade-offs', icon: 'pod', category: 'concrete', rank: 4, order: 0 },
+  ]}
+  steps={[
+    { edge: 'understand->plan', title: 'Turn the prompt into constraints', text: 'Restate the input, output, and bounds, then ask one or two questions that change the approach.' },
+    { edge: 'plan->code', title: 'Name the approach', text: 'Say the pattern and the time and space complexity before you write the first line.' },
+    { edge: 'code->test', title: 'Write and check in steps', text: 'Code one piece at a time and run a small example by hand as you go.' },
+    { edge: 'test->explain', title: 'Close the loop', text: 'Test normal and edge cases, then explain what you would change with more time.' },
+  ]}
+/>
+
+## 3. What to say at each step
+
+| Step | Say this | Avoid this |
+|---|---|---|
+| Understand | "So the input is a sorted array and I return indices, not values?" | Starting to code before the output is clear |
+| Plan | "Two pointers gives O(n) time and O(1) space. I will walk from both ends." | "I will just try something" |
+| Code | "I am moving the left pointer because the sum is too small." | Silent typing for several minutes |
+| Test | "Empty input returns false. A pair at the ends returns true." | "It looks right" with no example |
+| Explain | "This is O(n) because each pointer moves once." | Claiming a complexity you did not derive |
+
+## 4. A short transcript
+
+<Dialogue
+  title="Coding interview: pair with a target sum"
+  speakers={["Interviewer", "Candidate"]}
+  lines={[
+    { speaker: "Interviewer", text: "Given an array of integers and a target, return whether two numbers add up to the target." },
+    { speaker: "Candidate", text: "Is the array sorted, and may I return the indices or only true or false?", note: "Clarifies the contract before choosing a pattern." },
+    { speaker: "Interviewer", text: "It is sorted, and true or false is enough." },
+    { speaker: "Candidate", text: "Then two pointers works. I start at both ends and move the pointer that makes the sum closer to the target. That is O(n) time and O(1) space." },
+    { speaker: "Interviewer", text: "Go ahead." },
+    { speaker: "Candidate", text: "I will write the loop first, then test an empty array and a pair at the ends.", note: "Announces the test plan before coding, so the interviewer can correct it." },
+  ]}
+/>
+
+## 5. When you get stuck
+
+Getting stuck is normal. What matters is that the interviewer can see you work.
+
+1. **Say what you know.** "I know a brute-force scan is O(n squared), and I want to avoid it."
+2. **Name the gap.** "I am not sure how to handle duplicates without a second pass."
+3. **Try a small example by hand.** Write three or four values and trace the idea.
+4. **Ask for a hint.** "Could I get a nudge on the data structure?" A hint is not a failure; ignoring it is.
+
+## Gotchas
+
+- **Narrating syntax.** The interviewer does not need to hear every semicolon. Narrate decisions and evidence.
+- **Hiding uncertainty.** Pretending to be sure makes a wrong turn harder to correct.
+- **Coding before planning.** A fast start on the wrong approach wastes the time you need to recover.
+- **Skipping the test.** Untested code is a claim, not a result.
+
+## Key takeaways
+
+<KeyTakeaways
+  items={[
+    "Use the loop: understand, plan, code, test, explain.",
+    "State the approach and complexity before writing code.",
+    "Narrate decisions, not syntax, and test normal and edge cases.",
+    "When stuck, name what you know and what is unclear, then try a small example.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "You have an idea but are not sure it handles duplicates. What is the best next move?",
+    options: [
+      { label: "Say the concern and trace a small example with duplicates", description: "Makes the uncertainty visible and produces evidence.", correct: true },
+      { label: "Code the idea silently and hope it works", description: "Hides the risk and may waste the remaining time." },
+      { label: "Switch to a completely different problem", description: "Avoids the issue instead of resolving it." }
+    ]
+  },
+  {
+    question: "Why state the complexity before coding?",
+    options: [
+      { label: "It lets the interviewer correct a bad approach early", description: "A plan is cheaper to fix than a half-written implementation.", correct: true },
+      { label: "It proves you memorized the Big-O table", description: "The goal is reasoning, not recall." },
+      { label: "It is required by the compiler", description: "Complexity is not part of the code." }
+    ]
+  }
+]} />
+
+## Sources
+
+- [Tech Interview Handbook: Coding Interview](https://www.techinterviewhandbook.org/coding-interview-prep/)
+- [Cracking the Coding Interview](https://www.crackingthecodinginterview.com/)
+- [Google Technical Writing](https://developers.google.com/tech-writing)
