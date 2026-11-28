@@ -1,0 +1,135 @@
+---
+title: "Take‑home assignments"
+description: "A 45‑minute framework for approaching a take‑home engineering exercise, from reading the prompt to submission."
+kind: note
+type: how-to
+level: intermediate
+tags: [career, interviews, take-home]
+updated: "2026-11-28"
+status: stable
+cards:
+  - q: "What is the first thing you should do when you receive a take‑home prompt?"
+    a: "Read the entire prompt once, then reread it to highlight requirements, constraints, and evaluation criteria."
+  - q: "Why is it important to write down your assumptions?"
+    a: "Explicit assumptions let the reviewer understand your reasoning and give you a sheet to refer back to if you get stuck."
+  - q: "How should you structure your solution code?"
+    a: "Organise into a clear project layout, add a README with your approach, and commit early so the diff is readable."
+  - q: "What should you include in the final submission package?"
+    a: "Running instructions, a short write‑up of trade‑offs, and any known limitations or next steps."
+related:
+  - career/negotiating-an-offer
+  - career/first-90-days
+  - architecture/ci-cd-pipeline
+sources:
+  - title: "Take‑home interview best practices"
+    url: https://www.techinterviewhandbook.org/take-home-interviews/
+  - title: "Grokking the Coding Interview: Take‑Home"
+    url: https://www.educative.io/blog/take-home-interview
+  - title: "Google Hiring Guide – Assessments"
+    url: https://rework.withgoogle.com/guides/hire/assessments/
+---
+
+## TL;DR
+
+A take‑home assignment is a chance to show your engineering practice, not just a correct answer. Read the prompt carefully, state your assumptions, write clean code, and document your trade‑offs. Treat it like a mini‑project that you would ship to production.
+
+## You will learn
+
+<YouWillLearn
+  items={[
+    "Parse a take‑home prompt into requirements, constraints, and success criteria",
+    "Make your assumptions explicit so the reviewer can follow your logic",
+    "Structure code and write a short README that explains your approach",
+  ]}
+/>
+
+## 1. The OnePicture overview
+
+<OnePicture
+  id="career-takehome-flow"
+  title="Take‑home assignment flow"
+  caption="Four standard phases, each with a focus and typical duration."
+  nodes={[
+    { id: 'read', label: 'Read prompt', subtitle: 'Highlight requirements', category: 'client', rank: 0, order: 0 },
+    { id: 'assume', label: 'Assume', subtitle: 'Write assumptions', category: 'service', rank: 1, order: 0 },
+    { id: 'code', label: 'Code', subtitle: 'Implement solution', category: 'abstraction', rank: 2, order: 0 },
+    { id: 'submit', label: 'Submit', subtitle: 'README + feedback', category: 'concrete', rank: 3, order: 0 },
+  ]}
+  edges={[
+    { from: 'read', to: 'assume', kind: 'request' },
+    { from: 'assume', to: 'code', kind: 'request' },
+    { from: 'code', to: 'submit', kind: 'request' },
+  ]}
+/>
+
+| Minutes | Phase | Focus |
+|---|---|---|
+| 0‑5 | Read prompt | Identify requirements, constraints, evaluation criteria |
+| 5‑10 | Assume | Write down assumptions; note what you will not implement |
+| 10‑30 | Code | Implement the solution; keep code readable and modular |
+| 30‑45 | Submit | Package code, add README, note known limitations |
+
+## 2. Read the prompt
+
+- Read it through once without editing.
+- Reread and highlight:
+  - **What the system must do** (functional requirements).
+  - **Non‑functional constraints** (performance, language, framework).
+  - **How you will be evaluated** (tests, manual review, specific features).
+- Write a one‑sentence summary in your own words; this becomes the mental model for the rest of the exercise.
+
+## 3. Make assumptions explicit
+
+Write a short assumptions section (3‑5 bullets) that covers:
+
+- **Input format** – what data structures or APIs you expect.
+- **Output format** – what the solution must return.
+- **Edge cases you will not handle** – e.g. "I will not handle concurrent writes".
+- **Language or library choices** – e.g. "I will use Python 3.11 with the standard library only".
+
+If the interviewer or reviewer disagrees with an assumption, you can adjust quickly because it is documented.
+
+## 4. Code the solution
+
+- **Project layout**: `src/` for implementation, `tests/` for unit tests, `README.md` for overview.
+- **Readability**: use meaningful variable names, split functions into small units, add brief comments for non‑obvious logic.
+- **Testing**: write at least one happy‑path test and one edge‑case test. If time runs short, prioritize the happy path.
+- **Known limitations**: add a "TODO" or a short paragraph at the bottom of the README.
+
+## 5. Submit the package
+
+- Create a compressed archive (zip/tar.gz) or push to a git repo the reviewer can access.
+- The README should contain:
+  - The one‑sentence summary.
+  - The assumptions list.
+  - How to run the solution (`python3 main.py` or `npm start`).
+  - The trade‑offs you made.
+  - Any known limitations or next steps.
+- Send the link or upload the file before the deadline.
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "What is the most important part of a take‑home assignment?",
+    options: [
+      { label: "Clear assumptions and a concise README", description: "The reviewer can follow your reasoning and see what you chose not to do.", correct: true },
+      { label: "Writing the most performant solution possible", description: "Premature optimisation can obscure the design.", correct: false },
+      { label: "Using the latest framework or language feature", description: "The evaluator cares about clarity, not novelty.", correct: false }
+    ]
+  },
+  {
+    question: "When should you write down your assumptions?",
+    options: [
+      { label: "As soon as you have read the prompt", description: "Keeps your reasoning visible and lets you adjust if needed.", correct: true },
+      { label: "Only if you get stuck during coding", description: "Too late; the reviewer already lost the thread.", correct: false },
+      { label: "Never – the code should speak for itself", description: "Assumptions are part of the design story.", correct: false }
+    ]
+  }
+]} />
+
+## Sources
+
+- [Take‑home interview best practices](https://www.techinterviewhandbook.org/take-home-interviews/)
+- [Grokking the Coding Interview: Take‑Home](https://www.educative.io/blog/take-home-interview)
+- [Google Hiring Guide – Assessments](https://rework.withgoogle.com/guides/hire/assessments/)

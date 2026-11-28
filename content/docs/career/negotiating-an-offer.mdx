@@ -1,0 +1,120 @@
+---
+title: "Negotiating an offer"
+description: "A structured approach to evaluating and negotiating a software engineering offer, from base salary to equity and benefits."
+kind: note
+type: how-to
+level: intermediate
+tags: [career, negotiations, compensation]
+updated: "2026-11-28"
+status: stable
+cards:
+  - q: "What is the most important rule when negotiating an offer?"
+    a: "Anchor high with data, keep the tone collaborative, and negotiate all components at once."
+  - q: "Why should you ask for a written offer before negotiating?"
+    a: "Written offers provide exact figures for base salary, equity, and benefits, preventing misunderstandings."
+  - q: "What constitutes total compensation?"
+    a: "Base salary, annual bonus, equity (RSUs or options), sign‑on bonus, and benefits."
+  - q: "How do you handle a competing offer during negotiation?"
+    a: "Share the timeline honestly; a competing offer is your strongest leverage for timeline and compensation adjustment."
+related:
+  - career/take-home-assignments
+  - career/first-90-days
+  - career/growing-mid-to-senior
+sources:
+  - title: "Tech Interview Handbook: Salary Negotiation"
+    url: https://www.techinterviewhandbook.org/salary-negotiation/
+  - title: "Levels.fyi: Tech Compensation Guide"
+    url: https://www.levels.fyi/guide/
+  - title: "Kalzumeus: Salary Negotiation"
+    url: https://www.kalzumeus.com/2012/01/23/salary-negotiation/
+---
+
+## TL;DR
+
+Negotiating an offer is a business conversation, not a personal confrontation. Anchor high using market data, evaluate total compensation, and negotiate all components (base, equity, sign‑on, bonus) at the same time.
+
+## You will learn
+
+<YouWillLearn
+  items={[
+    "Evaluate total compensation instead of focusing only on base salary",
+    "Anchor high using market data from reliable sources",
+    "Keep the negotiation collaborative and transparent",
+  ]}
+/>
+
+## 1. The OnePicture overview
+
+<OnePicture
+  id="career-negotiation-flow"
+  title="Offer negotiation workflow"
+  caption="Four phases from review to signed agreement."
+  nodes={[
+    { id: 'review', label: 'Review', subtitle: 'Total comp check', category: 'client', rank: 0, order: 0 },
+    { id: 'data', label: 'Market data', subtitle: 'Levels.fyi, peers', category: 'service', rank: 1, order: 0 },
+    { id: 'counter', label: 'Counter', subtitle: 'Collaborative ask', category: 'abstraction', rank: 2, order: 0 },
+    { id: 'close', label: 'Sign', subtitle: 'Final agreement', category: 'concrete', rank: 3, order: 0 },
+  ]}
+  edges={[
+    { from: 'review', to: 'data', kind: 'request' },
+    { from: 'data', to: 'counter', kind: 'request' },
+    { from: 'counter', to: 'close', kind: 'request' },
+  ]}
+/>
+
+| Phase | Focus |
+|---|---|
+| Review | Check base, equity, bonus, benefits in the written offer |
+| Market data | Compare against levels.fyi, peers, and location |
+| Counter | Make a single collaborative counter‑offer |
+| Close | Review the revised written offer and sign |
+
+## 2. Review total compensation
+
+Never look at base salary alone. Total compensation includes:
+
+- **Base salary**: cash received every pay period.
+- **Bonus**: annual or performance‑based cash.
+- **Equity**: RSUs or stock options vesting over time.
+- **Sign‑on bonus**: cash paid on day one to cover lost bonuses or relocation.
+- **Benefits**: health insurance, 401(k) match, wellness stipend, learning budget.
+
+## 3. Market data
+
+- Use platforms like **Levels.fyi** to find real compensation bands for your level and location.
+- Factor in company size, industry, and funding stage (startup vs. public company).
+- Know your bottom line (the minimum you will accept) before you start the conversation.
+
+## 4. The negotiation conversation
+
+- Express genuine enthusiasm for the role and team.
+- Frame the counter‑offer around data, not personal needs: "Based on my market research for this level and my experience in [skill], I am looking for a total compensation of $X."
+- Negotiate **all components at once**. Do not ask for more base salary on Monday and more equity on Wednesday.
+- Give the recruiter a clear, realistic timeframe for their response.
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "Why should you negotiate all components of an offer at the same time?",
+    options: [
+      { label: "It gives the company a single, clear counter‑offer to evaluate", description: "Serial negotiation feels drawn out and erodes trust.", correct: true },
+      { label: "It guarantees the highest possible base salary", description: "Not guaranteed; companies trade off base for equity.", correct: false },
+      { label: "Recruiters prefer receiving multiple emails", description: "Recruiters prefer a single, consolidated list.", correct: false }
+    ]
+  },
+  {
+    question: "What is the best source of truth for tech salary bands?",
+    options: [
+      { label: "Aggregated peer data like Levels.fyi", description: "Crowdsourced, verified offers by level and company.", correct: true },
+      { label: "Guessing based on your current salary", description: "Keeps you underpaid relative to market.", correct: false },
+      { label: "The company's initial opening number", description: "Usually the lower end of the band.", correct: false }
+    ]
+  }
+]} />
+
+## Sources
+
+- [Tech Interview Handbook: Salary Negotiation](https://www.techinterviewhandbook.org/salary-negotiation/)
+- [Levels.fyi: Tech Compensation Guide](https://www.levels.fyi/guide/)
+- [Kalzumeus: Salary Negotiation](https://www.kalzumeus.com/2012/01/23/salary-negotiation/)
