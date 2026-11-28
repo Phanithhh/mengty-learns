@@ -1,0 +1,162 @@
+---
+title: "Build a 10-story bank"
+description: "Collect ten specific work stories once, then map them to the behavioural questions you will actually be asked."
+kind: note
+type: how-to
+level: beginner
+tags: [career, interviews, behavioural, stories]
+updated: "2026-11-28"
+status: stable
+cards:
+  - q: "Why prepare a story bank instead of memorizing answers to questions?"
+    a: "Ten well-chosen stories can answer dozens of questions, while a memorized answer breaks as soon as the interviewer asks a follow-up."
+  - q: "How many stories should a story bank contain?"
+    a: "About ten, each covering a different theme such as conflict, failure, leadership, ambiguity, and customer focus."
+  - q: "What should each story bank entry contain?"
+    a: "A one-line title, the theme tags, the STAR parts, the result, and one reflection line."
+  - q: "How long should you rehearse each story?"
+    a: "Enough to tell it in about two minutes without notes, while leaving room for the interviewer to interrupt and ask questions."
+related:
+  - career/behavioral-star
+  - career/interview-loop
+  - leadership/communication-and-listening
+  - leadership/trust-safety-conflict
+sources:
+  - title: "Tech Interview Handbook: Behavioural Interview"
+    url: https://www.techinterviewhandbook.org/behavioral-interview/
+  - title: "STAR method overview"
+    url: https://en.wikipedia.org/wiki/Situation,_task,_action,_result
+  - title: "Amazon Leadership Principles"
+    url: https://www.amazon.jobs/content/en/our-workplace/leadership-principles
+---
+
+## TL;DR
+
+A story bank is a small set of real work stories you can reuse across questions. Pick ten events that cover different themes, write each one as STAR plus a reflection, and tag it so you can find it under pressure.
+
+## You will learn
+
+<YouWillLearn
+  items={[
+    "Pick ten stories that cover the common behavioural themes",
+    "Write each story once, in a reusable format",
+    "Map common questions to the right story quickly",
+  ]}
+/>
+
+## 1. Why a bank, not a script
+
+Interviewers rarely ask the exact question you prepared. They ask a variation, then a follow-up. A memorized script sounds rehearsed and breaks when the question changes.
+
+A bank works differently. You prepare the raw material, then assemble the answer in the room. The same incident can answer a question about conflict, ownership, or learning, depending on which part you emphasize.
+
+## 2. Build the bank in four steps
+
+<OnePicture
+  id="career-story-bank-loop"
+  title="From raw events to a rehearsed story bank"
+  caption="Collect broadly, write once, tag for retrieval, then rehearse out loud."
+  nodes={[
+    { id: 'collect', label: 'Collect events', subtitle: 'List 12-15', category: 'client', rank: 0, order: 0 },
+    { id: 'write', label: 'Write STAR', subtitle: 'One page each', category: 'service', rank: 1, order: 0 },
+    { id: 'tag', label: 'Tag themes', subtitle: 'Map questions', category: 'service', rank: 2, order: 0 },
+    { id: 'rehearse', label: 'Rehearse', subtitle: 'Two minutes', category: 'concrete', rank: 3, order: 0 },
+  ]}
+  edges={[
+    { from: 'collect', to: 'write', kind: 'request' },
+    { from: 'write', to: 'tag', kind: 'request' },
+    { from: 'tag', to: 'rehearse', kind: 'request' },
+  ]}
+/>
+
+1. **Collect events.** List every project, incident, review, and disagreement you can remember from the last few years. Aim for twelve to fifteen.
+2. **Write each one.** Use STAR plus a reflection. Keep each entry to one page.
+3. **Tag the themes.** Add tags such as conflict, failure, leadership, ambiguity, deadline, influence, learning, customer, incident, and mentoring.
+4. **Rehearse out loud.** Time yourself. Cut anything that does not help the interviewer see your action.
+
+## 3. The ten themes
+
+| Theme | Example question | Story to prepare |
+|---|---|---|
+| Conflict | Tell me about a disagreement with a teammate | A design debate settled with evidence |
+| Failure | Tell me about a mistake you made | An incident you caused and helped fix |
+| Leadership | Tell me about leading without authority | A migration you drove across teams |
+| Ambiguity | Tell me about a vague problem | A support issue with no clear owner |
+| Deadline | Tell me about a tight deadline | A release where you cut scope |
+| Influence | Tell me about changing a decision | An ADR that changed the plan |
+| Learning | Tell me about learning something quickly | A new tool you adopted under pressure |
+| Customer | Tell me about a customer problem | A bug that affected a key user |
+| Incident | Tell me about an outage | A rollback and the follow-up |
+| Mentoring | Tell me about helping a teammate | A review or pairing session that unblocked someone |
+
+You do not need a perfect story for every theme. You need enough coverage that no question finds you empty.
+
+## 4. The entry format
+
+<Template
+  title="Story bank entry"
+  text={"Title: Checkout timeout during the flash sale\nTags: incident, ownership, customer, failure\n\nSituation: During a flash sale, checkout requests timed out and the error rate rose.\nTask: I was the on-call engineer for the payments service.\nAction: I rolled back the last deploy, added a temporary rate limit, and traced the timeout to a connection pool that was too small. I opened a follow-up PR with a load test.\nResult: Checkout recovered, and the next sale ran without timeouts.\nReflection: I would add the load test to the deploy checklist so the pool size is tested before a sale, not during one."}
+/>
+
+A filled entry is more useful than a blank template. Write one complete example first, then copy its shape.
+
+## 5. Map questions to stories
+
+When a question arrives, translate it into a theme before you start talking. "Tell me about a time you had to push back" maps to influence or conflict. "Tell me about your biggest mistake" maps to failure.
+
+Keep a small lookup list:
+
+| Question pattern | First story to try |
+|---|---|
+| "Tell me about a conflict" | The design debate |
+| "Tell me about a failure" | The incident you caused |
+| "Tell me about leadership" | The cross-team migration |
+| "Tell me about ambiguity" | The unowned support issue |
+| "Tell me about a deadline" | The release with cut scope |
+
+If two stories fit, pick the one with the clearer result. If none fit, say so and offer the closest story instead of inventing one.
+
+## 6. Gotchas
+
+- **All ten stories are successes.** Interviewers learn more from a failure and a fix. Include at least two.
+- **Stories with no conflict.** A story where everything went smoothly has no decisions to examine.
+- **Borrowed stories.** Never tell a teammate's story as your own. You will not survive the follow-up.
+- **No tags.** Without tags, you will remember the story after the interview, not during it.
+
+## Key takeaways
+
+<KeyTakeaways
+  items={[
+    "Prepare ten real stories, not ten memorized answers.",
+    "Tag each story by theme so you can retrieve it under pressure.",
+    "Include failures and conflicts; they show judgement better than successes.",
+    "Rehearse each story to about two minutes and leave room for follow-ups.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "You have ten stories, but all are successful launches. What is missing?",
+    options: [
+      { label: "At least one failure and one conflict", description: "Those stories reveal how you handle mistakes and disagreement.", correct: true },
+      { label: "A story about a side project", description: "Useful, but it does not fix the missing failure and conflict themes." },
+      { label: "More than ten stories", description: "Ten is enough; coverage matters more than count." }
+    ]
+  },
+  {
+    question: "An interviewer asks a question that none of your stories fits. What should you do?",
+    options: [
+      { label: "Say it does not match and offer the closest real story", description: "Honest and still gives the interviewer evidence.", correct: true },
+      { label: "Invent a story that fits", description: "Fabrication fails under follow-up questions and damages trust." },
+      { label: "Repeat the previous answer", description: "Does not answer the question and wastes the interviewer's time." }
+    ]
+  }
+]} />
+
+## Sources
+
+- [Tech Interview Handbook: Behavioural Interview](https://www.techinterviewhandbook.org/behavioral-interview/)
+- [STAR method overview](https://en.wikipedia.org/wiki/Situation,_task,_action,_result)
+- [Amazon Leadership Principles](https://www.amazon.jobs/content/en/our-workplace/leadership-principles)

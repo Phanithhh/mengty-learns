@@ -1,0 +1,174 @@
+---
+title: "STAR answers with a reflection line"
+description: "Use Situation, Task, Action, Result, and one reflection to give behavioural interviewers specific evidence."
+kind: note
+type: how-to
+level: beginner
+tags: [career, interviews, behavioural, star]
+updated: "2026-11-28"
+status: stable
+cards:
+  - q: "What are the four parts of a STAR answer?"
+    a: "Situation, Task, Action, and Result: the context, your responsibility, what you personally did, and what changed."
+  - q: "Why add a reflection line after the result?"
+    a: "It shows that you can evaluate your own work and would act differently next time, which is evidence of senior judgement."
+  - q: "How long should a behavioural answer be?"
+    a: "About two minutes. Enough detail to show your actions, short enough that the interviewer can ask follow-up questions."
+  - q: "What is the most common STAR mistake?"
+    a: "Spending most of the answer on the situation and almost none on the action, so the interviewer cannot tell what you personally did."
+related:
+  - career/story-bank
+  - career/interview-loop
+  - leadership/communication-and-listening
+  - process/incident-management
+sources:
+  - title: "Tech Interview Handbook: Behavioural Interview"
+    url: https://www.techinterviewhandbook.org/behavioral-interview/
+  - title: "STAR method overview"
+    url: https://en.wikipedia.org/wiki/Situation,_task,_action,_result
+  - title: "Amazon Leadership Principles"
+    url: https://www.amazon.jobs/content/en/our-workplace/leadership-principles
+---
+
+## TL;DR
+
+A behavioural interview is a search for evidence of how you work. Answer with STAR plus one reflection: situation, task, action, result, and what you would change. Keep the context short and your actions specific.
+
+## You will learn
+
+<YouWillLearn
+  items={[
+    "Structure an answer that is easy to follow and score",
+    "Show your personal actions, not just the team outcome",
+    "Add a reflection that signals senior judgement",
+  ]}
+/>
+
+## 1. Why structure beats storytelling
+
+Interviewers hear the same themes all day: conflict, failure, deadlines, leadership. A structured answer helps them compare you with other candidates. An unstructured story makes them work to find the evidence.
+
+STAR is not a personality test. It is a way to keep four things separate:
+
+- **Situation:** the context, in one or two sentences.
+- **Task:** what you were responsible for.
+- **Action:** what you personally did, step by step.
+- **Result:** what changed, with a measurable outcome where possible.
+
+The reflection line is the part most candidates skip. It shows that you learned from the event, not just survived it.
+
+## 2. The STAR plus reflection shape
+
+<OnePicture
+  id="career-star-shape"
+  title="STAR plus a reflection line"
+  caption="Spend most of the answer on Action; the reflection shows what you would do differently."
+  nodes={[
+    { id: 'situation', label: 'Situation', subtitle: 'Context', category: 'client', rank: 0, order: 0 },
+    { id: 'task', label: 'Task', subtitle: 'Your responsibility', category: 'service', rank: 1, order: 0 },
+    { id: 'action', label: 'Action', subtitle: 'What you did', category: 'service', rank: 2, order: 0 },
+    { id: 'result', label: 'Result', subtitle: 'What changed', category: 'concrete', rank: 3, order: 0 },
+    { id: 'reflection', label: 'Reflection', subtitle: 'What you learned', category: 'abstraction', rank: 4, order: 0 },
+  ]}
+  edges={[
+    { from: 'situation', to: 'task', kind: 'request' },
+    { from: 'task', to: 'action', kind: 'request' },
+    { from: 'action', to: 'result', kind: 'request' },
+    { from: 'result', to: 'reflection', kind: 'request' },
+  ]}
+/>
+
+A useful proportion is roughly 10 percent situation, 10 percent task, 60 percent action, and 20 percent result plus reflection. If the interviewer stops you early, they probably have enough context and want the action.
+
+## 3. A worked answer
+
+Question: "Tell me about a time you disagreed with a teammate."
+
+- **Situation:** We were adding pagination to the orders API. A teammate wanted offset pagination because it was faster to ship.
+- **Task:** I owned the API contract, and the client team was waiting to start.
+- **Action:** I wrote a one-page comparison of both designs. I ran a small test that showed offset pagination returning duplicate rows when new orders arrived during a page walk. I proposed cursor pagination with a two-day estimate and asked the teammate to review the test before we met.
+- **Result:** We shipped cursor pagination. The client team did not have to handle duplicate rows, and the same cursor later supported filtering by status.
+- **Reflection:** I would bring the test to the teammate before the meeting. We spent the first half of the discussion on opinions that the test could have settled in five minutes.
+
+Notice what the answer does not do. It does not call the teammate wrong. It does not hide the disagreement. It shows a repeatable way to turn a debate into evidence.
+
+## 4. What good looks like
+
+| Part | Weak version | Strong version |
+|---|---|---|
+| Situation | A long history of the project | Two sentences that explain the stakes |
+| Task | "We had to fix it" | "I owned the API contract" |
+| Action | "We decided to use cursors" | "I wrote the comparison, ran the test, and proposed the design" |
+| Result | "It worked out" | "We shipped cursors; duplicates disappeared for the client team" |
+| Reflection | "It was a good learning experience" | "I would bring evidence before the meeting next time" |
+
+## 5. When the interviewer pushes
+
+<Dialogue
+  title="Follow-up after a STAR answer"
+  speakers={["Interviewer", "Candidate"]}
+  lines={[
+    { speaker: "Interviewer", text: "You said the team chose cursors. What did you personally do?" },
+    { speaker: "Candidate", text: "I wrote the comparison and the failing test. I did not write the final handler; my teammate did after we agreed on the design.", note: "Names the boundary honestly instead of claiming all the credit." },
+    { speaker: "Interviewer", text: "What would you do differently?" },
+    { speaker: "Candidate", text: "I would send the test before the meeting so the discussion started from evidence." },
+  ]}
+/>
+
+## 6. Sentence patterns
+
+<PatternBank
+  title="STAR sentence starters"
+  patterns={[
+    { pattern: "Situation: We were ___ when ___.", example: "Situation: We were adding pagination when the client team started." },
+    { pattern: "Task: I was responsible for ___.", example: "Task: I was responsible for the API contract." },
+    { pattern: "Action: I ___ so that ___.", example: "Action: I wrote a failing test so that the trade-off was visible." },
+    { pattern: "Result: As a result, ___.", example: "Result: As a result, the client team did not handle duplicate rows." },
+    { pattern: "Reflection: If I did it again, I would ___.", example: "Reflection: If I did it again, I would share the test before the meeting." },
+  ]}
+/>
+
+## Gotchas
+
+- **"We" for everything.** The interviewer cannot tell what you did. Use "we" for context and "I" for your actions.
+- **A result with no measure.** "It went well" is not evidence. Use a number, a decision, or a visible change.
+- **Too much situation.** If the setup takes a minute, you have less time for the part that matters.
+- **A fake reflection.** "I learned communication is important" is filler. Name a specific change you would make.
+
+## Key takeaways
+
+<KeyTakeaways
+  items={[
+    "Use STAR to keep context, responsibility, action, and result separate.",
+    "Spend most of the answer on what you personally did.",
+    "Add one specific reflection to show judgement and learning.",
+    "Keep the answer to about two minutes and invite follow-up questions.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "Your answer is mostly project background. What should you cut?",
+    options: [
+      { label: "Situation detail, so the action gets more time", description: "The interviewer needs enough context, not the whole history.", correct: true },
+      { label: "The result, because it sounds like bragging", description: "The result is the evidence; keep it." },
+      { label: "The reflection, because it is optional", description: "The reflection is what distinguishes a thoughtful answer." }
+    ]
+  },
+  {
+    question: "Which reflection line is strongest?",
+    options: [
+      { label: "I would share the failing test before the meeting next time", description: "Names a specific change tied to the story.", correct: true },
+      { label: "I learned that communication is important", description: "Generic and not connected to any action." },
+      { label: "Nothing, it went perfectly", description: "Claims no learning and gives the interviewer nothing to explore." }
+    ]
+  }
+]} />
+
+## Sources
+
+- [Tech Interview Handbook: Behavioural Interview](https://www.techinterviewhandbook.org/behavioral-interview/)
+- [STAR method overview](https://en.wikipedia.org/wiki/Situation,_task,_action,_result)
+- [Amazon Leadership Principles](https://www.amazon.jobs/content/en/our-workplace/leadership-principles)
