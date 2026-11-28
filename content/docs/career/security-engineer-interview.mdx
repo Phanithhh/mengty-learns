@@ -1,0 +1,160 @@
+---
+title: "Security engineer interview: threat modelling"
+description: "A 45‑minute walkthrough of a threat‑modelling question, from assets to mitigations."
+kind: note
+type: how-to
+level: intermediate
+tags: [career, interviews, security, threat-model]
+updated: "2026-11-28"
+status: stable
+cards:
+  - q: "What is the first thing you ask when given a threat‑modelling prompt?"
+    a: "What are the assets we need to protect and what adversary model are we assuming?"
+  - q: "Why is STRIDE a useful framework?"
+    a: "It structures threats into five categories: Spoofing, Tampering, Repudiation, Information disclosure, Denial of service, and Elevation of privilege."
+  - q: "What makes a mitigation 'good'?"
+    a: "It reduces the likelihood or impact of the threat, it is feasible to implement, and it does not introduce a new, worse risk."
+  - q: "How do you prioritise when you have many threats?"
+    a: "Rank by likelihood × impact, then address the highest‑risk items first; document the rest for future work."
+related:
+  - career/devops-sre-interview
+  - architecture/owasp-top-ten
+  - architecture/zero-trust
+sources:
+  - title: "OWASP Threat Modeling"
+    url: https://owasp.org/www-community/Threat_Modeling
+  - title: "Microsoft STRIDE framework"
+    url: https://learn.microsoft.com/en-us/security/dev/security-theory-stride
+  - title: "interviewing.io: Security interview guide"
+    url: https://interviewing.io/guides/security-interview
+  - title: "Google Cloud Security Blueprint"
+    url: https://cloud.google.com/security/blueprint
+---
+
+## TL;DR
+
+Threat modelling is a structured way to answer "what can go wrong?" and "what do we do about it?". Use STRIDE to enumerate threats, rank by likelihood × impact, and pick feasible mitigations that do not create new risks.
+
+## You will learn
+
+<YouWillLearn
+  items={[
+    "Apply STRIDE to a concrete system description",
+    "Rank threats by likelihood × impact",
+    "Choose mitigations that are feasible and do not introduce new risks",
+  ]}
+/>
+
+## 1. The Decision tree
+
+<DecisionTree
+  id="career-threat-tree"
+  title="Threat‑modelling decision tree"
+  caption="Start with assets, then walk through STRIDE categories."
+  start="assets"
+  nodes={[
+    {
+      id: "assets",
+      label: "Assets",
+      question: "What data or components need protection?",
+      yes: "stride",
+      no: "done",
+    },
+    {
+      id: "stride",
+      label: "STRIDE",
+      question: "Walk through Spoofing, Tampering, Repudiation, Information disclosure, Denial of service, Elevation of privilege.",
+      yes: "risk",
+      no: "done",
+    },
+    {
+      id: "risk",
+      label: "Risk scoring",
+      question: "For each threat, estimate likelihood and impact; plot likelihood × impact.",
+      yes: "mitigate",
+      no: "done",
+    },
+    {
+      id: "mitigate",
+      label: "Mitigation",
+      question: "Pick a feasible mitigation that reduces likelihood or impact without creating a new worse risk.",
+      yes: "done",
+      no: "done",
+    },
+    {
+      id: "done",
+      label: "Done",
+      question: "Have you documented the threat, the ranking, and the chosen mitigation?",
+      yes: "done",
+      no: "done",
+    },
+  ]}
+/>
+
+## 2. Assets
+
+List the assets the system touches:
+
+- User passwords (hashed, but still a high‑value target).
+- Session tokens (issued on login, sent on every request).
+- Personal data (PII: email, name, address).
+- Financial data (if the service processes payments).
+- Infrastructure metadata (service endpoints, DNS entries).
+
+## 3. STRIDE walk‑through
+
+| Threat type | Example in a URL shortener |
+|---|---|
+| **Spoofing** | An attacker uses a stolen API key to create links under another user's account. |
+| **Tampering** | A malicious user modifies a short code to redirect to a phishing site. |
+| **Repudiation** | A user claims they never clicked a link, but logs show the click. |
+| **Information disclosure** | A cached page reveals the original URL to an unintended viewer. |
+| **Denial of service** | An attacker mass‑creates links to exhaust storage quota. |
+| **Elevation of privilege** | A regular user gains admin‑level access to the link‑creation API. |
+
+## 4. Risk scoring
+
+For each threat, estimate:
+
+- **Likelihood**: how often we expect it (rare, possible, likely).
+- **Impact**: how bad it would be (low, medium, high).
+- **Score**: likelihood × impact (1‑9 scale). Address the items with score ≥ 6 first.
+
+## 5. Mitigation examples
+
+| Threat | Mitigation |
+|---|---|
+| Spoofing | API keys signed with HMAC; require OAuth for privileged operations. |
+| Tampering | Integrity checks (hash) on the short code before lookup; store the original URL read‑only. |
+| Repudiation | Append‑only immutable logs with tamper‑evidence. |
+| Information disclosure | Encrypt URLs at rest; serve redirects via HTTPS only. |
+| Denial of service | Rate‑limit link creation; set a quota per API key. |
+| Elevation of privilege | Principle‑of‑least‑privilege IAM roles; audit all admin actions. |
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "When you walk through STRIDE, which threat asks 'can an attacker impersonate a user or service?'",
+    options: [
+      { label: "Spoofing", description: "Impersonation is the definition of spoofing.", correct: true },
+      { label: "Tampering", description: "Tampering is about changing data, not identity.", correct: false },
+      { label: "Information disclosure", description: "That is about leaking data, not identity.", correct: false }
+    ]
+  },
+  {
+    question: "How should you prioritise mitigations when you have many threats?",
+    options: [
+      { label: "Rank by likelihood × impact, then address the highest‑risk items first", description: "A 1‑9 score makes the trade‑off explicit.", correct: true },
+      { label: "Address the easiest mitigations first, then the hard ones", description: "Easiest does not mean highest risk.", correct: false },
+      { label: "Only fix the threats that the interviewer mentions", description: "You must show you can find them yourself.", correct: false }
+    ]
+  }
+]} />
+
+## Sources
+
+- [OWASP Threat Modeling](https://owasp.org/www-community/Threat_Modeling)
+- [Microsoft STRIDE framework](https://learn.microsoft.com/en-us/security/dev/security-theory-stride)
+- [interviewing.io: Security interview guide](https://interviewing.io/guides/security-interview)
+- [Google Cloud Security Blueprint](https://cloud.google.com/security/blueprint)

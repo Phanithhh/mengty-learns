@@ -1,0 +1,119 @@
+---
+title: "Frontend interview flow"
+description: "A 45‑minute walkthrough of a typical frontend interview, from phone screen to culture fit."
+kind: concept
+type: explanation
+level: intermediate
+tags: [career, interviews, frontend]
+updated: "2026-11-28"
+status: stable
+cards:
+  - q: "What is the first round of a frontend interview usually focused on?"
+    a: "A phone screen with a recruiter or engineer to verify basic qualifications and communication style."
+  - q: "What kind of coding question appears in the technical screen?"
+    a: "A data-structure or algorithm problem, often on a shared editor, lasting 30-45 minutes."
+  - q: "What should you prepare for the system‑design portion?"
+    a: "A small service or UI system (e.g. a comment feed, a modal library) and be ready to discuss trade‑offs, state management, and performance."
+  - q: "What do interviewers look for in the culture‑fit conversation?"
+    a: "Alignment with the team's values, communication style, and willingness to learn."
+related:
+  - career/think-aloud
+  - career/system-design-framework
+  - architecture/frontend-architecture
+sources:
+  - title: "Frontend Masters: Interview Prep"
+    url: https://frontendmasters.com/lessons/interview-prep/
+  - title: "interviewing.io: Frontend interview guide"
+    url: https://interviewing.io/guides/frontend-interview
+  - title: "MDN: Learning documentation"
+    url: https://developer.mozilla.org/en-US/docs/Learn
+---
+
+## TL;DR
+
+A frontend interview follows a predictable path: phone screen, technical coding, system design, and culture fit. Knowing the structure helps you allocate your time and present your thinking clearly.
+
+## You will learn
+
+<YouWillLearn
+  items={[
+    "Navigate the four standard rounds of a frontend interview",
+    "Articulate your thought process while coding on a shared editor",
+    "Prepare a concise system‑design story that touches on trade‑offs",
+  ]}
+/>
+
+## 1. The OnePicture overview
+
+<OnePicture
+  id="career-frontend-flow"
+  title="Frontend interview flow"
+  caption="Four standard rounds, each with a focus and typical duration."
+  nodes={[
+    { id: 'phone', label: 'Phone screen', subtitle: 'Recruiter call', category: 'client', rank: 0, order: 0 },
+    { id: 'tech', label: 'Technical screen', subtitle: 'Coding test', category: 'service', rank: 1, order: 0 },
+    { id: 'system', label: 'System design', subtitle: 'Architecture', category: 'abstraction', rank: 2, order: 0 },
+    { id: 'culture', label: 'Culture fit', subtitle: 'Team fit', category: 'concrete', rank: 3, order: 0 },
+  ]}
+edges={[
+    { from: 'phone', to: 'tech', kind: 'request' },
+    { from: 'tech', to: 'system', kind: 'request' },
+    { from: 'system', to: 'culture', kind: 'request' },
+]}
+/>
+
+| Minutes | Round | Focus |
+|---|---|---|
+| 0‑5 | Phone screen | Verify basics; note communication style |
+| 5‑30 | Technical screen | Code a data‑structure or algorithm problem |
+| 30‑45 | System design | Design a small frontend‑oriented service |
+| 40‑45 | Culture fit | Discuss values, team dynamics, growth areas |
+
+## 2. Phone screen
+
+- Usually 5–10 minutes with a recruiter or engineer.
+- They ask about your resume, notice any gaps, and check communication.
+- Prepare a one‑minute "elevator pitch" that highlights your frontend experience and a project you're proud of.
+- Be ready to discuss notice periods, relocation, or salary expectations.
+
+## 3. Technical screen
+
+- Conducted on a shared editor (VS Code Live Share, CoderPad, or similar).
+- Typical problem: reverse a linked list, find the first unique character in a string, or implement a shallow copy of an object.
+- **Think out loud**: state the brute‑force approach, then optimise.
+- **Complexity**: state time and space before you write code.
+- **Edge cases**: mention at least one (null input, empty string, large input).
+
+## 4. System design
+
+- You may design a small frontend‑related system: a comment widget, a modal library, a real‑time chat component, or a static‑site generator.
+- **Scope**: agree on what is in and out of scope up front.
+- **Trade‑offs**: discuss state management (Redux, Zustand, React Context), performance (virtual DOM, memoisation), and SEO if relevant.
+- **Wrap**: summarise the main design decision and one risk you would monitor.
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "What is the typical duration of a frontend technical screen?",
+    options: [
+      { label: "30–45 minutes", description: "A coded problem on a shared editor.", correct: true },
+      { label: "5–10 minutes", description: "That is the phone screen.", correct: false },
+      { label: "60–90 minutes", description: "Too long for a single coding question.", correct: false }
+    ]
+  },
+  {
+    question: "When designing a small frontend system, which trade‑off should you always mention?",
+    options: [
+      { label: "State management vs. component reusability", description: "Different stores suit different patterns.", correct: true },
+      { label: "Font rendering vs. colour contrast", description: "Not a typical design trade‑off.", correct: false },
+      { label: "Server vs. client rendering", description: "Important, but not the only one.", correct: false }
+    ]
+  }
+]} />
+
+## Sources
+
+- [Frontend Masters: Interview Prep](https://frontendmasters.com/lessons/interview-prep/)
+- [interviewing.io: Frontend interview guide](https://interviewing.io/guides/frontend-interview)
+- [MDN: Learning documentation](https://developer.mozilla.org/en-US/docs/Learn)

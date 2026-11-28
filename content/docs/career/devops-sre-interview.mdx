@@ -1,0 +1,142 @@
+---
+title: "SRE interview: on‑call workflow"
+description: "A 45‑minute walkthrough of an SRE on‑call shift, from alert to improvement."
+kind: note
+type: how-to
+level: intermediate
+tags: [career, interviews, sre, on-call]
+updated: "2026-11-28"
+status: stable
+cards:
+  - q: "What is the first thing you do when an alert fires?"
+    a: "Acknowledge the alert and verify it is not a false positive."
+  - q: "Why is triage important before incident response?"
+    a: "Triage decides whether the issue is a symptom or the root cause, which shapes the response effort."
+  - q: "What should a post‑mortem include?"
+    a: "A timeline, the root cause, the mitigation, the action items, and the metric that will confirm the fix."
+  - q: "How do you prevent the same alert from firing repeatedly?"
+    a: "Add a suppress window, adjust thresholds, or refactor the metric so it is more stable."
+related:
+  - career/think-aloud
+  - architecture/alerting-prometheus
+  - architecture/incident-management
+sources:
+  - title: "Google SRE Book – On‑call"
+    url: https://sre.google/sre-book/on-call/
+  - title: "Puppet SRE Handbook – Incident management"
+    url: https://www.puppet.com/resources/sre-handbook/
+  - title: "interviewing.io: SRE interview guide"
+    url: https://interviewing.io/guides/sre-interview
+  - title: "AWS Well-Architected Framework – Reliability pillar"
+    url: https://aws.amazon.com/well-architected/reliability/
+---
+
+## TL;DR
+
+An SRE on‑call shift follows a clear cycle: acknowledge, triage, respond, review, and improve. The cycle teaches you to distinguish symptoms from root causes and to turn incidents into permanent improvements.
+
+## You will learn
+
+<YouWillLearn
+  items={[
+    "Cycle through the five phases of an on‑call shift",
+    "Tell the difference between a symptom and a root cause",
+    "Write actionable post‑mortem items that prevent recurrence",
+  ]}
+/>
+
+## 1. The five phases
+
+<Flow
+  id="career-sre-oncall-flow"
+  title="SRE on‑call workflow"
+  nodes={[
+    { id: 'alert', label: 'Alert', subtitle: 'Fire and acknowledge', category: 'client', rank: 0, order: 0 },
+    { id: 'triage', label: 'Triage', subtitle: 'Symptom or root?', category: 'service', rank: 1, order: 0 },
+    { id: 'response', label: 'Response', subtitle: 'Mitigate and restore', category: 'abstraction', rank: 2, order: 0 },
+    { id: 'post', label: 'Post‑mortem', subtitle: 'Review and improve', category: 'data', rank: 3, order: 0 },
+    { id: 'improve', label: 'Improve', subtitle: 'Prevent recurrence', category: 'concrete', rank: 4, order: 0 },
+  ]}
+  steps={[
+    { edge: 'alert->triage', title: 'From acknowledgement to analysis', text: 'Decide if the alert is a false positive or a real issue.' },
+    { edge: 'triage->response', title: 'Choose the right response', text: 'Symptom → quick fix; root cause → deeper investigation.' },
+    { edge: 'response->post', title: 'Capture the learning', text: 'Write a post‑mortem while the incident is fresh.' },
+    { edge: 'post->improve', title: 'Turn the fix into a change', text: 'Add monitoring, adjust thresholds, or refactor the service.' },
+  ]}
+/>
+
+| Minutes | Phase | Key output |
+|---|---|---|
+| 0-5 | Alert | Acknowledge; check recent deployments or config changes |
+| 5-15 | Triage | Is this a symptom or the root cause? |
+| 15-30 | Response | Restore service; apply the fastest safe fix |
+| 30-40 | Post‑mortem | Write the timeline, root cause, action items |
+| 40-45 | Improve | Schedule the change; verify the fix with a test |
+
+## 2. Alert
+
+- Read the alert payload: service, metric, severity, time.
+- Confirm it is not a known false positive (check the runbook).
+- If the metric is noisy, note the noise and move to triage quickly.
+
+## 3. Triage
+
+Ask two questions:
+
+1. **Is this a symptom?** (e.g. high CPU, high error rate) – the visible sign.
+2. **What is the root cause?** (e.g. a deployment, a database bottleneck) – the underlying reason.
+
+If it is a symptom, the fastest safe fix may be enough. If it is a root cause, you need to investigate before applying a lasting fix.
+
+## 4. Response
+
+- Apply the mitigation that restores the SLA with the least risk.
+- Communicate the status to stakeholders (engineering, product, support).
+- If the fix takes longer than 10 minutes, escalate to on‑call lead.
+
+## 5. Post‑mortem
+
+Write the **BLUF** (Bottom Line Up Front):
+
+- **What happened?** – timeline of events.
+- **Why did it happen?** – root cause, not just the symptom.
+- **What was the impact?** – users affected, SLA breach.
+- **What will we do?** – action items with owners and due dates.
+- **How will we know it is fixed?** – a metric or test that confirms the fix.
+
+## 6. Improve
+
+Translate the action items into real changes:
+
+- **Monitoring:** add a new alert or adjust thresholds.
+- **Runbook:** add a step for next time.
+- **Code/config:** refactor the problematic component.
+- **Review:** add the change to the next deployment pipeline.
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "When an alert fires, what is the very first action?",
+    options: [
+      { label: "Acknowledge the alert", description: "Confirms you are handling it and starts the timer.", correct: true },
+      { label: "Investigate the root cause", description: "Too early; you may be chasing a false positive.", correct: false },
+      { label: "Notify the team", description: "Important, but acknowledge comes first in the cycle.", correct: false }
+    ]
+  },
+  {
+    question: "In a post‑mortem, which section is most important for preventing recurrence?",
+    options: [
+      { label: "Action items with owners and due dates", description: "Concrete changes that will be implemented and verified.", correct: true },
+      { label: "A detailed timeline of events", description: "Useful for understanding what happened, but not enough on its own.", correct: false },
+      { label: "The root cause statement", description: "Necessary, but without an action item it stays theoretical.", correct: false }
+    ]
+  }
+]} />
+
+## Sources
+
+- [Google SRE Book – On‑call](https://sre.google/sre-book/on-call/)
+- [Puppet SRE Handbook – Incident management](https://www.puppet.com/resources/sre-handbook/)
+- [interviewing.io: SRE interview guide](https://interviewing.io/guides/sre-interview)
+- [AWS Well‑Architected Framework – Reliability pillar](https://aws.amazon.com/well-architected/reliability/)
