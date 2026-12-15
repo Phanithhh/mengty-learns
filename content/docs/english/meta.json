@@ -2,11 +2,11 @@
   "title": "English for engineers",
   "icon": "english",
   "pages": [
-    "placement-check",
     "index",
+    "placement-check",
+    "top-20-mistakes",
     "g1",
     "g2",
-    "g3",
-    "top-20-mistakes"
+    "g3"
   ]
 }
