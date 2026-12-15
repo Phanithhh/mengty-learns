@@ -1,0 +1,164 @@
+---
+title: "Lean Canvas worksheet"
+description: "A one-page map of a business idea, with every box treated as a testable guess."
+kind: cheatsheet
+type: reference
+level: beginner
+tags: [business, lean-canvas, strategy, worksheet]
+status: stable
+updated: "2026-11-28"
+verified: "2026-11-28"
+cards:
+  - q: "What is a Lean Canvas?"
+    a: "A one-page business model map adapted from the Business Model Canvas, focused on problems, solutions, and fast learning for a new product."
+  - q: "Which block should be filled in first?"
+    a: "Start with the problem and the customer segment. If those are vague, every other block becomes fiction."
+  - q: "Why should a canvas be updated often?"
+    a: "Each block is a hypothesis. Interviews, tests, and real usage should change the canvas as evidence arrives."
+  - q: "What belongs in the unfair advantage block?"
+    a: "Something hard to copy, such as exclusive data, a community, a distribution channel, or deep domain access. Not a feature."
+  - q: "What is the most common Lean Canvas mistake?"
+    a: "Writing a feature list in the solution box and a vague audience in the customer box, then treating the page as a plan instead of a guess."
+related:
+  - business/idea-to-problem
+  - business/mvp-make-something-people-want
+  - business/pricing-basics
+sources:
+  - title: "Ash Maurya: Lean Canvas"
+    url: https://leanstack.com/lean-canvas
+  - title: "Strategyzer: Business Model Canvas"
+    url: https://www.strategyzer.com/library/the-business-model-canvas
+  - title: "Y Combinator Startup Library"
+    url: https://www.ycombinator.com/library
+---
+
+## TL;DR
+
+A Lean Canvas is a one-page map of a business idea. Fill in the problem, customer, value promise, solution, channels, revenue, costs, metrics, and unfair advantage. Treat every box as a guess and update it as evidence arrives.
+
+<YouWillLearn
+  items={[
+    "Fill the nine blocks in the right order",
+    "Keep a canvas short enough to update weekly",
+    "Separate evidence from assumptions",
+  ]}
+/>
+
+## 1. Why one page
+
+A long business plan hides weak thinking in prose. One page forces choices. You cannot describe five customer segments, twelve features, and four revenue models without noticing the contradictions.
+
+The Lean Canvas adapts the Business Model Canvas for a new product. It swaps partners and activities for problem and solution, because a new team needs to learn what to build before it optimises operations.
+
+## 2. The shape of a canvas
+
+<OnePicture
+  id="lean-canvas-shape"
+  title="The core of a Lean Canvas"
+  caption="Start with the problem and the customer. The value promise links them to a solution and a way to measure it."
+  nodes={[
+    { id: 'problem', label: 'Problem', subtitle: 'The costly job', icon: 'class', category: 'abstraction', rank: 0, order: 0 },
+    { id: 'customer', label: 'Customer', subtitle: 'Who feels it', icon: 'user', category: 'client', rank: 1, order: 0 },
+    { id: 'value', label: 'Value promise', subtitle: 'Why it is better', icon: 'service', category: 'service', rank: 2, order: 0 },
+    { id: 'solution', label: 'Solution', subtitle: 'The smallest answer', icon: 'class', category: 'concrete', rank: 3, order: 0 },
+    { id: 'metrics', label: 'Key metrics', subtitle: 'What proves it', icon: 'db', category: 'data', rank: 4, order: 0 },
+  ]}
+  edges={[
+    { from: 'problem', to: 'customer', kind: 'request' },
+    { from: 'customer', to: 'value', kind: 'request' },
+    { from: 'value', to: 'solution', kind: 'request' },
+    { from: 'solution', to: 'metrics', kind: 'request' },
+  ]}
+/>
+
+## 3. The nine blocks
+
+| Block | Question to answer | Example for a clinic checklist tool |
+|---|---|---|
+| Problem | What costly job is not getting done well? | Small clinics rebuild the same compliance checklist in spreadsheets. |
+| Customer segments | Who feels the pain and who pays? | Practice manager feels it; clinic owner approves the budget. |
+| Unique value promise | Why is this better than the current workaround? | A checklist that stays current with the rules, without a consultant. |
+| Solution | What is the smallest answer to the top problem? | A shared checklist with version history and a monthly rule update. |
+| Channels | How will customers find and buy it? | Practice-manager communities, accountant referrals, a short demo. |
+| Revenue streams | How does money come in? | Monthly subscription per clinic, annual discount. |
+| Cost structure | What costs scale with each customer? | Support time, rule research, hosting, payment fees. |
+| Key metrics | What shows the business is working? | Weekly active clinics, checklists completed, renewal rate. |
+| Unfair advantage | What is hard to copy? | A maintained rule library and relationships with clinic advisers. |
+
+## 4. A worksheet you can copy
+
+<Template
+  title="Lean Canvas worksheet"
+  text={"Product: ...\nDate: ...\n\nProblem (top 3):\n1. ...\n2. ...\n3. ...\n\nCustomer segments:\n- User: ...\n- Buyer: ...\n\nUnique value promise:\n...\n\nSolution (top 3):\n1. ...\n2. ...\n3. ...\n\nChannels:\n...\n\nRevenue streams:\n...\n\nCost structure:\n...\n\nKey metrics:\n...\n\nUnfair advantage:\n..."}
+/>
+
+A small TypeScript type helps a team keep the canvas in a repo or a dashboard:
+
+```ts
+type LeanCanvas = {
+  problem: string[];
+  customerSegments: string[];
+  valuePromise: string;
+  solution: string[];
+  channels: string[];
+  revenueStreams: string[];
+  costStructure: string[];
+  keyMetrics: string[];
+  unfairAdvantage: string;
+};
+
+const canvas: LeanCanvas = {
+  problem: ["Checklists go stale", "Manual rule checks", "Audit prep is ad hoc"],
+  customerSegments: ["Practice manager", "Clinic owner"],
+  valuePromise: "Current checklists without a consultant",
+  solution: ["Shared checklist", "Version history", "Monthly rule update"],
+  channels: ["Practice-manager communities", "Accountant referrals"],
+  revenueStreams: ["Monthly per clinic", "Annual discount"],
+  costStructure: ["Support", "Rule research", "Hosting"],
+  keyMetrics: ["Weekly active clinics", "Checklists completed"],
+  unfairAdvantage: "A maintained rule library and adviser relationships",
+};
+```
+
+The snippet is illustrative and is not run by this site.
+
+## 5. Rules for using it
+
+- One page. If it needs a second page, the idea is still unclear.
+- One customer segment. Split the canvas if the buyer and user need different messages.
+- Write the problem as a job, not as a missing feature.
+- Put a number in the metrics block. "Engagement" is not a metric.
+- Date the canvas and keep the old versions. The changes are the learning.
+- Update it after interviews and tests, not after every meeting.
+
+## 6. Common mistakes
+
+- Filling the solution box with a feature list.
+- Writing "everyone" as the customer.
+- Using a slogan as the value promise.
+- Listing a feature as the unfair advantage.
+- Forgetting the cost of support and rule maintenance.
+- Treating the canvas as a plan that must be defended.
+
+## Key takeaways
+
+<KeyTakeaways
+  items={[
+    "A Lean Canvas is a one-page set of guesses, not a business plan.",
+    "Start with the problem and the customer, then connect the value promise.",
+    "Put numbers in the metrics block and costs in the cost block.",
+    "An unfair advantage must be hard to copy, not just a feature.",
+  ]}
+/>
+
+## Related
+
+- [From idea to problem](/docs/business/idea-to-problem)
+- [MVP: make something people want](/docs/business/mvp-make-something-people-want)
+- [Pricing basics](/docs/business/pricing-basics)
+
+## Sources
+
+- [Ash Maurya: Lean Canvas](https://leanstack.com/lean-canvas)
+- [Strategyzer: Business Model Canvas](https://www.strategyzer.com/library/the-business-model-canvas)
+- [Y Combinator Startup Library](https://www.ycombinator.com/library)

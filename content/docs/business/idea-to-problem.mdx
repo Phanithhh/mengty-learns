@@ -1,0 +1,158 @@
+---
+title: "From idea to problem: validate before you build"
+description: "Start with a problem people already work around, then prove it with past behaviour before you write product code."
+kind: concept
+type: explanation
+level: beginner
+tags: [business, validation, product, discovery]
+status: stable
+updated: "2026-11-28"
+verified: "2026-11-28"
+cards:
+  - q: "What makes a problem real rather than hypothetical?"
+    a: "Observable behaviour: people already use a workaround, spend money or time on it, or repeatedly complain with a cost attached."
+  - q: "Why is a friendly opinion weak evidence?"
+    a: "People say many things to be supportive. Past behaviour, money already spent, and repeated workarounds are harder to fake."
+  - q: "When should you write the decision rule for a discovery test?"
+    a: "Before the test. A rule written after the result is usually a rationalisation of what already happened."
+  - q: "What does it mean when you cannot find ten people with the problem?"
+    a: "It is a signal to change the problem or narrow the audience, not a reason to build a bigger pitch."
+  - q: "Why is stopping early a good outcome?"
+    a: "It saves the months you would have spent building a product for a problem that is not painful enough to change behaviour."
+related:
+  - business/customer-interviews
+  - business/mvp-make-something-people-want
+  - process/idea-to-production
+sources:
+  - title: "Paul Graham: How to Get Startup Ideas"
+    url: https://paulgraham.com/startupideas.html
+  - title: "The Mom Test (Rob Fitzpatrick)"
+    url: https://www.momtestbook.com/
+  - title: "Y Combinator Startup Library"
+    url: https://www.ycombinator.com/library
+---
+
+## TL;DR
+
+An idea is a guess about a problem. Validate the problem before you build the product. Look for workarounds people already use, pay for, or complain about. If the evidence is weak, change the problem, not the pitch.
+
+<YouWillLearn
+  items={[
+    "Tell a real problem apart from a polite opinion",
+    "Run a short discovery loop with a written decision rule",
+    "Keep an evidence log you can act on",
+  ]}
+/>
+
+## 1. The expensive mistake
+
+Most first products fail for a boring reason: nobody needed the thing. The team built for months, launched, and heard polite applause. No one changed their behaviour.
+
+The fix is not a better launch. It is a cheaper test earlier.
+
+## 2. A problem is behaviour, not an opinion
+
+People say many things. Behaviour is harder to fake. A real problem shows up as:
+
+- A workaround someone already uses, such as a spreadsheet or a weekly manual job.
+- Money already spent on a partial fix, such as a contractor or an extra tool.
+- A repeated complaint with a cost attached.
+- A decision delayed because the information is missing.
+
+If none of these exist, you have a hypothesis, not a problem.
+
+<Flow
+  id="problem-discovery-loop"
+  title="The problem discovery loop"
+  nodes={[
+    { id: 'observe', label: 'Observe the work', subtitle: 'Watch, do not pitch', icon: 'user', category: 'client', rank: 0, order: 0 },
+    { id: 'interview', label: 'Ask about the past', subtitle: 'Specific events', icon: 'service', category: 'service', rank: 1, order: 0 },
+    { id: 'evidence', label: 'Evidence log', subtitle: 'Facts and quotes', icon: 'db', category: 'data', rank: 2, order: 0 },
+    { id: 'decide', label: 'Go or stop', subtitle: 'A written rule', icon: 'class', category: 'abstraction', rank: 3, order: 0 },
+  ]}
+  steps={[
+    { edge: 'observe->interview', title: 'Find the workaround', text: 'Watch how people do the job today and where they lose time.' },
+    { edge: 'interview->evidence', title: 'Record specifics', text: 'Ask about the last time it happened, then write down the exact words.' },
+    { edge: 'evidence->decide', title: 'Apply the rule', text: 'Decide with a rule written before the test: enough evidence, or stop.' },
+  ]}
+/>
+
+## 3. Worked example: the weekly report
+
+Imagine a 15-person agency. Every Friday, an account manager copies numbers from three tools into a slide deck. It takes two hours. The deck is sometimes wrong, and clients ask for changes on Monday.
+
+That is a problem with behaviour: a workaround, a recurring cost, and an error path. The team can test a fix before building a product. They can run the report by hand for three clients, or write a script that reads the same exports.
+
+If nobody asks to use the script after two weeks, the problem was not painful enough. If people ask to add more clients, you have a pull signal.
+
+## 4. Evidence beats enthusiasm
+
+| Evidence type | Strong signal | Weak signal |
+|---|---|---|
+| Workaround | People already pay or spend hours on it | "I would probably use that" |
+| Frequency | Happens every week | "Someday, maybe" |
+| Cost | Lost revenue, overtime, or errors | "It is a bit annoying" |
+| Access | You can reach ten users this week | "Everyone needs this" |
+
+## 5. Write the rule before the test
+
+<Rule formula="enough evidence = repeated pain + current workaround + reachable buyer">
+  Decide what would make you continue and what would make you stop before you run the test. A rule written after the result is a rationalisation.
+</Rule>
+
+<Example
+  wrong="Ten people said the idea sounds useful."
+  right="Six of ten described the same weekly workaround, and two already pay for a partial fix."
+  reason="Repeated behaviour with a cost is stronger than a friendly opinion."
+/>
+
+## 6. Keep an evidence log
+
+<Template
+  title="Problem evidence log"
+  text={"Problem: ...\nWho has it: ...\nLast time it happened: ...\nWhat they do today: ...\nWhat it costs them: ...\nExact words: ...\nEvidence strength (weak / medium / strong): ...\nDecision: continue / change problem / stop"}
+/>
+
+Write facts, not interpretations. Keep exact phrases. Date every entry. Link to the interview notes. If you cannot fill a row, you do not have the evidence yet.
+
+## 7. When to stop
+
+Stop or change the problem when:
+
+- You cannot find ten people who have the problem.
+- The current workaround is good enough for the people you can reach.
+- The buyer is not the person with the pain, and you cannot reach the buyer.
+- The cost of the problem is lower than the cost of switching.
+
+Stopping early is a successful test. It saves the months you would have spent building.
+
+## 8. Common mistakes
+
+- Starting with the solution and hunting for a problem to justify it.
+- Interviewing only friends who want to be supportive.
+- Counting compliments as demand.
+- Building a landing page before talking to anyone.
+- Treating one loud customer as a market.
+
+## Key takeaways
+
+<KeyTakeaways
+  items={[
+    "A problem is proven by behaviour, not by agreement.",
+    "Write the go or stop rule before you run the test.",
+    "Keep exact words and costs in an evidence log.",
+    "If the evidence is weak, change the problem instead of building harder.",
+  ]}
+/>
+
+## Related
+
+- [Customer interviews that don't lie](/docs/business/customer-interviews)
+- [MVP: make something people want](/docs/business/mvp-make-something-people-want)
+- [Idea to production](/docs/process/idea-to-production)
+
+## Sources
+
+- [Paul Graham: How to Get Startup Ideas](https://paulgraham.com/startupideas.html)
+- [The Mom Test (Rob Fitzpatrick)](https://www.momtestbook.com/)
+- [Y Combinator Startup Library](https://www.ycombinator.com/library)

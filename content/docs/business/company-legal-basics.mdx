@@ -1,0 +1,186 @@
+---
+title: "Company and legal basics for a software business"
+description: "A plain-language map of entity, tax, contract, IP, and data questions to take to a local professional."
+kind: note
+type: reference
+level: beginner
+tags: [business, legal, company, contracts, tax]
+status: stable
+updated: "2026-11-28"
+verified: "2026-11-28"
+cards:
+  - q: "What is the first legal question for a new software business?"
+    a: "Which legal structure fits the risk, tax situation, and funding plan. The right answer depends on the country and the founders."
+  - q: "Why should a company keep business and personal money separate?"
+    a: "Separate accounts make bookkeeping and tax filing possible, and they support the legal separation that a limited company is meant to provide."
+  - q: "What is a DPA?"
+    a: "A data processing agreement: a contract that sets out how a vendor handles personal data on behalf of a customer."
+  - q: "Why does IP assignment matter for contractors?"
+    a: "Without a written assignment, the company may not own the code or content a contractor created, even if it paid for the work."
+  - q: "When should you hire a lawyer or accountant?"
+    a: "Before incorporating, signing a large customer contract, raising money, hiring employees, or handling sensitive personal data."
+related:
+  - business/fundraising-basics
+  - business/side-project-to-product
+  - security/compliance-pci-gdpr-soc2
+sources:
+  - title: "U.S. Small Business Administration: Choose a business structure"
+    url: https://www.sba.gov/business-guide/launch-your-business/choose-business-structure
+  - title: "IRS: Business structures"
+    url: https://www.irs.gov/businesses/small-businesses-self-employed/business-structures
+  - title: "Stripe Atlas: Guides"
+    url: https://stripe.com/atlas/guides
+  - title: "GOV.UK: Set up a business"
+    url: https://www.gov.uk/set-up-business
+---
+
+## TL;DR
+
+Choose a structure that matches your risk, taxes, and funding plan. Then get the boring basics right: registration, tax, contracts, IP, data, and insurance. This is a map of questions, not legal advice.
+
+<YouWillLearn
+  items={[
+    "Compare the main company structures in plain terms",
+    "List the contracts and data documents a software business needs",
+    "Prepare the right questions for a local lawyer or accountant",
+  ]}
+/>
+
+## 1. Start with the shape of the business
+
+The right structure depends on four things:
+
+- How much personal risk you are willing to carry.
+- How the business will be taxed.
+- Whether you plan to raise money or issue shares.
+- Where you and your customers are located.
+
+There is no universal best answer. A solo consultant, a two-founder SaaS company, and a venture-backed startup can need different structures in the same country.
+
+This page is general education. Ask a local professional before you register or sign.
+
+## 2. Entity options
+
+| Structure | Liability | Tax | Admin | Fits |
+|---|---|---|---|---|
+| Sole proprietor or sole trader | Personal | Personal income | Lowest | A small test with low risk |
+| Limited company (Ltd, LLC, or local equivalent) | Usually limited | Company and personal | Moderate | Most software businesses |
+| Corporation (C-corp or local equivalent) | Limited | Company and personal | Higher | Venture funding and share options |
+
+Names and rules differ by country. The table is a starting map, not a recommendation.
+
+## 3. The four basics
+
+<OnePicture
+  id="company-legal-basics"
+  title="Four questions before you incorporate"
+  caption="Entity, tax, contracts, and data are connected. Answer them together."
+  layout="tree"
+  nodes={[
+    { id: 'business', label: 'Business', subtitle: 'What are you building?', icon: 'class', category: 'abstraction', rank: 0, order: 0 },
+    { id: 'entity', label: 'Entity', subtitle: 'Risk and ownership', icon: 'service', category: 'service', rank: 1, order: 0 },
+    { id: 'tax', label: 'Tax', subtitle: 'Registration and filing', icon: 'db', category: 'data', rank: 1, order: 1 },
+    { id: 'contracts', label: 'Contracts', subtitle: 'Customers and staff', icon: 'interface', category: 'concrete', rank: 1, order: 2 },
+    { id: 'data', label: 'Data', subtitle: 'Privacy and security', icon: 'db', category: 'data', rank: 1, order: 3 },
+  ]}
+  edges={[
+    { from: 'business', to: 'entity', kind: 'request' },
+    { from: 'business', to: 'tax', kind: 'request' },
+    { from: 'business', to: 'contracts', kind: 'request' },
+    { from: 'business', to: 'data', kind: 'request' },
+  ]}
+/>
+
+## 4. Contracts you will meet
+
+| Document | What it does |
+|---|---|
+| Terms of service | Sets the rules for using the product |
+| Privacy policy | Explains what personal data you collect and why |
+| Master services agreement | The main contract with a business customer |
+| Statement of work | The specific scope, price, and dates for a project |
+| Non-disclosure agreement | Keeps confidential information confidential |
+| Data processing agreement | Sets out how you handle personal data for a customer |
+| Contractor agreement | Defines the work and the ownership of the output |
+| IP assignment | Transfers ownership of code, designs, or content to the company |
+
+A customer may send their own paper. Read it before you sign. A large contract can change liability, payment terms, and data obligations.
+
+## 5. Data and security basics
+
+If you handle personal data, you need more than a privacy policy:
+
+- A map of what data you collect, where it lives, and who can see it.
+- A lawful reason to collect it, in the jurisdictions that require one.
+- A retention rule: delete data you no longer need.
+- A process for access, correction, and deletion requests.
+- A breach process with a named owner.
+- Vendor agreements for tools that process data for you.
+
+The details depend on your customers and your jurisdiction. The engineering side is covered in [Compliance: PCI, GDPR, and SOC 2](/docs/security/compliance-pci-gdpr-soc2).
+
+## 6. Money and tax
+
+Keep the basics separate from the product:
+
+- A business bank account.
+- Bookkeeping from the first invoice.
+- A clear invoice template with tax details.
+- Sales tax or VAT registration when required.
+- Payroll and contractor payments that follow local rules.
+- Annual filings and deadlines in a calendar.
+
+Mixing personal and business money makes every later step harder. It also weakens the legal separation a limited company is meant to provide.
+
+## 7. Questions for a professional
+
+<Template
+  title="Questions for your lawyer or accountant"
+  text={"1. Which structure fits my risk, tax, and funding plan?\n2. What registrations and filings are required, and by when?\n3. How should I pay myself and my co-founder?\n4. What should our founder agreement cover?\n5. Do we need IP assignment from every contractor?\n6. Which customer contracts and data agreements do we need?\n7. What insurance is normal for our risk?\n8. What records should we keep, and for how long?"}
+/>
+
+## 8. Launch checklist
+
+- [ ] Entity registered and founder ownership written down.
+- [ ] Business bank account open.
+- [ ] Tax registrations complete.
+- [ ] Bookkeeping tool or accountant in place.
+- [ ] Terms of service and privacy policy published.
+- [ ] Contractor and employee IP assignment signed.
+- [ ] Data map and retention rule written.
+- [ ] Insurance reviewed for the actual risk.
+- [ ] A named owner for legal, tax, and data questions.
+
+## 9. Common mistakes
+
+- Incorporating before deciding who owns what.
+- Using a personal account for business money.
+- Copying another company's legal documents.
+- Hiring a contractor without an IP assignment.
+- Collecting personal data with no retention rule.
+- Signing a customer contract without reading the liability terms.
+- Waiting until a funding round to fix the cap table.
+
+## Key takeaways
+
+<KeyTakeaways
+  items={[
+    "Choose the structure around risk, tax, and funding, not fashion.",
+    "Keep business money and records separate from day one.",
+    "Get IP assignment and data agreements in writing.",
+    "Use a local professional for the decisions that carry real risk.",
+  ]}
+/>
+
+## Related
+
+- [Fundraising basics](/docs/business/fundraising-basics)
+- [From side project to product](/docs/business/side-project-to-product)
+- [Compliance: PCI, GDPR, and SOC 2](/docs/security/compliance-pci-gdpr-soc2)
+
+## Sources
+
+- [U.S. Small Business Administration: Choose a business structure](https://www.sba.gov/business-guide/launch-your-business/choose-business-structure)
+- [IRS: Business structures](https://www.irs.gov/businesses/small-businesses-self-employed/business-structures)
+- [Stripe Atlas: Guides](https://stripe.com/atlas/guides)
+- [GOV.UK: Set up a business](https://www.gov.uk/set-up-business)

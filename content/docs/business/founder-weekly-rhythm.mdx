@@ -1,0 +1,113 @@
+---
+title: "Founder weekly rhythm"
+description: "A lightweight weekly cycle that keeps the founder focused on the right problems and decisions."
+kind: note
+type: how-to
+level: beginner
+tags: [business, founder, rhythm, productivity]
+status: stable
+updated: "2026-11-28"
+verified: "2026-11-28"
+cards:
+  - q: "What is a founder weekly rhythm?"
+    a: "A short, repeatable set of questions and reviews that take about 50 minutes each week and surface the most important next steps."
+  - q: "Why does a rhythm help a founder?"
+    a: "It prevents the urgent from crowding out the important and gives a steady flow of small decisions rather than occasional panic."
+  - q: "What are the core components?"
+    a: "Plan the week, review metrics, focus on the top outcome, reflect on what worked, and adjust the next plan."
+  - q: "How long should each part take?"
+    a: "Plan: 10 min; Review: 15 min; Focus: 10 min; Reflect: 10 min; Adjust: 5 min."
+  - q: "When should you skip a week?"
+    a: "Only when a crisis absolutely demands all your attention; then resume the rhythm as soon as possible."
+related:
+  - business/idea-to-problem
+  - business/mvp-make-something-people-want
+  - business/product-market-fit
+sources:
+  - title: "Paul Graham: Maker's Schedule, Manager's Schedule"
+    url: https://paulgraham.com/makersschedule.html
+  - title: "Paul Graham: Startup = Growth"
+    url: https://paulgraham.com/growth.html
+---
+
+## TL;DR
+A weekly rhythm gives the founder a repeatable 50‑minute cycle of plan‑review‑focus‑reflect‑adjust so the most important work gets done without daily chaos.
+
+<YouWillLearn
+  items={[
+    "Run a 50‑minute weekly cycle without skipping steps",
+    "Identify the one top outcome for the week",
+    "Adjust the next plan based on what the review revealed",
+  ]}
+/>
+
+## 1. The five blocks
+The rhythm is five short blocks that fit into a single sitting.
+
+| Block | Time | Question |
+|---|---|---|
+| Plan | 10 min | What are the three most important things I will finish this week? |
+| Review | 15 min | What did I finish last week? What did I learn? |
+| Focus | 10 min | What is the single outcome I want to move today? |
+| Reflect | 10 min | What worked? What felt forced? |
+| Adjust | 5 min | What will I start, stop, or change next week? |
+
+## 2. A concrete weekly cycle
+<Flow
+  id="founder-rhythm-flow"
+  title="Founder weekly rhythm flow"
+  nodes={[
+    { id: 'plan', label: 'Plan', subtitle: 'Three priorities', icon: 'user', category: 'concrete', rank: 0, order: 0 },
+    { id: 'review', label: 'Review', subtitle: 'Last week', icon: 'class', category: 'concrete', rank: 1, order: 0 },
+    { id: 'focus', label: 'Focus', subtitle: 'Today outcome', icon: 'service', category: 'concrete', rank: 2, order: 0 },
+    { id: 'reflect', label: 'Reflect', subtitle: 'What worked', icon: 'db', category: 'concrete', rank: 3, order: 0 },
+    { id: 'adjust', label: 'Adjust', subtitle: 'Next plan', icon: 'gateway', category: 'concrete', rank: 4, order: 0 },
+  ]}
+  steps={[
+    { edge: 'plan->review', title: 'Review the prior week', text: 'Spend 15 min on what finished and what didn’t.' },
+    { edge: 'review->focus', title: 'Set today’s focus', text: 'Pick the one outcome that moves the business forward.' },
+    { edge: 'focus->reflect', title: 'End‑of‑day reflect', text: 'Note what felt easy, what felt forced.' },
+    { edge: 'reflect->adjust', title: 'Weekly adjust', text: 'Decide what to start, stop, or change for the next week.' },
+  ]}
+ />
+
+## 3. Dialogue: founder and advisor
+<Dialogue
+  title="Founder + advisor check‑in"
+  speakers={["Founder", "Advisor"]}
+  lines={[
+    { speaker: "Founder", text: "Last week I tried to finish the onboarding flow but kept getting pulled into support.", note: "The rhythm surfaced the distraction." },
+    { speaker: "Advisor", text: "Did you protect time for the onboarding flow?", note: "Guard your focus block." },
+    { speaker: "Founder", text: "I moved the support ticket to Thursday. The onboarding flow got done.", note: "The adjustment worked." },
+  ]}
+ />
+
+## 4. Template: weekly review notes
+<Template
+  title="Founder weekly review"
+  text={"Week of ...\n\n1. What I finished:\n- ...\n2. What I learned:\n- ...\n3. The one outcome I moved:\n- ...\n4. What felt forced:\n- ...\n5. What I will start / stop / change:\n- Start: ...\n- Stop: ...\n- Change: ..."}
+ />
+
+## 5. Common mistakes
+- Skipping the review block and wondering why the same problems keep appearing.
+- Trying to do all three priorities at once instead of picking the top outcome.
+- Measuring activity (hours worked) instead of outcomes (decisions made, users reached).
+- Ignoring the adjust block and repeating the same plan every week.
+
+## Key takeaways
+<KeyTakeaways
+  items={[
+    "A 50‑minute weekly cycle keeps the founder focused on outcomes, not output.",
+    "Protect the focus block; treat it as the most important meeting of the week.",
+    "Use the adjust block to course‑correct before the next week starts.",
+  ]}
+ />
+
+## Related
+- [From idea to problem](/docs/business/idea-to-problem)
+- [MVP: make something people want](/docs/business/mvp-make-something-people-want)
+- [Finding product-market fit](/docs/business/product-market-fit)
+
+## Sources
+- [Paul Graham: Maker's Schedule, Manager's Schedule](https://paulgraham.com/makersschedule.html)
+- [Paul Graham: Startup = Growth](https://paulgraham.com/growth.html)

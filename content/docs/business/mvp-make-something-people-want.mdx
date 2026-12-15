@@ -1,0 +1,178 @@
+---
+title: "MVP: make something people want"
+description: "Ship the smallest test that can prove or kill the riskiest assumption, then decide from real behaviour."
+kind: concept
+type: explanation
+level: beginner
+tags: [business, mvp, experiments, product]
+status: stable
+updated: "2026-11-28"
+verified: "2026-11-28"
+cards:
+  - q: "What is an MVP?"
+    a: "The smallest test that can prove or kill the riskiest assumption behind a product idea, using real users and real behaviour."
+  - q: "Which assumption should an MVP test first?"
+    a: "The one that would kill the business if it were false, not the easiest feature to build."
+  - q: "Why is a decision rule needed before shipping an MVP?"
+    a: "It prevents the team from explaining away weak results after the fact and keeps the next step honest."
+  - q: "What is a weak MVP signal?"
+    a: "Compliments, sign-ups with no activation, and friends trying it once. Strong signals are repeated use, payment, and users asking for more."
+  - q: "When is an MVP the wrong tool?"
+    a: "When a real test could harm users, break the law, or damage trust. Use a prototype, a concierge test with consent, or a safer experiment instead."
+related:
+  - business/idea-to-problem
+  - business/product-market-fit
+  - process/idea-to-production
+sources:
+  - title: "The Lean Startup (Eric Ries)"
+    url: https://theleanstartup.com/
+  - title: "Paul Graham: Do Things that Don't Scale"
+    url: https://paulgraham.com/ds.html
+  - title: "Y Combinator Startup Library"
+    url: https://www.ycombinator.com/library
+---
+
+## TL;DR
+
+An MVP is the smallest test that can prove or kill the riskiest assumption. Ship it to real users, measure behaviour, and decide with a rule. It is not a half-built version of the final product.
+
+<YouWillLearn
+  items={[
+    "Pick the assumption that would kill the idea",
+    "Choose the smallest test that produces real behaviour",
+    "Write a decision rule before you ship",
+  ]}
+/>
+
+## 1. What an MVP is not
+
+An MVP is not a demo with every menu item greyed out. It is not a beta with all the features you hope to sell. It is not a landing page with no next step.
+
+An MVP is a test. It has a question, a method, a signal, and a decision. The product is the instrument, not the goal.
+
+## 2. Start from the riskiest assumption
+
+List what must be true for the idea to work:
+
+- People have the problem often enough to change their routine.
+- They will pay more than it costs to serve them.
+- They can complete the core job without help.
+- The data or integration the product needs is actually available.
+- The buyer can approve the purchase.
+
+Pick the assumption that would kill the business if it were false. Test that one first. The easiest feature to build is rarely the riskiest question.
+
+## 3. The smallest test
+
+<Flow
+  id="mvp-loop"
+  title="Build, measure, learn"
+  nodes={[
+    { id: 'guess', label: 'Riskiest guess', subtitle: 'What must be true?', icon: 'class', category: 'abstraction', rank: 0, order: 0 },
+    { id: 'test', label: 'Smallest test', subtitle: 'Real users, real job', icon: 'service', category: 'concrete', rank: 1, order: 0 },
+    { id: 'usage', label: 'Observed usage', subtitle: 'Behaviour, not praise', icon: 'db', category: 'data', rank: 2, order: 0 },
+    { id: 'decide', label: 'Decision', subtitle: 'Persevere or change', icon: 'gateway', category: 'edge', rank: 3, order: 0 },
+  ]}
+  steps={[
+    { edge: 'guess->test', title: 'Build the smallest test', text: 'Use the least product that can produce a real signal from real users.' },
+    { edge: 'test->usage', title: 'Watch what happens', text: 'Measure whether people complete the job, repeat it, and ask for more.' },
+    { edge: 'usage->decide', title: 'Apply the rule', text: 'Compare the result with the threshold you wrote before the test.' },
+  ]}
+/>
+
+| Test type | Use it when | Example | What it proves |
+|---|---|---|---|
+| Concierge | The job can be done by hand | You prepare the report for three clients | Whether the output is valuable |
+| Prototype | The workflow is hard to explain | Clickable onboarding with no backend | Whether people can complete the job |
+| Single feature | One action carries the value | Import one CSV and see one chart | Whether the core action works |
+| Landing page | The promise is easy to state | A clear offer and a waitlist | Whether the message attracts the right people |
+| Paid pilot | The buyer is involved | A short contract with one team | Whether someone will pay |
+
+## 4. Worked example: the weekly report
+
+Return to the agency from [From idea to problem](/docs/business/idea-to-problem). The riskiest assumption is not "we can build a report". It is "account managers will trust the report enough to send it to a client".
+
+The smallest test is a script that builds the report for one client. The manager reviews it, sends it, and notes every edit. The team measures three things:
+
+- Was the report sent without being rewritten?
+- Did the manager ask to use it for another client?
+- Did the client notice a change in quality?
+
+The decision rule: if three of five managers send it twice with only minor edits, build the product. If not, change the data source or the output before writing more code.
+
+## 5. Write the experiment down
+
+<Template
+  title="MVP experiment brief"
+  text={"Assumption: ...\nWhy it is risky: ...\nSmallest test: ...\nWho will use it: ...\nSignal we will measure: ...\nThreshold for success: ...\nDate we will decide: ...\nWhat we will do if it fails: ..."}
+/>
+
+A short record keeps the team honest. It also gives the next engineer the context they need when the test is over.
+
+```ts
+type Experiment = {
+  assumption: string;
+  test: string;
+  signal: string;
+  threshold: number;
+  decideBy: string;
+};
+
+const weeklyReport: Experiment = {
+  assumption: "Managers will send the generated report without rewriting it.",
+  test: "Generate one client report for five managers for two weeks.",
+  signal: "Reports sent with only minor edits.",
+  threshold: 3,
+  decideBy: "2026-12-12",
+};
+```
+
+The snippet is illustrative and is not run by this site. The important part is the shape: one assumption, one signal, one threshold, one date.
+
+## 6. Measure behaviour, not applause
+
+| Weak signal | Strong signal |
+|---|---|
+| "This looks useful" | The person uses it again next week |
+| Many sign-ups | Many activated accounts |
+| A friend tries it once | A stranger pays for it |
+| A feature request list | A request for the same core job from several users |
+| A busy launch day | Retention after the launch traffic stops |
+
+## 7. Common MVP traps
+
+- Building the whole product and calling it an MVP.
+- Shipping without a decision rule.
+- Measuring page views instead of completed jobs.
+- Testing only with friends and teammates.
+- Leaving users with no support path when the test breaks.
+- Treating an MVP as a permanent architecture.
+
+## 8. When an MVP is the wrong tool
+
+Some products cannot be tested on real users without consent, safety review, or legal review. Health, finance, and children's products need more care.
+
+In those cases, use a prototype, a closed pilot, or a concierge test with clear consent. The principle stays the same: test the riskiest assumption as cheaply as is safe.
+
+## Key takeaways
+
+<KeyTakeaways
+  items={[
+    "An MVP is a test with a question and a decision, not a small product.",
+    "Test the assumption that would kill the idea first.",
+    "Measure repeated behaviour and payment, not compliments.",
+    "Write the threshold and the decision date before you ship.",
+  ]}
+/>
+
+## Related
+
+- [From idea to problem](/docs/business/idea-to-problem)
+- [Finding product-market fit](/docs/business/product-market-fit)
+- [Idea to production](/docs/process/idea-to-production)
+
+## Sources
+
+- [The Lean Startup (Eric Ries)](https://theleanstartup.com/)
+- [Paul Graham: Do Things that Don't Scale](https://paulgraham.com/ds.html)
+- [Y Combinator Startup Library](https://www.ycombinator.com/library)

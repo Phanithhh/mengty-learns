@@ -1,0 +1,99 @@
+---
+title: "Side project to product"
+description: "Turn a personal project into a product people pay for by testing the right signals."
+kind: concept
+type: explanation
+level: beginner
+tags: [business, side-project, product, validation]
+status: stable
+updated: "2026-11-28"
+verified: "2026-11-28"
+cards:
+  - q: "What turns a side project into a product?"
+    a: "When users repeatedly return, pay, or ask for more, the project has product signals worth formalising."
+  - q: "Why do most side projects stay side projects?"
+    a: "They solve the founder's problem, not a broader pain, and there is no test for demand."
+  - q: "What is the first signal to look for?"
+    a: "A user who completes the core job and wants to use it again or pay for it."
+  - q: "When should you stop iterating and start building?"
+    a: "When the same strong signal appears from three or more independent users."
+  - q: "What belongs in a productisation checklist?"
+    a: "Problem clarity, customer segment, value promise, pricing, channels, and a decision rule for go/no-go."
+related:
+  - business/idea-to-problem
+  - business/mvp-make-something-people-want
+  - business/product-market-fit
+sources:
+  - title: "Y Combinator: YC's essential startup advice"
+    url: https://www.ycombinator.com/library/4D-yc-s-essential-startup-advice
+  - title: "Paul Graham: Do Things that Don't Scale"
+    url: https://paulgraham.com/ds.html
+---
+
+## TL;DR
+A side project becomes a product when users repeatedly return, pay, or ask for more. Test the signal before you build.
+
+<YouWillLearn
+  items={[
+    "Spot the first repeat‑use or payment signal",
+    "Run a small test with independent users",
+    "Write a go/no‑go decision rule before scaling",
+  ]}
+/>
+
+## 1. From hobby to product
+Many side projects solve the creator's own need. To cross the gap, you need a signal that someone else feels the pain strongly enough to pay.
+
+## 2. The flow that matters
+<Flow
+  id="side-project-flow"
+  title="Side‑project to product flow"
+  nodes={[
+    { id: 'ideation', label: 'Ideation', subtitle: 'Your problem', icon: 'user', category: 'client', rank: 0, order: 0 },
+    { id: 'prototype', label: 'Prototype', subtitle: 'Minimal version', icon: 'class', category: 'concrete', rank: 1, order: 0 },
+    { id: 'user-test', label: 'User test', subtitle: 'Real users', icon: 'service', category: 'service', rank: 2, order: 0 },
+    { id: 'feedback', label: 'Feedback', subtitle: 'Repeat or pay?', icon: 'db', category: 'data', rank: 3, order: 0 },
+    { id: 'decide', label: 'Decide', subtitle: 'Go / pivot', icon: 'gateway', category: 'edge', rank: 4, order: 0 },
+  ]}
+  steps={[
+    { edge: 'ideation->prototype', title: 'Build the smallest version', text: 'Focus on the core job, not all features.' },
+    { edge: 'prototype->user-test', title: 'Give it to strangers', text: 'Ask people outside your circle to try it.' },
+    { edge: 'user-test->feedback', title: 'Measure the signal', text: 'Track repeat use, payment, or feature requests.' },
+    { edge: 'feedback->decide', title: 'Apply the rule', text: 'Go if three+ users show strong signal; otherwise pivot.' },
+  ]}
+ />
+
+## 3. Productisation checklist
+<Template
+  title="Productisation checklist"
+  text={"Problem: ...\nWho feels it: ...\nCore job: ...\nFirst test: ...\nSignal: repeat / pay / request\nThreshold: 3 independent users\nDecision: go / pivot / stop"}
+ />
+
+A checklist keeps the team honest and gives the next person a clear starting point.
+
+## 4. Worked example: the weekly report tool
+Imagine a developer who wrote a script that formats weekly reports in plain text. Three friends used it regularly and asked if they could pay $10 a month for a polished version. That is a strong signal. The developer wrote a decision rule: if five strangers outside the friend group also request the tool, build the product. If not, open‑source the script and move on.
+
+## 5. Common mistakes
+- Building all features before asking anyone to pay.
+- Counting compliments from friends as demand.
+- Skipping the decision rule and iterating endlessly.
+- Ignoring the buyer who is not the user.
+
+## Key takeaways
+<KeyTakeaways
+  items={[
+    "A side project becomes a product when users repeat the job or pay for it.",
+    "Test the signal with independent users before scaling.",
+    "Write a go/no‑go decision rule before you invest more time.",
+  ]}
+ />
+
+## Related
+- [From idea to problem](/docs/business/idea-to-problem)
+- [MVP: make something people want](/docs/business/mvp-make-something-people-want)
+- [Finding product-market fit](/docs/business/product-market-fit)
+
+## Sources
+- [Y Combinator: YC's essential startup advice](https://www.ycombinator.com/library/4D-yc-s-essential-startup-advice)
+- [Paul Graham: Do Things that Don't Scale](https://paulgraham.com/ds.html)
