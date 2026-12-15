@@ -62,6 +62,10 @@ const SECTION_COPY: Record<SectionIconName, { title: string; blurb: string }> = 
   english: { title: 'English for engineers', blurb: 'Grammar, sentence patterns, meetings, presentations, and workplace writing.' },
   career: { title: 'Career & interviews', blurb: 'Resumes, STAR stories, coding patterns, system design, and growth.' },
   business: { title: 'Business & startups', blurb: 'Problem discovery, MVPs, pricing, unit economics, and founder habits.' },
+  java: { title: 'Java', blurb: 'The language core banks run on: types, money, collections, errors, threads and tests.' },
+  sql: { title: 'SQL', blurb: 'Joins, window functions, constraints, plans, locks and deadlocks on PostgreSQL.' },
+  spring: { title: 'Spring', blurb: 'Dependency injection, transactions, JPA, security and tests with a real database.' },
+  banking: { title: 'Banking', blurb: 'Ledgers, safe transfers, idempotency, reconciliation, audit and controls.' },
 };
 
 export interface TrackSectionChip {
@@ -97,6 +101,12 @@ const TRACK_DEFINITIONS: {
     title: 'Design & Code',
     promise: 'Write software that lasts',
     sections: ['craft', 'design', 'architecture', 'frontend'],
+  },
+  {
+    id: 'banking-backend',
+    title: 'Banking Backend',
+    promise: 'Move money safely',
+    sections: ['java', 'sql', 'spring', 'banking'],
   },
   {
     id: 'secure',

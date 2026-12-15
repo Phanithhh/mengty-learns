@@ -40,6 +40,11 @@ const DEFAULT_TITLES: Record<ClayIconName, string> = {
   'design-code': 'Design & Code track icon',
   secure: 'Secure track icon',
   'work-grow': 'Work & Grow track icon',
+  java: 'Java section icon',
+  sql: 'SQL section icon',
+  spring: 'Spring section icon',
+  banking: 'Banking section icon',
+  'banking-backend': 'Banking Backend track icon',
 };
 
 const ICON_TINTS: Record<ClayIconName, { glow: string; rim: string }> = {
@@ -65,6 +70,11 @@ const ICON_TINTS: Record<ClayIconName, { glow: string; rim: string }> = {
   'design-code': { glow: '#8b5cf6', rim: '#a78bfa' },
   secure: { glow: '#10b981', rim: '#34d399' },
   'work-grow': { glow: '#f59e0b', rim: '#fbbf24' },
+  java: { glow: '#f97316', rim: '#fb923c' },
+  sql: { glow: '#0ea5e9', rim: '#38bdf8' },
+  spring: { glow: '#10b981', rim: '#34d399' },
+  banking: { glow: '#f59e0b', rim: '#fbbf24' },
+  'banking-backend': { glow: '#6366f1', rim: '#818cf8' },
 };
 
 /**
@@ -75,7 +85,7 @@ export function SectionIcon(props: SectionIconProps) {
 }
 
 /**
- * Soft 3D clay app-icon squircle for each of the 4 learning tracks.
+ * Soft 3D clay app-icon squircle for each of the 5 learning tracks.
  */
 export function TrackIcon(props: TrackIconProps) {
   return <ClayIcon {...props} />;
@@ -468,6 +478,63 @@ function ClayIcon({
             <ellipse cx="38" cy="36" rx="10" ry="6" transform="rotate(-24 38 36)" fill={`url(#${uid}-clay-mint)`} />
             <ellipse cx="58" cy="40" rx="9" ry="5.5" transform="rotate(22 58 40)" fill="#6ee7b7" />
             <path d="M 33 52 H 63 L 59 71 H 37 Z" fill={`url(#${uid}-clay-coral)`} stroke={`url(#${uid}-clay-coral)`} strokeWidth="3" strokeLinejoin="round" />
+          </g>
+        )}
+
+        {name === 'java' && (
+          <g>
+            {/* Clay class card: braces around a method dot */}
+            <rect x="21" y="24" width="54" height="48" rx="11" fill={`url(#${uid}-clay-coral)`} />
+            <path d="M 38 36 C 33 36 34 42 31 48 C 34 54 33 60 38 60" fill="none" stroke="#ffffff" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M 58 36 C 63 36 62 42 65 48 C 62 54 63 60 58 60" fill="none" stroke="#ffffff" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+            <circle cx="48" cy="48" r="5" fill={`url(#${uid}-clay-amber)`} />
+          </g>
+        )}
+
+        {name === 'sql' && (
+          <g>
+            {/* Clay database cylinder + result rows */}
+            <rect x="22" y="28" width="34" height="40" rx="4" fill={`url(#${uid}-clay-blue)`} />
+            <ellipse cx="39" cy="28" rx="17" ry="6" fill="#93c5fd" />
+            <ellipse cx="39" cy="68" rx="17" ry="6" fill={`url(#${uid}-clay-blue)`} />
+            <path d="M 22 41 C 30 47 48 47 56 41 M 22 54 C 30 60 48 60 56 54" fill="none" stroke="#ffffff" strokeOpacity="0.6" strokeWidth="2.5" />
+            <rect x="54" y="40" width="22" height="7" rx="3.5" fill={`url(#${uid}-clay-amber)`} />
+            <rect x="54" y="50" width="22" height="7" rx="3.5" fill={`url(#${uid}-clay-mint)`} />
+            <rect x="54" y="60" width="16" height="7" rx="3.5" fill={`url(#${uid}-clay-lavender)`} />
+          </g>
+        )}
+
+        {name === 'spring' && (
+          <g>
+            {/* Clay container wiring three parts together */}
+            <rect x="20" y="22" width="56" height="52" rx="12" fill={`url(#${uid}-clay-mint)`} />
+            <rect x="28" y="30" width="18" height="14" rx="4" fill="#f8fafc" />
+            <rect x="50" y="30" width="18" height="14" rx="4" fill="#f8fafc" />
+            <rect x="39" y="54" width="18" height="12" rx="4" fill={`url(#${uid}-clay-amber)`} />
+            <path d="M 37 44 V 50 H 48 V 54 M 59 44 V 50 H 48" fill="none" stroke="#ffffff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+          </g>
+        )}
+
+        {name === 'banking' && (
+          <g>
+            {/* Clay bank building with columns */}
+            <path d="M 48 20 L 76 35 H 20 Z" fill={`url(#${uid}-clay-amber)`} stroke={`url(#${uid}-clay-amber)`} strokeWidth="3" strokeLinejoin="round" />
+            <rect x="26" y="39" width="7" height="24" rx="3" fill={`url(#${uid}-clay-blue)`} />
+            <rect x="39" y="39" width="7" height="24" rx="3" fill={`url(#${uid}-clay-blue)`} />
+            <rect x="52" y="39" width="7" height="24" rx="3" fill={`url(#${uid}-clay-blue)`} />
+            <rect x="65" y="39" width="7" height="24" rx="3" fill={`url(#${uid}-clay-blue)`} />
+            <rect x="20" y="65" width="56" height="9" rx="4" fill={`url(#${uid}-clay-lavender)`} />
+          </g>
+        )}
+
+        {name === 'banking-backend' && (
+          <g>
+            {/* Clay vault door with dial */}
+            <rect x="20" y="22" width="56" height="52" rx="12" fill={`url(#${uid}-clay-blue)`} />
+            <circle cx="48" cy="48" r="17" fill="#f8fafc" />
+            <circle cx="48" cy="48" r="11" fill={`url(#${uid}-clay-amber)`} />
+            <path d="M 48 39 V 57 M 39 48 H 57" stroke="#ffffff" strokeWidth="3" strokeLinecap="round" />
+            <rect x="70" y="36" width="6" height="24" rx="3" fill={`url(#${uid}-clay-mint)`} />
           </g>
         )}
       </g>

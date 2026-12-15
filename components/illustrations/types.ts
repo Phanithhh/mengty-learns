@@ -17,6 +17,10 @@ export const SECTION_ICON_NAMES = [
   'english',
   'career',
   'business',
+  'java',
+  'sql',
+  'spring',
+  'banking',
 ] as const;
 
 export type SectionIconName = (typeof SECTION_ICON_NAMES)[number];
@@ -26,6 +30,7 @@ export const TRACK_ICON_NAMES = [
   'design-code',
   'secure',
   'work-grow',
+  'banking-backend',
 ] as const;
 
 export type TrackIconName = (typeof TRACK_ICON_NAMES)[number];
