@@ -1,45 +1,16 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { source } from '@/lib/source';
 import { LearningMapLazy } from './LearningMapLazy';
 import type { LearningMapItem } from './LearningMapClient';
-
-const DOCS_DIR = path.join(process.cwd(), 'content', 'docs');
-
-const LEVEL_RANK: Record<string, number> = {
-  beginner: 0,
-  intermediate: 1,
-  advanced: 2,
-};
-
-function readMetaOrder(section: string): string[] {
-  try {
-    const meta = JSON.parse(fs.readFileSync(path.join(DOCS_DIR, section, 'meta.json'), 'utf8'));
-    return Array.isArray(meta.pages) ? meta.pages : [];
-  } catch {
-    return [];
-  }
-}
+import { orderPages } from './learning-map-order';
 
 /**
  * Server component that builds the ordered beginner -> advanced path for a
  * section and delegates completion state to LearningMapClient.
  */
 export function LearningMap({ section }: { section: string }) {
-  const order = readMetaOrder(section);
-  const pages = source
-    .getPages()
-    .filter((page) => page.slugs[0] === section && page.slugs.length > 1)
-    .sort((a, b) => {
-      const la = LEVEL_RANK[a.data.level ?? 'intermediate'] ?? 1;
-      const lb = LEVEL_RANK[b.data.level ?? 'intermediate'] ?? 1;
-      if (la !== lb) return la - lb;
-      const ia = order.indexOf(a.slugs[1] ?? '');
-      const ib = order.indexOf(b.slugs[1] ?? '');
-      const ra = ia === -1 ? Number.MAX_SAFE_INTEGER : ia;
-      const rb = ib === -1 ? Number.MAX_SAFE_INTEGER : ib;
-      return ra - rb || a.data.title.localeCompare(b.data.title);
-    });
+  const pages = orderPages(
+    source.getPages().filter((page) => page.slugs[0] === section && page.slugs.length > 1),
+  );
 
   const items: LearningMapItem[] = pages.map((page) => ({
     url: page.url,

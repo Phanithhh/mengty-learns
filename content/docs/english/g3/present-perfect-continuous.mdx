@@ -1,0 +1,162 @@
+---
+title: "Present perfect continuous: how long?"
+description: Emphasize ongoing effort and duration up to now with have/has been + verb-ing.
+kind: lesson
+type: tutorial
+level: intermediate
+cefr: B1
+tags: [english, grammar, g3, present-perfect-continuous]
+status: stable
+updated: 2026-11-27
+related:
+  - english/g3/present-perfect-time-words
+  - english/g3/present-continuous
+sources:
+  - title: "Cambridge Dictionary: Present perfect continuous"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/present-perfect-continuous-i-have-been-working
+  - title: "British Council: Present perfect continuous"
+    url: https://learnenglish.britishcouncil.org/grammar/b1-b2-grammar/present-perfect-continuous
+cards:
+  - q: "How do you form the present perfect continuous?"
+    a: "have / has + been + verb-ing: I've been debugging this for two hours."
+  - q: "When do you prefer present perfect continuous over present perfect simple?"
+    a: "When you want to emphasize the ongoing activity or how long it has been happening."
+  - q: "Why is 'I am debugging this since 9 a.m.' wrong?"
+    a: "Actions starting in the past and continuing until now need have/has been + -ing, not am/is/are + -ing."
+  - q: "Which verbs stay in present perfect simple instead of continuous?"
+    a: "State verbs like know, have, be: We've known about this bug for a week (not been knowing)."
+---
+
+<YouWillLearn
+  items={[
+    "Report how long you have been investigating or building something",
+    "Avoid using present continuous (I am working...) with for or since",
+    "Choose between present perfect simple (result/count) and continuous (duration)",
+  ]}
+/>
+
+<Rule formula="Subject + have / has + been + verb-ing + for / since">
+  Use the present perfect continuous for an activity that started in the past and is still happening now—or just stopped with visible effort. It answers <strong>"How long?"</strong>. Never use <em>am/is/are + -ing</em> with <em>for</em> or <em>since</em>; switch to <strong>have/has been + -ing</strong>.
+</Rule>
+
+## Common mistakes
+
+<Example
+  wrong="I am debugging this race condition for two hours."
+  right="I've been debugging this race condition for two hours."
+  reason="With duration (for two hours) up to now, use have been + -ing, not am + -ing."
+/>
+
+<Example
+  wrong="The worker has running since midnight."
+  right="The worker has been running since midnight."
+  reason="Include been between has and the -ing verb."
+/>
+
+<Example
+  wrong="We've been knowing about this issue for months."
+  right="We've known about this issue for months."
+  reason="Know is a state verb, so use present perfect simple (known)."
+/>
+
+<Example
+  wrong="I've been fixing three bugs this morning."
+  right="I've fixed three bugs this morning."
+  reason="When you count completed results (three bugs), use present perfect simple."
+/>
+
+<Example
+  wrong="How long are you waiting for the build?"
+  right="How long have you been waiting for the build?"
+  reason="Questions with How long up to now use have/has + been + -ing."
+/>
+
+<Example
+  wrong="She has been work on the OAuth PR all day."
+  right="She has been working on the OAuth PR all day."
+  reason="Always use the -ing form after has been."
+/>
+
+## Sentence patterns
+
+<PatternBank
+  patterns={[
+    {
+      pattern: "I've been debugging ___ for ___.",
+      example: "I've been debugging the webhook timeout for an hour.",
+    },
+    {
+      pattern: "We've been running ___ since ___.",
+      example: "We've been running load tests since 10 a.m.",
+    },
+    {
+      pattern: "How long has ___ been ___?",
+      example: "How long has the migration been running?",
+    },
+    {
+      pattern: "The team has been working on ___ all week.",
+      example: "The team has been working on the v2 API all week.",
+    },
+    {
+      pattern: "I've been trying to ___, but ___.",
+      example: "I've been trying to reproduce the crash, but logs are missing.",
+    },
+    {
+      pattern: "Sorry for the delay—I've been ___.",
+      example: "Sorry for the delay—I've been investigating an incident.",
+    },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    "Use have/has been + verb-ing for ongoing actions with for, since, or all day.",
+    "Never use am/is/are + -ing with for or since.",
+    "Use present perfect simple for completed counts (three PRs) and state verbs (known, had).",
+  ]}
+/>
+
+<Quiz
+  questions={[
+    {
+      question: "Which sentence correctly reports an ongoing investigation?",
+      options: [
+        { label: "We've been tracing this 504 error since 8 a.m.", description: "Ongoing activity from 8 a.m. until now takes have been + -ing.", correct: true },
+        { label: "We are tracing this 504 error since 8 a.m.", description: "Do not use present continuous with since." },
+        { label: "We've tracing this 504 error since 8 a.m.", description: "Missing been between 've and tracing." },
+      ],
+    },
+    {
+      question: "Choose the right form when you count completed items.",
+      options: [
+        { label: "I've reviewed four pull requests today.", description: "Completed count (four) uses present perfect simple.", correct: true },
+        { label: "I've been reviewing four pull requests today.", description: "Use simple form when stating how many you finished." },
+        { label: "I review four pull requests since morning.", description: "Incorrect tense with since." },
+      ],
+    },
+    {
+      question: "Complete: 'How long ___ the pipeline been failing?'",
+      options: [
+        { label: "has", description: "Singular the pipeline takes has + been + failing.", correct: true },
+        { label: "is", description: "Use has, not is, with been + -ing." },
+        { label: "does", description: "Present perfect continuous uses have/has, not does." },
+      ],
+    },
+    {
+      question: "Which sentence uses a state verb correctly?",
+      options: [
+        { label: "We've had this staging cluster for two years.", description: "State verb have uses present perfect simple (had).", correct: true },
+        { label: "We've been having this staging cluster for two years.", description: "Avoid continuous with possession verb have." },
+        { label: "We have this staging cluster for two years.", description: "Ongoing duration needs present perfect." },
+      ],
+    },
+    {
+      question: "Fix: 'The pods are restarting for ten minutes.'",
+      options: [
+        { label: "The pods have been restarting for ten minutes.", description: "Duration up to now takes have been + -ing.", correct: true },
+        { label: "The pods has been restarting for ten minutes.", description: "Plural pods takes have, not has." },
+        { label: "The pods been restarting for ten minutes.", description: "Include have before been." },
+      ],
+    },
+  ]}
+/>

@@ -1,0 +1,162 @@
+---
+title: "Short answers and question tags"
+description: Reply naturally in standups and confirm facts politely with question tags.
+kind: lesson
+type: tutorial
+level: beginner
+cefr: A2
+tags: [english, grammar, g1, short-answers, question-tags]
+status: stable
+updated: 2026-11-27
+related:
+  - english/g1/questions
+  - english/g1/negatives
+sources:
+  - title: "Cambridge Dictionary: Tags"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/tags
+  - title: "British Council: Question tags"
+    url: https://learnenglish.britishcouncil.org/grammar/b1-b2-grammar/question-tags
+cards:
+  - q: "How do you give a natural short 'yes' or 'no' answer?"
+    a: "Repeat the pronoun and auxiliary verb: Yes, it does. / No, we didn't."
+  - q: "What is the basic rule for question tags?"
+    a: "Positive statement -> negative tag ('It works, doesn't it?'). Negative statement -> positive tag ('It isn't ready, is it?')."
+  - q: "Which tag follows a regular verb in the present simple?"
+    a: "Use don't or doesn't with the matching pronoun: The script runs daily, doesn't it?"
+  - q: "What is wrong with ending every sentence with 'isn't it?' or 'no?'?"
+    a: "The tag must match the auxiliary verb and subject of the main clause."
+---
+
+<YouWillLearn
+  items={[
+    "Answer yes/no questions with the matching auxiliary verb",
+    "Build positive and negative question tags to confirm facts",
+    "Match the tag pronoun and tense to the main clause",
+  ]}
+/>
+
+<Rule formula="Positive clause + negative tag · Negative clause + positive tag">
+  In short answers and question tags, repeat the <strong>auxiliary verb</strong> (<em>be</em>, <em>do/does/did</em>, <em>have</em>, or a modal) plus a subject pronoun. A positive statement takes a negative tag, and a negative statement takes a positive tag. Avoid using <em>isn't it?</em> for every sentence.
+</Rule>
+
+## Common mistakes
+
+<Example
+  wrong="The endpoint returns JSON, isn't it?"
+  right="The endpoint returns JSON, doesn't it?"
+  reason="Returns is a regular present verb, so the tag uses doesn't, not isn't."
+/>
+
+<Example
+  wrong="You pushed the hotfix, didn't you push?"
+  right="You pushed the hotfix, didn't you?"
+  reason="Stop the tag at the pronoun; do not repeat the main verb."
+/>
+
+<Example
+  wrong="'Did the tests pass?' — 'Yes, passed.'"
+  right="'Did the tests pass?' — 'Yes, they did.'"
+  reason="Short answers repeat the pronoun and auxiliary (they did)."
+/>
+
+<Example
+  wrong="The build isn't broken, isn't it?"
+  right="The build isn't broken, is it?"
+  reason="A negative statement takes a positive tag (is it)."
+/>
+
+<Example
+  wrong="We can roll back if needed, don't we?"
+  right="We can roll back if needed, can't we?"
+  reason="Repeat the modal verb (can -> can't) in the tag."
+/>
+
+<Example
+  wrong="'Is Redis running?' — 'Yes, it's.'"
+  right="'Is Redis running?' — 'Yes, it is.'"
+  reason="Do not end a positive short answer with a contraction like it's."
+/>
+
+## Sentence patterns
+
+<PatternBank
+  patterns={[
+    {
+      pattern: "It works in staging, doesn't it?",
+      example: "The webhook works in staging, doesn't it?",
+    },
+    {
+      pattern: "You fixed that bug, didn't you?",
+      example: "You fixed that timeout bug, didn't you?",
+    },
+    {
+      pattern: "The PR isn't merged yet, is it?",
+      example: "The PR isn't merged yet, is it?",
+    },
+    {
+      pattern: "We have a backup, don't we?",
+      example: "We have a daily backup, don't we?",
+    },
+    {
+      pattern: "Yes, it does. / No, it doesn't.",
+      example: "'Does the CLI support JSON?' — 'Yes, it does.'",
+    },
+    {
+      pattern: "Yes, we did. / No, we didn't.",
+      example: "'Did you restart the worker?' — 'Yes, we did.'",
+    },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    "Match the tag auxiliary to the main verb: be with be, regular verbs with do/does/did.",
+    "Flip the polarity: positive statement gets a negative tag, and vice versa.",
+    "Never end a positive short answer with a contraction like 'Yes, it's.'",
+  ]}
+/>
+
+<Quiz
+  questions={[
+    {
+      question: "Choose the right tag: 'The migration finished cleanly, ___?'",
+      options: [
+        { label: "didn't it", description: "Past simple finished takes didn't + pronoun it.", correct: true },
+        { label: "isn't it", description: "Finished is a past action verb, not be." },
+        { label: "didn't the migration", description: "Use the pronoun it, not the full noun." },
+      ],
+    },
+    {
+      question: "Complete the short answer: 'Does this service use Postgres?' — 'Yes, ___.'",
+      options: [
+        { label: "it does", description: "Match does and the pronoun it.", correct: true },
+        { label: "it is", description: "The question uses does, not is." },
+        { label: "it uses", description: "Short answers use the auxiliary does, not the main verb." },
+      ],
+    },
+    {
+      question: "Which tag matches: 'The pods aren't ready yet, ___?'",
+      options: [
+        { label: "are they", description: "Negative aren't takes positive are + plural they.", correct: true },
+        { label: "aren't they", description: "A negative statement needs a positive tag." },
+        { label: "is it", description: "The pods is plural, so use they." },
+      ],
+    },
+    {
+      question: "Choose the natural short answer to: 'Is the port open?'",
+      options: [
+        { label: "Yes, it is.", description: "Positive short answers never contract it is.", correct: true },
+        { label: "Yes, it's.", description: "Avoid contractions at the end of a positive short answer." },
+        { label: "Yes, it does.", description: "The question uses is, not does." },
+      ],
+    },
+    {
+      question: "Which tag matches: 'We should add a rate limit, ___?'",
+      options: [
+        { label: "shouldn't we", description: "Repeat the modal should in negative form.", correct: true },
+        { label: "don't we", description: "Do not replace a modal verb with do." },
+        { label: "aren't we", description: "Match the modal should, not are." },
+      ],
+    },
+  ]}
+/>

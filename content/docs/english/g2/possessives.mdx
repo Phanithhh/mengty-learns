@@ -1,0 +1,162 @@
+---
+title: "Possessives: 's vs of"
+description: Show ownership and relationships cleanly with 's for people/teams and of for systems/concepts.
+kind: lesson
+type: tutorial
+level: beginner
+cefr: A2
+tags: [english, grammar, g2, possessives]
+status: stable
+updated: 2026-11-27
+related:
+  - english/g2/plural-s-sounds
+  - english/g2/pronouns-and-reference
+sources:
+  - title: "Cambridge Dictionary: Possession"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/possession
+  - title: "Oxford Learner's Dictionaries: Possessive 's"
+    url: https://www.oxfordlearnersdictionaries.com/
+cards:
+  - q: "When do you use 's vs s'?"
+    a: "Use 's for singular nouns (the user's token) and s' for regular plural nouns ending in -s (the users' tokens)."
+  - q: "When is 'of' more natural than 's?"
+    a: "For non-living things, concepts, and parts of a system: the root of the problem, the end of the sprint."
+  - q: "What is the difference between 'its' and 'it's'?"
+    a: "'Its' is possessive (the server and its logs). 'It's' is short for 'it is' or 'it has'."
+  - q: "When can you use a compound noun instead of 's or of?"
+    a: "For common tech pairs: the server logs, the API key, the database schema."
+---
+
+<YouWillLearn
+  items={[
+    "Use 's for singular owners and s' for plural owners ending in -s",
+    "Choose of for abstract parts like 'the root of the problem'",
+    "Avoid confusing possessive its with contraction it's",
+  ]}
+/>
+
+<Rule formula="Person / team + 's · Plural -s + ' · Part + of + System">
+  Use <strong>'s</strong> for people, teams, and organizations (<em>the user's token</em>, <em>the team's backlog</em>). For regular plural nouns ending in <em>-s</em>, put the apostrophe after the <em>s</em> (<em>users' permissions</em>). For non-living things and abstract parts, prefer <strong>of</strong> (<em>the root of the bug</em>) or a compound noun (<em>server logs</em>).
+</Rule>
+
+## Common mistakes
+
+<Example
+  wrong="The token of the user expired."
+  right="The user's token expired."
+  reason="For people, 's (the user's token) sounds much more natural than of."
+/>
+
+<Example
+  wrong="We checked all user's permissions."
+  right="We checked all users' permissions."
+  reason="Plural users ends in -s, so put the apostrophe after the s (users')."
+/>
+
+<Example
+  wrong="The service restarted, and it's logs are clean."
+  right="The service restarted, and its logs are clean."
+  reason="Possessive its has no apostrophe; it's means it is or it has."
+/>
+
+<Example
+  wrong="We found the bug's root."
+  right="We found the root of the bug."
+  reason="Use of for abstract parts of a non-living thing (the root of the bug)."
+/>
+
+<Example
+  wrong="Let's check the sprint's end."
+  right="Let's check the end of the sprint."
+  reason="Use of for start/end/middle of a period (the end of the sprint)."
+/>
+
+<Example
+  wrong="That is my colleague laptop."
+  right="That is my colleague's laptop."
+  reason="Do not drop 's when showing that a person owns something."
+/>
+
+## Sentence patterns
+
+<PatternBank
+  patterns={[
+    {
+      pattern: "The user's ___ expired.",
+      example: "The user's session token expired.",
+    },
+    {
+      pattern: "We updated all users' ___.",
+      example: "We updated all users' notification settings.",
+    },
+    {
+      pattern: "The root of the ___ was ___.",
+      example: "The root of the problem was a missing index.",
+    },
+    {
+      pattern: "At the end of the ___, we ___.",
+      example: "At the end of the sprint, we run a retro.",
+    },
+    {
+      pattern: "The service and its ___ are ___.",
+      example: "The service and its workers are healthy.",
+    },
+    {
+      pattern: "Here is ___'s PR for ___.",
+      example: "Here is Sokha's PR for the search filter.",
+    },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    "Use 's for singular people/teams and s' for plural owners ending in -s.",
+    "Use of for abstract parts and periods (the root of the issue, the end of the sprint).",
+    "Remember: its = possessive, it's = it is / it has.",
+  ]}
+/>
+
+<Quiz
+  questions={[
+    {
+      question: "Which sentence uses the possessive apostrophe correctly for multiple developers?",
+      options: [
+        { label: "We collected all developers' feedback.", description: "Plural developers ends in -s, so the apostrophe goes after s.", correct: true },
+        { label: "We collected all developer's feedback.", description: "Developer's is singular, not plural." },
+        { label: "We collected all developers's feedback.", description: "Do not add another s after plural -s'." },
+      ],
+    },
+    {
+      question: "Choose the sentence with the right 'its' vs 'it's'.",
+      options: [
+        { label: "The pod crashed because its memory limit was too low.", description: "Possessive its has no apostrophe.", correct: true },
+        { label: "The pod crashed because it's memory limit was too low.", description: "It's means it is or it has, not possessive." },
+        { label: "The pod crashed because its' memory limit was too low.", description: "Never write its' with a trailing apostrophe." },
+      ],
+    },
+    {
+      question: "Which phrase sounds most natural in an incident report?",
+      options: [
+        { label: "the root cause of the outage", description: "Use of for parts/causes of an event.", correct: true },
+        { label: "the outage's root's cause", description: "Avoid stacked 's possessives on events." },
+        { label: "the root cause outage", description: "Missing of between cause and outage." },
+      ],
+    },
+    {
+      question: "Complete: 'Please check ___ latest commit.' (one teammate named Dara)",
+      options: [
+        { label: "Dara's", description: "Singular name takes 's.", correct: true },
+        { label: "Daras'", description: "Dara is one person, not plural." },
+        { label: "Dara", description: "Needs 's to show possession." },
+      ],
+    },
+    {
+      question: "Which is the cleanest way to name logs belonging to a server?",
+      options: [
+        { label: "the server logs", description: "Compound noun is concise and natural for tech objects.", correct: true },
+        { label: "the server's logs's", description: "Incorrect double apostrophe." },
+        { label: "the logs of the server's", description: "Do not combine of and 's together here." },
+      ],
+    },
+  ]}
+/>

@@ -1,0 +1,209 @@
+---
+title: "Articles a, an, the, and zero (part 1)"
+description: Choose between a/an for first mention, the for known things, and zero article for plurals and uncountables.
+kind: lesson
+type: tutorial
+level: beginner
+cefr: A2
+tags: [english, grammar, g2, kh-focus, articles]
+status: stable
+updated: 2026-11-27
+related:
+  - english/g2/articles-part-2
+  - english/g2/countable-uncountable-nouns
+sources:
+  - title: "Cambridge Dictionary: A/an and the"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/a-an-and-the
+  - title: "British Council: Articles"
+    url: https://learnenglish.britishcouncil.org/grammar/a1-a2-grammar/articles-1
+  - title: "Moore & Bounchan (2010): Khmer Learner English (LEiA)"
+    url: https://www.camtesol.org/
+cards:
+  - q: "When do you use 'a' or 'an'?"
+    a: "Before a singular countable noun that is new or not yet specific: I opened a PR."
+  - q: "When do you use 'the'?"
+    a: "When both speaker and listener know which specific thing is meant: Please review the PR."
+  - q: "When do you use no article (zero article)?"
+    a: "Before plural nouns or uncountable nouns when speaking generally: Logs help us debug."
+  - q: "Can a singular countable noun like 'server' or 'bug' stand alone without an article or determiner?"
+    a: "Almost never. Use a/an, the, this/that, or my/our: a bug, the server."
+---
+
+<YouWillLearn
+  items={[
+    "Never leave a singular countable noun bare without an article or determiner",
+    "Use a/an for first mention and the when the thing is already known",
+    "Use the DecisionTree below to pick the right article in seconds",
+  ]}
+/>
+
+<Rule formula="a/an (new singular) · the (known/specific) · zero (general plural/uncountable)">
+  Khmer has no articles, so dropping <strong>a</strong>, <strong>an</strong>, or <strong>the</strong> is one of the most common mistakes. A singular countable noun (<em>bug, server, PR</em>) almost always needs a determiner. Use <strong>a/an</strong> when introducing one new item, <strong>the</strong> when both people know which one, and <strong>no article</strong> for general plurals or uncountables.
+</Rule>
+
+<DecisionTree
+  id="articles-part-1-tree"
+  title="Which article do you need?"
+  caption="Check whether the noun is specific, then whether it is singular countable."
+  start="q1"
+  nodes={[
+    {
+      id: "q1",
+      label: "Specific / known?",
+      question: "Do both you and the listener know which specific thing you mean?",
+      yes: "the",
+      no: "q2",
+    },
+    {
+      id: "the",
+      label: "Use 'the'",
+      result: "Use the: Please review the PR I just opened.",
+    },
+    {
+      id: "q2",
+      label: "Singular count?",
+      question: "Is the noun singular and countable (one bug, one server)?",
+      yes: "a_an",
+      no: "zero",
+    },
+    {
+      id: "a_an",
+      label: "Use 'a' / 'an'",
+      result: "Use a or an (by sound): I found a bug in an endpoint.",
+    },
+    {
+      id: "zero",
+      label: "No article (zero)",
+      result: "Use no article (plural or uncountable): Logs show high traffic.",
+    },
+  ]}
+/>
+
+## Common mistakes
+
+<Example
+  wrong="I found bug in login service."
+  right="I found a bug in the login service."
+  reason="Singular countable nouns need articles: a bug (new), the login service (known in our codebase)."
+/>
+
+<Example
+  wrong="We restarted server after deploy."
+  right="We restarted the server after the deploy."
+  reason="Both speaker and listener know which server and deploy, so use the."
+/>
+
+<Example
+  wrong="I opened an pull request for the fix."
+  right="I opened a pull request for the fix."
+  reason="Pull starts with a consonant sound /p/, so use a, not an."
+/>
+
+<Example
+  wrong="Can you share a logs from staging?"
+  right="Can you share the logs from staging?"
+  reason="Never use a with plural nouns (logs); use the for specific logs."
+/>
+
+<Example
+  wrong="The JSON is easier to read than XML."
+  right="JSON is easier to read than XML."
+  reason="Uncountable/general names of formats take no article."
+/>
+
+<Example
+  wrong="We need new database for analytics."
+  right="We need a new database for analytics."
+  reason="Singular countable database needs a before the adjective new."
+/>
+
+<Say
+  word="an API / a PR"
+  ipa="/ən eɪ.piː.aɪ/ · /ə piː.ɑːr/"
+  sound="link 'an' smoothly to vowel sounds"
+  note="Use an before vowel sounds (an API, an error) and link the /n/ into the next word."
+/>
+
+## Sentence patterns
+
+<PatternBank
+  patterns={[
+    {
+      pattern: "I found a ___ in the ___.",
+      example: "I found a memory leak in the worker.",
+    },
+    {
+      pattern: "Did you check the ___ from ___?",
+      example: "Did you check the logs from production?",
+    },
+    {
+      pattern: "We need an ___ to handle ___.",
+      example: "We need an index to handle this query.",
+    },
+    {
+      pattern: "The ___ is ready for ___.",
+      example: "The staging build is ready for QA.",
+    },
+    {
+      pattern: "___ are useful for debugging ___.",
+      example: "Metrics are useful for debugging latency.",
+    },
+    {
+      pattern: "I opened a ___ and linked the ___.",
+      example: "I opened a ticket and linked the error trace.",
+    },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    "Never leave a singular countable noun bare without a/an, the, or another determiner.",
+    "Use a/an for a new singular item; use the when the item is already known.",
+    "Use no article for general plural or uncountable nouns.",
+  ]}
+/>
+
+<Quiz
+  questions={[
+    {
+      question: "Which sentence uses articles correctly?",
+      options: [
+        { label: "I opened a PR to fix the login bug.", description: "A PR (first mention) and the login bug (specific known bug).", correct: true },
+        { label: "I opened PR to fix login bug.", description: "Singular countable nouns cannot drop their articles." },
+        { label: "I opened the PR to fix a login bug.", description: "Normally you introduce a new PR with a and refer to the known bug with the." },
+      ],
+    },
+    {
+      question: "Complete: 'We added ___ health check to ___ gateway.'",
+      options: [
+        { label: "a / the", description: "A new health check on the known gateway.", correct: true },
+        { label: "an / a", description: "Health starts with consonant /h/, so use a, not an." },
+        { label: "(no article) / the", description: "Health check is singular countable and needs a." },
+      ],
+    },
+    {
+      question: "Which general statement is correct?",
+      options: [
+        { label: "Automated tests catch regressions early.", description: "General plural nouns take no article.", correct: true },
+        { label: "The automated tests catch the regressions early.", description: "Speaking generally uses zero article." },
+        { label: "An automated tests catch regressions early.", description: "Never use an with a plural noun." },
+      ],
+    },
+    {
+      question: "Complete: 'Please restart ___ Redis container.'",
+      options: [
+        { label: "the", description: "Specific known container takes the.", correct: true },
+        { label: "a", description: "You are pointing to the specific Redis container." },
+        { label: "(no article)", description: "Container is singular countable and needs an article." },
+      ],
+    },
+    {
+      question: "Fix: 'There is error in config file.'",
+      options: [
+        { label: "There is an error in the config file.", description: "An before vowel-sound error, and the before known config file.", correct: true },
+        { label: "There is a error in config file.", description: "Error starts with a vowel sound, so use an, and config file needs the." },
+        { label: "There is error in a config file.", description: "Error is singular countable and needs an." },
+      ],
+    },
+  ]}
+/>

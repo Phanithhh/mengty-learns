@@ -1,0 +1,162 @@
+---
+title: "Present perfect with for, since, yet, already, just"
+description: Report duration, completed tasks, and pending reviews accurately with present perfect time words.
+kind: lesson
+type: tutorial
+level: intermediate
+cefr: B1
+tags: [english, grammar, g3, present-perfect, time-words]
+status: stable
+updated: 2026-11-27
+related:
+  - english/g3/present-perfect-vs-past-simple
+  - english/g3/present-perfect-continuous
+sources:
+  - title: "Cambridge Dictionary: Present perfect with for, since, yet, already, just"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/present-perfect-simple-i-have-worked
+  - title: "British Council: Present perfect with just, yet, already"
+    url: https://learnenglish.britishcouncil.org/grammar/b1-b2-grammar/present-perfect-just-yet-already-and-for-since
+cards:
+  - q: "What is the difference between 'for' and 'since'?"
+    a: "Use 'for' with a duration (for two hours, for three years). Use 'since' with a starting point (since 9 a.m., since Monday)."
+  - q: "Where do 'just' and 'already' go in a present perfect sentence?"
+    a: "Between have/has and the past participle: I've just pushed it. We've already fixed it."
+  - q: "Where does 'yet' go, and what kind of sentences use it?"
+    a: "At the end of negative statements and questions: Has QA tested it yet? I haven't merged it yet."
+  - q: "Why is 'I live here since 2022' wrong?"
+    a: "An ongoing state from the past until now needs present perfect: I've lived here since 2022."
+---
+
+<YouWillLearn
+  items={[
+    "Use for with durations and since with starting points",
+    "Place just, already, and yet in the right position",
+    "Report fresh pushes and pending reviews cleanly in standups",
+  ]}
+/>
+
+<Rule formula="for + length of time · since + start point · just/already (mid) · yet (end)">
+  Use <strong>for</strong> with a length of time (<em>for 20 minutes</em>) and <strong>since</strong> with a starting point (<em>since 09:00</em>). Put <strong>just</strong> (very recently) and <strong>already</strong> (sooner than expected) between <em>have/has</em> and the past participle. Put <strong>yet</strong> at the end of negatives and questions.
+</Rule>
+
+## Common mistakes
+
+<Example
+  wrong="The service is down since 2 p.m."
+  right="The service has been down since 2 p.m."
+  reason="An ongoing state from 2 p.m. until now requires present perfect (has been), not is."
+/>
+
+<Example
+  wrong="We've used Postgres since three years."
+  right="We've used Postgres for three years."
+  reason="Three years is a duration, so use for, not since."
+/>
+
+<Example
+  wrong="Have you pushed yet the commit?"
+  right="Have you pushed the commit yet?"
+  reason="Put yet at the end of an open question, after the object."
+/>
+
+<Example
+  wrong="We haven't deployed the patch already."
+  right="We haven't deployed the patch yet."
+  reason="Negative sentences use yet at the end, not already."
+/>
+
+<Example
+  wrong="I just have merged the PR."
+  right="I have just merged the PR."
+  reason="Put just between have/has and the past participle (have just merged)."
+/>
+
+<Example
+  wrong="The staging build has already fail twice."
+  right="The staging build has already failed twice."
+  reason="After has already, use the past participle (failed)."
+/>
+
+## Sentence patterns
+
+<PatternBank
+  patterns={[
+    {
+      pattern: "I've just pushed ___.",
+      example: "I've just pushed the fix to the feature branch.",
+    },
+    {
+      pattern: "We've already ___ that ___.",
+      example: "We've already patched that vulnerability.",
+    },
+    {
+      pattern: "Has QA tested ___ yet?",
+      example: "Has QA tested the release branch yet?",
+    },
+    {
+      pattern: "I haven't ___ yet.",
+      example: "I haven't received the API key yet.",
+    },
+    {
+      pattern: "The worker has been idle for ___.",
+      example: "The worker has been idle for 15 minutes.",
+    },
+    {
+      pattern: "We've had this alert since ___.",
+      example: "We've had this alert since yesterday morning.",
+    },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    "Use for + duration (for two hours) and since + start point (since 9 a.m.).",
+    "Put just and already between have/has and the past participle.",
+    "Put yet at the end of questions and negative statements.",
+  ]}
+/>
+
+<Quiz
+  questions={[
+    {
+      question: "Complete: 'The cache has been warm ___ this morning.'",
+      options: [
+        { label: "since", description: "This morning is a starting point -> since.", correct: true },
+        { label: "for", description: "For takes a duration, not a starting point." },
+        { label: "ago", description: "Ago goes at the end of a past simple phrase." },
+      ],
+    },
+    {
+      question: "Which sentence puts 'just' in the right place?",
+      options: [
+        { label: "I've just restarted the container.", description: "Just goes between 've (have) and restarted.", correct: true },
+        { label: "I just've restarted the container.", description: "Never put just before the contraction 've." },
+        { label: "I've restarted the container just.", description: "Do not put just at the end." },
+      ],
+    },
+    {
+      question: "Complete the negative: 'We haven't updated the docs ___.'",
+      options: [
+        { label: "yet", description: "Negative present perfect uses yet at the end.", correct: true },
+        { label: "already", description: "Already is for positive statements, not negatives." },
+        { label: "just", description: "Just means very recently in positive statements." },
+      ],
+    },
+    {
+      question: "Fix: 'I work on this team since 2023.'",
+      options: [
+        { label: "I've worked on this team since 2023.", description: "An action continuing from 2023 to now takes present perfect.", correct: true },
+        { label: "I worked on this team since 2023.", description: "Since 2023 connects to the present, so use present perfect." },
+        { label: "I've worked on this team for 2023.", description: "2023 is a starting point, so use since." },
+      ],
+    },
+    {
+      question: "Complete: 'Have you ___ reviewed the PR?' (surprised it happened so fast)",
+      options: [
+        { label: "already", description: "Already in a question expresses surprise that something finished early.", correct: true },
+        { label: "yet", description: "Yet goes at the end of the question." },
+        { label: "since", description: "Since is for starting points." },
+      ],
+    },
+  ]}
+/>

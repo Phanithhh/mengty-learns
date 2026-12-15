@@ -1,0 +1,162 @@
+---
+title: "Questions: yes/no, wh-, and do/does/did"
+description: Ask clear yes/no and wh-questions in standups, code reviews, and debugging calls.
+kind: lesson
+type: tutorial
+level: beginner
+cefr: A1
+tags: [english, grammar, g1, questions]
+status: stable
+updated: 2026-11-27
+related:
+  - english/g1/verb-be
+  - english/g1/negatives
+sources:
+  - title: "Cambridge Dictionary: Questions"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/questions
+  - title: "British Council: Question forms"
+    url: https://learnenglish.britishcouncil.org/grammar/a1-a2-grammar/question-forms
+cards:
+  - q: "How do you form a yes/no question with a regular verb?"
+    a: "Put Do, Does, or Did before the subject, and keep the main verb in its base form: Did you run the tests?"
+  - q: "What happens to the main verb after 'does' or 'did'?"
+    a: "It stays in the base form without -s or -ed: Does the API return JSON? Did it fail?"
+  - q: "How do you form a question with 'be' or a modal like 'can'?"
+    a: "Invert the subject and be/modal—do not add do: Is the build green? Can you check this?"
+  - q: "Where does a wh-word go in a question?"
+    a: "At the start, before do/does/did or be: Where did the request fail?"
+---
+
+<YouWillLearn
+  items={[
+    "Form yes/no and wh-questions using do, does, and did",
+    "Keep the main verb in its base form after do/does/did",
+    "Invert be and modals without adding do",
+  ]}
+/>
+
+<Rule formula="(Wh-word) + do/does/did + Subject + Base Verb?">
+  For regular verbs, put <strong>do</strong>, <strong>does</strong>, or <strong>did</strong> before the subject, and use the base verb (no <em>-s</em> and no <em>-ed</em>). For <strong>be</strong> (<em>is/are</em>) and modals (<em>can/should</em>), swap the subject and verb directly without <em>do</em>.
+</Rule>
+
+## Common mistakes
+
+<Example
+  wrong="You tested the endpoint already?"
+  right="Did you test the endpoint already?"
+  reason="In workplace questions, put did before the subject and use base test."
+/>
+
+<Example
+  wrong="Does the service returns JSON?"
+  right="Does the service return JSON?"
+  reason="After does, drop -s from the main verb (return, not returns)."
+/>
+
+<Example
+  wrong="Did the script failed in CI?"
+  right="Did the script fail in CI?"
+  reason="After did, use the base verb (fail, not failed)."
+/>
+
+<Example
+  wrong="Do you are on call tonight?"
+  right="Are you on call tonight?"
+  reason="Do not use do with the verb be; invert are and you."
+/>
+
+<Example
+  wrong="Why the container crashed?"
+  right="Why did the container crash?"
+  reason="Wh-questions still need did before the subject."
+/>
+
+<Example
+  wrong="Where we can find the error logs?"
+  right="Where can we find the error logs?"
+  reason="Invert the modal (can) and the subject (we) in questions."
+/>
+
+## Sentence patterns
+
+<PatternBank
+  patterns={[
+    {
+      pattern: "Did you ___ before pushing?",
+      example: "Did you run the linter before pushing?",
+    },
+    {
+      pattern: "Does ___ support ___?",
+      example: "Does this endpoint support pagination?",
+    },
+    {
+      pattern: "Where did ___ fail?",
+      example: "Where did the migration script fail?",
+    },
+    {
+      pattern: "Is ___ ready for ___?",
+      example: "Is the staging branch ready for QA?",
+    },
+    {
+      pattern: "When can we ___?",
+      example: "When can we schedule the release?",
+    },
+    {
+      pattern: "Why does ___ return ___?",
+      example: "Why does the health check return 503?",
+    },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    "Use do, does, or did before the subject for regular verbs.",
+    "Keep the main verb in its base form after do, does, or did.",
+    "Invert be and modals directly—never add do before them.",
+  ]}
+/>
+
+<Quiz
+  questions={[
+    {
+      question: "Which question is grammatically correct?",
+      options: [
+        { label: "Did you merge the pull request?", description: "Did + subject + base verb merge.", correct: true },
+        { label: "Did you merged the pull request?", description: "Do not add -ed after did." },
+        { label: "Merged you the pull request?", description: "Regular verbs need did in questions." },
+      ],
+    },
+    {
+      question: "Choose the right question about an API.",
+      options: [
+        { label: "Does the webhook retry on failure?", description: "Does + singular subject + base verb retry.", correct: true },
+        { label: "Does the webhook retries on failure?", description: "Remove -s from retry after does." },
+        { label: "Do the webhook retry on failure?", description: "Singular the webhook requires does." },
+      ],
+    },
+    {
+      question: "Which question with 'be' is correct?",
+      options: [
+        { label: "Are the pods healthy now?", description: "Invert are and the pods without do.", correct: true },
+        { label: "Do the pods are healthy now?", description: "Never use do with be." },
+        { label: "The pods are healthy now?", description: "Standard questions invert are before the subject." },
+      ],
+    },
+    {
+      question: "Fix: 'Why the build failed?'",
+      options: [
+        { label: "Why did the build fail?", description: "Wh-word + did + subject + base verb fail.", correct: true },
+        { label: "Why did the build failed?", description: "Use base fail after did." },
+        { label: "Why failed the build?", description: "Use did before the subject." },
+      ],
+    },
+    {
+      question: "Which modal question has the right word order?",
+      options: [
+        { label: "How can we reproduce this bug?", description: "Wh-word + modal can + subject we + base verb.", correct: true },
+        { label: "How we can reproduce this bug?", description: "Invert can before we in a direct question." },
+        { label: "How do we can reproduce this bug?", description: "Never use do with a modal like can." },
+      ],
+    },
+  ]}
+/>

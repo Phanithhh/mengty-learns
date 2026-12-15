@@ -1,0 +1,186 @@
+---
+title: "Tense review: one incident told in six tenses"
+description: See how six core English tenses fit together on one real production-incident timeline.
+kind: lesson
+type: tutorial
+level: intermediate
+cefr: B1
+tags: [english, grammar, g3, tense-review, incidents]
+status: stable
+updated: 2026-11-27
+related:
+  - english/g3/past-perfect
+  - english/g3/present-perfect-vs-past-simple
+  - english/g3/future-continuous-and-perfect
+sources:
+  - title: "Cambridge Dictionary: Verbs and tenses"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/verb-forms
+  - title: "British Council: English grammar reference"
+    url: https://learnenglish.britishcouncil.org/grammar/english-grammar-reference
+cards:
+  - q: "In an incident timeline, which tense marks the root cause that happened BEFORE the outage?"
+    a: "Past perfect: The TLS certificate had expired an hour earlier."
+  - q: "Which tense describes what the team was doing WHEN the alert fired?"
+    a: "Past continuous: We were deploying v2.4 when alerts fired."
+  - q: "Which tense states the current status of a fix right now?"
+    a: "Present perfect: We have rolled back the release (so checkout is back up)."
+  - q: "Which tense states a prevention deadline for the end of the week?"
+    a: "Future perfect: By Friday, we will have added automated expiry alerts."
+---
+
+<YouWillLearn
+  items={[
+    "Connect six core tenses across past, present, and future on one timeline",
+    "Choose the right tense for root cause, outage, rollback, current state, and prevention",
+    "Spot tense mismatches when writing incident updates and postmortems",
+  ]}
+/>
+
+<Rule formula="Past perfect -> Past cont. -> Past simple -> Present perfect -> Present simple -> Future perfect">
+  A single production incident naturally uses six tenses. Look at the timeline below: <strong>past perfect</strong> explains what failed earlier, <strong>past continuous</strong> and <strong>past simple</strong> tell what happened during the outage, <strong>present perfect</strong> and <strong>present simple</strong> report the current state, and <strong>future perfect</strong> sets the prevention deadline.
+</Rule>
+
+## Incident timeline in six tenses
+
+<Flow
+  id="tense-review-timeline"
+  title="One Incident, Six Tenses"
+  nodes={[
+    { id: 'n1', label: '1. Past perfect', subtitle: 'Had expired', icon: 'db', category: 'data', rank: 0, order: 0 },
+    { id: 'n2', label: '2. Past cont.', subtitle: 'Were deploying', icon: 'service', category: 'service', rank: 1, order: 0 },
+    { id: 'n3', label: '3. Past simple', subtitle: 'Went down', icon: 'gateway', category: 'network', rank: 1, order: 1 },
+    { id: 'n4', label: '4. Pres. perfect', subtitle: 'Have rolled back', icon: 'user', category: 'concrete', rank: 2, order: 0 },
+    { id: 'n5', label: '5. Pres. simple', subtitle: 'Handles traffic', icon: 'interface', category: 'abstraction', rank: 2, order: 1 },
+    { id: 'n6', label: '6. Future perf.', subtitle: 'Will have added', icon: 'pod', category: 'external', rank: 3, order: 0 },
+  ]}
+  steps={[
+    { edge: 'n1->n2', title: 'Before the deploy', text: 'The TLS cert had expired an hour earlier (past perfect).', label: 'Earlier' },
+    { edge: 'n1->n3', title: 'The outage hit', text: 'Checkout went down at 14:05 (past simple).', label: 'Impact' },
+    { edge: 'n2->n4', title: 'During the deploy', text: 'We were deploying v2.4 when alerts fired (past continuous).', label: 'In progress' },
+    { edge: 'n3->n5', title: 'Rollback complete', text: 'We have rolled back the release (present perfect).', label: 'Fixed' },
+    { edge: 'n4->n6', title: 'Normal operation now', text: 'The service handles traffic normally now (present simple).', label: 'Now' },
+    { edge: 'n5->n6', title: 'Prevention by Friday', text: 'By Friday, we will have added expiry alerts (future perfect).', label: 'Next' },
+  ]}
+/>
+
+## Common mistakes
+
+<Example
+  wrong="The cert expired before we started the deploy, and we have noticed it at 14:05."
+  right="The cert had expired before we started the deploy, and we noticed it at 14:05."
+  reason="Use had expired for the earlier cause, and past simple noticed for the specific time 14:05."
+/>
+
+<Example
+  wrong="We deployed v2.4 when the gateway timed out."
+  right="We were deploying v2.4 when the gateway timed out."
+  reason="Use past continuous (were deploying) for the action in progress when the timeout interrupted."
+/>
+
+<Example
+  wrong="We rolled back the release, so the site is healthy yesterday."
+  right="We rolled back the release, so the site is healthy now."
+  reason="Match present simple (is) with now, not yesterday."
+/>
+
+<Example
+  wrong="We fixed the issue already, and everything worked fine now."
+  right="We've fixed the issue, and everything works fine now."
+  reason="Current status uses present perfect (have fixed) and present simple (works)."
+/>
+
+<Example
+  wrong="By Friday, we add automated cert alerts."
+  right="By Friday, we'll have added automated cert alerts."
+  reason="A deadline with By Friday takes future perfect (will have added)."
+/>
+
+<Example
+  wrong="At 14:00, the database is having high CPU before it crashed."
+  right="At 14:00, the database was having high CPU before it crashed."
+  reason="Keep the entire past incident narrative in past tenses (was having, crashed)."
+/>
+
+## Sentence patterns
+
+<PatternBank
+  patterns={[
+    {
+      pattern: "___ had ___ before the deploy started.",
+      example: "The cache had filled up before the deploy started.",
+    },
+    {
+      pattern: "We were ___ when the alert fired.",
+      example: "We were running a migration when the alert fired.",
+    },
+    {
+      pattern: "The service went down at ___.",
+      example: "The service went down at 14:05 UTC.",
+    },
+    {
+      pattern: "We've rolled back ___, and ___ is stable.",
+      example: "We've rolled back v2.4, and checkout is stable.",
+    },
+    {
+      pattern: "The gateway now ___ normally.",
+      example: "The gateway now routes traffic normally.",
+    },
+    {
+      pattern: "By ___, we'll have added ___.",
+      example: "By Friday, we'll have added automated cert checks.",
+    },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    "Anchor past causes with past perfect (had expired) and interruptions with past continuous + past simple.",
+    "Report the current status with present perfect (have rolled back) and present simple (works now).",
+    "Commit to prevention deadlines with future perfect (By Friday, we'll have added...).",
+  ]}
+/>
+
+<Quiz
+  questions={[
+    {
+      question: "Which sentence correctly describes the root cause that happened BEFORE the outage?",
+      options: [
+        { label: "A config typo had broken the health check before the deploy.", description: "Past perfect marks the earlier cause.", correct: true },
+        { label: "A config typo has broken the health check before the deploy.", description: "Present perfect does not anchor to past deploy." },
+        { label: "A config typo was breaking the health check before the deploy.", description: "Use had broken for a completed earlier event." },
+      ],
+    },
+    {
+      question: "Which sentence sets the background when the pager rang?",
+      options: [
+        { label: "I was reviewing a PR when the pager rang.", description: "Past continuous was reviewing + past simple rang.", correct: true },
+        { label: "I reviewed a PR when the pager was ringing.", description: "Background action should be past continuous." },
+        { label: "I'm reviewing a PR when the pager rang.", description: "Do not mix present continuous with past rang." },
+      ],
+    },
+    {
+      question: "Which sentence reports that the rollback is complete and the site is up right now?",
+      options: [
+        { label: "We've rolled back the release, and checkout works now.", description: "Present perfect for current result + present simple for current state.", correct: true },
+        { label: "We've rolled back the release yesterday, and checkout worked now.", description: "Do not mix yesterday with present perfect, or worked with now." },
+        { label: "We had rolled back the release, and checkout will working now.", description: "Tense mismatch and invalid will working." },
+      ],
+    },
+    {
+      question: "Which sentence states a prevention milestone by a future deadline?",
+      options: [
+        { label: "By Monday, we'll have added a pre-deploy check.", description: "Future perfect fits By + deadline.", correct: true },
+        { label: "By Monday, we added a pre-deploy check.", description: "Added is past simple, not future." },
+        { label: "By Monday, we've added a pre-deploy check.", description: "Present perfect does not express a future deadline." },
+      ],
+    },
+    {
+      question: "Which sentence states a permanent fact about the healthy system?",
+      options: [
+        { label: "The load balancer checks /healthz every 10 seconds.", description: "System facts use present simple with -s.", correct: true },
+        { label: "The load balancer check /healthz every 10 seconds.", description: "Singular subject needs checks." },
+        { label: "The load balancer had checked /healthz every 10 seconds.", description: "Permanent facts use present simple, not past perfect." },
+      ],
+    },
+  ]}
+/>

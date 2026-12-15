@@ -1,0 +1,162 @@
+---
+title: "Present continuous: now and this sprint"
+description: Talk about active tasks, ongoing deploys, and temporary work in standups.
+kind: lesson
+type: tutorial
+level: beginner
+cefr: A1
+tags: [english, grammar, g3, present-continuous]
+status: stable
+updated: 2026-11-27
+related:
+  - english/g3/present-simple
+  - english/g1/verb-be
+sources:
+  - title: "Cambridge Dictionary: Present continuous"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/present-continuous-i-am-working
+  - title: "British Council: Present continuous"
+    url: https://learnenglish.britishcouncil.org/grammar/a1-a2-grammar/present-continuous
+cards:
+  - q: "How do you form the present continuous?"
+    a: "am / is / are + verb-ing: I am debugging the auth flow."
+  - q: "When do you use present continuous instead of present simple?"
+    a: "For actions happening right now or temporary work this sprint, not permanent facts."
+  - q: "Which verbs usually avoid continuous -ing form (state verbs)?"
+    a: "Know, understand, need, want, believe, own, and seem: I need help (not I'm needing)."
+  - q: "What is wrong with 'I working on the login bug'?"
+    a: "You must include the auxiliary be (I'm working on the login bug)."
+---
+
+<YouWillLearn
+  items={[
+    "Report what you are working on right now or this sprint",
+    "Always include am, is, or are before verb-ing",
+    "Keep state verbs like know, need, and want in the present simple",
+  ]}
+/>
+
+<Rule formula="Subject + am / is / are + verb-ing">
+  Use the present continuous for actions happening <strong>right now</strong> (<em>The build is running</em>) or <strong>temporary projects this sprint</strong> (<em>We are migrating to Postgres 16</em>). Never drop <strong>am/is/are</strong> before <em>-ing</em>, and keep state verbs like <em>know</em>, <em>need</em>, and <em>understand</em> in the present simple.
+</Rule>
+
+## Common mistakes
+
+<Example
+  wrong="I working on the checkout bug today."
+  right="I'm working on the checkout bug today."
+  reason="Present continuous always needs am, is, or are before verb-ing."
+/>
+
+<Example
+  wrong="The server is restart right now."
+  right="The server is restarting right now."
+  reason="Use the -ing form (restarting) after is for an ongoing action."
+/>
+
+<Example
+  wrong="I'm needing more logs to reproduce this."
+  right="I need more logs to reproduce this."
+  reason="Need is a state verb and normally uses present simple, not -ing."
+/>
+
+<Example
+  wrong="We are knowing the root cause now."
+  right="We know the root cause now."
+  reason="Know is a state verb; do not use am/is/are + knowing."
+/>
+
+<Example
+  wrong="Look, the error rate spikes right now."
+  right="Look, the error rate is spiking right now."
+  reason="For something happening at this exact moment, use is spiking."
+/>
+
+<Example
+  wrong="Today I work on the OAuth PR, usually I maintain billing."
+  right="Today I'm working on the OAuth PR; usually I maintain billing."
+  reason="Use present continuous for today's temporary task and present simple for your usual role."
+/>
+
+## Sentence patterns
+
+<PatternBank
+  patterns={[
+    {
+      pattern: "I'm working on ___ today.",
+      example: "I'm working on the rate-limiter PR today.",
+    },
+    {
+      pattern: "We're currently migrating ___ to ___.",
+      example: "We're currently migrating the queue to Redis.",
+    },
+    {
+      pattern: "The ___ is running in CI right now.",
+      example: "The test suite is running in CI right now.",
+    },
+    {
+      pattern: "I'm waiting for ___ before merging.",
+      example: "I'm waiting for QA sign-off before merging.",
+    },
+    {
+      pattern: "This sprint, our team is focusing on ___.",
+      example: "This sprint, our team is focusing on latency.",
+    },
+    {
+      pattern: "Are you still investigating ___?",
+      example: "Are you still investigating the 502 errors?",
+    },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    "Form present continuous with am / is / are + verb-ing.",
+    "Use it for live events right now and temporary work this week or sprint.",
+    "Keep state verbs (know, need, want, understand) in the present simple.",
+  ]}
+/>
+
+<Quiz
+  questions={[
+    {
+      question: "Which standup update is correct?",
+      options: [
+        { label: "I'm refactoring the payment service this week.", description: "Temporary sprint work uses am + verb-ing.", correct: true },
+        { label: "I refactoring the payment service this week.", description: "Never drop 'm (am) before verb-ing." },
+        { label: "I'm refactor the payment service this week.", description: "Add -ing after am/is/are." },
+      ],
+    },
+    {
+      question: "Choose the correct sentence with a state verb.",
+      options: [
+        { label: "I understand how the token refresh works now.", description: "Understand is a state verb and stays in present simple.", correct: true },
+        { label: "I'm understanding how the token refresh works now.", description: "Avoid -ing with state verbs like understand." },
+        { label: "I understanding how the token refresh works now.", description: "Incorrect verb form." },
+      ],
+    },
+    {
+      question: "Which sentence describes a permanent system fact (not temporary)?",
+      options: [
+        { label: "Nginx listens on port 443.", description: "Permanent system behavior uses present simple.", correct: true },
+        { label: "Nginx is listening on port 443 every day.", description: "Permanent facts use present simple." },
+        { label: "Nginx listening on port 443.", description: "Missing verb." },
+      ],
+    },
+    {
+      question: "Complete: 'The new pods ___ starting up right now.'",
+      options: [
+        { label: "are", description: "Plural the new pods takes are + starting.", correct: true },
+        { label: "is", description: "Pods is plural, so use are." },
+        { label: "do", description: "Present continuous uses be (are), not do." },
+      ],
+    },
+    {
+      question: "Fix: 'We are needing to roll back this release.'",
+      options: [
+        { label: "We need to roll back this release.", description: "Need is a state verb, so use present simple.", correct: true },
+        { label: "We needing to roll back this release.", description: "Need does not take -ing here." },
+        { label: "We are need to roll back this release.", description: "Do not combine are with base need." },
+      ],
+    },
+  ]}
+/>

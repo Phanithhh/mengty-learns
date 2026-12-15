@@ -1,0 +1,162 @@
+---
+title: "Imperatives for docs and instructions"
+description: Write clear, direct step-by-step commands for READMEs, runbooks, and CLI guides.
+kind: lesson
+type: tutorial
+level: beginner
+cefr: A1
+tags: [english, grammar, g1, imperatives, technical-writing]
+status: stable
+updated: 2026-11-27
+related:
+  - english/g1/word-order
+  - english/g1/negatives
+sources:
+  - title: "Cambridge Dictionary: Imperative clauses"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/imperative-clauses
+  - title: "Google Technical Writing: Imperative verbs in procedures"
+    url: https://developers.google.com/tech-writing/one/lists-and-tables
+cards:
+  - q: "How do you form an imperative instruction in documentation?"
+    a: "Start directly with the base verb (no subject): Run pnpm test."
+  - q: "How do you write a negative warning in a README or runbook?"
+    a: "Start with Don't or Do not + base verb: Don't commit .env files."
+  - q: "Should numbered setup steps use 'You should run...' or 'Run...'?"
+    a: "Use direct imperatives ('Run...') because they are shorter and clearer."
+  - q: "How do you make an imperative polite in a Slack message to a teammate?"
+    a: "Add please or switch to a request like 'Could you run...?'."
+---
+
+<YouWillLearn
+  items={[
+    "Start documentation steps with a base imperative verb",
+    "Write clear negative warnings using Don't or Do not",
+    "Know when to use direct imperatives vs polite requests",
+  ]}
+/>
+
+<Rule formula="(Don't / Do not) + Base Verb + Object">
+  Imperatives give direct instructions. Start with the <strong>base verb</strong> and drop the subject <em>you</em>. For warnings, put <strong>Don't</strong> or <strong>Do not</strong> before the base verb. Imperatives are ideal for READMEs and runbooks; in chat with teammates, add <em>please</em> or use <em>Could you…?</em>.
+</Rule>
+
+## Common mistakes
+
+<Example
+  wrong="Runs the migration script before starting the server."
+  right="Run the migration script before starting the server."
+  reason="Imperatives always use the base verb without -s."
+/>
+
+<Example
+  wrong="No commit API keys to the repository."
+  right="Do not commit API keys to the repository."
+  reason="Negative imperatives use Do not or Don't, not bare no."
+/>
+
+<Example
+  wrong="You should to install dependencies first."
+  right="Install dependencies first."
+  reason="In step-by-step docs, direct imperatives are clearer and have no to."
+/>
+
+<Example
+  wrong="Don't forgetting to restart the worker."
+  right="Don't forget to restart the worker."
+  reason="Use the base verb (forget) after Don't, not the -ing form."
+/>
+
+<Example
+  wrong="Checks the logs if the build fails."
+  right="Check the logs if the build fails."
+  reason="Start conditional instructions with the base verb check."
+/>
+
+<Example
+  wrong="Deploy the hotfix now. (in a Slack message to a peer)"
+  right="Could you deploy the hotfix when you have a moment?"
+  reason="Bare imperatives can sound abrupt to peers; use a polite request in chat."
+/>
+
+## Sentence patterns
+
+<PatternBank
+  patterns={[
+    {
+      pattern: "Run ___ to start the local server.",
+      example: "Run pnpm dev to start the local server.",
+    },
+    {
+      pattern: "Set ___ in your .env file.",
+      example: "Set DATABASE_URL in your .env file.",
+    },
+    {
+      pattern: "Do not ___ in production.",
+      example: "Do not run destructive migrations manually in production.",
+    },
+    {
+      pattern: "Don't forget to ___ before merging.",
+      example: "Don't forget to update the changelog before merging.",
+    },
+    {
+      pattern: "Verify that ___ returns 200 OK.",
+      example: "Verify that /healthz returns 200 OK.",
+    },
+    {
+      pattern: "Check ___ if ___ fails.",
+      example: "Check the container logs if the readiness probe fails.",
+    },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    "Start doc steps with a base verb and no subject (Run, Set, Check).",
+    "Write warnings with Don't or Do not + base verb.",
+    "Save bare imperatives for docs; use polite requests when asking teammates.",
+  ]}
+/>
+
+<Quiz
+  questions={[
+    {
+      question: "Which README step follows standard technical writing style?",
+      options: [
+        { label: "Copy .env.example to .env and fill in the keys.", description: "Direct base verbs Copy and fill in are clear and concise.", correct: true },
+        { label: "Copies .env.example to .env and fills in the keys.", description: "Imperatives never take -s." },
+        { label: "You must copying .env.example to .env.", description: "Use a direct imperative or must + base verb." },
+      ],
+    },
+    {
+      question: "Which negative warning is grammatically correct?",
+      options: [
+        { label: "Do not expose port 5432 to the public internet.", description: "Do not + base verb expose.", correct: true },
+        { label: "No expose port 5432 to the public internet.", description: "Never use bare no for negative imperatives." },
+        { label: "Don't exposing port 5432 to the public internet.", description: "Use base expose after Don't." },
+      ],
+    },
+    {
+      question: "Fix this runbook step: 'Restarts the pod if memory exceeds 90%.'",
+      options: [
+        { label: "Restart the pod if memory exceeds 90%.", description: "Use the base verb Restart.", correct: true },
+        { label: "Restarting the pod if memory exceeds 90%.", description: "Instructions need a base verb, not -ing." },
+        { label: "To restart the pod if memory exceeds 90%.", description: "Drop to in a direct instruction." },
+      ],
+    },
+    {
+      question: "Which is best for a Slack message asking a teammate for help?",
+      options: [
+        { label: "Could you please approve my PR when you're free?", description: "Polite request fits peer chat better than a bare command.", correct: true },
+        { label: "Approve my PR now.", description: "A bare imperative can sound too demanding in team chat." },
+        { label: "Approves my PR.", description: "Grammatically incorrect imperative form." },
+      ],
+    },
+    {
+      question: "Complete the checklist item: '___ the cache after changing config.'",
+      options: [
+        { label: "Clear", description: "Base verb Clear starts the imperative.", correct: true },
+        { label: "Clears", description: "Do not add -s to imperatives." },
+        { label: "Cleared", description: "Do not use past tense for an instruction." },
+      ],
+    },
+  ]}
+/>

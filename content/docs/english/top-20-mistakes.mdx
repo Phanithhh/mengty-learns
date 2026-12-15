@@ -1,0 +1,190 @@
+---
+title: "Top 20 mistakes engineers make"
+description: Fix the 20 most frequent grammar and workplace-phrasing errors in standups, PRs, and Slack.
+kind: lesson
+type: reference
+level: beginner
+cefr: A2
+tags: [english, grammar, kh-focus, common-mistakes]
+status: stable
+updated: 2026-11-27
+related:
+  - english/g1/verb-be
+  - english/g2/plural-s-sounds
+  - english/g3/present-perfect-vs-past-simple
+sources:
+  - title: "Cambridge Dictionary: Common mistakes"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/
+  - title: "Oxford Learner's Dictionaries: Practical English Usage"
+    url: https://www.oxfordlearnersdictionaries.com/
+  - title: "Moore & Bounchan (2010): Khmer Learner English (LEiA)"
+    url: https://www.camtesol.org/
+cards:
+  - q: "Why are 'I am agree' and 'It is depend' wrong?"
+    a: "Agree and depend are regular verbs, not adjectives. Say 'I agree' and 'It depends.'"
+  - q: "What is wrong with 'Discuss about the bug' and 'Explain me the error'?"
+    a: "Discuss takes no 'about' (discuss the bug). Explain requires 'to' before a person (explain the error to me)."
+  - q: "How do you replace dated email phrases like 'Please kindly', 'Do the needful', and 'Revert back'?"
+    a: "Use plain modern English: 'Could you please...', 'Please handle this', and 'Please reply' or 'Let me know'."
+  - q: "Why is 'I have deployed it yesterday' wrong?"
+    a: "Yesterday is a finished time, so use past simple: 'I deployed it yesterday.'"
+---
+
+<YouWillLearn
+  items={[
+    "Spot and fix the 20 most common grammar and phrasing errors in tech teams",
+    "Replace redundant or dated email phrases with clear, modern workplace English",
+    "Catch Khmer L1 patterns (missing be, plural -s, tense endings) before you hit Send",
+  ]}
+/>
+
+<Rule formula="One quick check before sending: Verb + Tense + Plural/Article + Direct Phrasing">
+  Most engineering English mistakes repeat the same 20 patterns: dropped <strong>be</strong>, missing plural <strong>-s</strong>, present perfect with <em>yesterday</em>, extra prepositions (<em>discuss about</em>), and dated email phrases (<em>please kindly</em>, <em>revert back</em>). Use the table below as a pre-send checklist.
+</Rule>
+
+## All 20 mistakes and their fixes
+
+| # | Avoid | Use instead | Why |
+|---|---|---|---|
+| 1 | The build green. | The build **is** green. | Adjectives need *be*. |
+| 2 | Two server in staging. | Two server**s** in staging. | Plural nouns need *-s*. |
+| 3 | The API return JSON. | The API return**s** JSON. | Singular 3rd-person needs *-s*. |
+| 4 | I fix it yesterday. | I fix**ed** it yesterday. | Finished time needs past tense. |
+| 5 | I have deployed it yesterday. | I **deployed** it yesterday. | *Yesterday* takes past simple. |
+| 6 | I found bug in login. | I found **a** bug in **the** login flow. | Singular nouns need articles. |
+| 7 | Thanks for the feedbacks. | Thanks for the **feedback**. | *Feedback* is uncountable. |
+| 8 | We wrote many codes. | We wrote **a lot of code**. | *Code* is uncountable. |
+| 9 | Have two failing tests. | **There are** two failing tests. | Use *there is/are* for existence. |
+| 10 | I am agree with you. | I **agree** with you. | *Agree* is a verb, not an adjective. |
+| 11 | It is depend on traffic. | It **depends** on traffic. | *Depend* is a verb, not an adjective. |
+| 12 | Let's discuss about the PR. | Let's **discuss** the PR. | *Discuss* takes no *about*. |
+| 13 | Please explain me this error. | Please **explain** this error **to me**. | *Explain* needs *to* + person. |
+| 14 | I'm working here since 2023. | I'**ve been working** here since 2023. | Duration up to now needs perfect. |
+| 15 | Did you tested the fix? | Did you **test** the fix? | Use base verb after *did*. |
+| 16 | Please kindly review my PR. | **Could you please** review my PR? | *Please kindly* is redundant. |
+| 17 | Please do the needful. | Please **update the ticket / handle this**. | Name the exact action instead. |
+| 18 | Please revert back soon. | Please **reply / get back to me** soon. | *Revert* means roll back; *back* repeats it. |
+| 19 | I look forward to hear from you. | I look forward to **hearing** from you. | *To* here is a preposition + *-ing*. |
+| 20 | Actually, basically, it's just a bug. | It's a small bug in the parser. | Cut filler words for clarity. |
+
+## High-impact examples
+
+<Example
+  wrong="I am agree with your comment on the schema."
+  right="I agree with your comment on the schema."
+  reason="Agree is an action/state verb, never an adjective after am."
+/>
+
+<Example
+  wrong="Let's discuss about the caching strategy in standup."
+  right="Let's discuss the caching strategy in standup."
+  reason="Discuss takes a direct object (no about); say 'talk about' or 'discuss'."
+/>
+
+<Example
+  wrong="Can you explain me how the retry queue works?"
+  right="Can you explain to me how the retry queue works?"
+  reason="Explain is followed by 'something to someone', not 'someone something'."
+/>
+
+<Example
+  wrong="Please kindly revert back to me by 5 p.m."
+  right="Could you please get back to me by 5 p.m.?"
+  reason="Avoid redundant 'please kindly' and 'revert back'; say 'get back to me' or 'reply'."
+/>
+
+<Example
+  wrong="I have pushed the hotfix an hour ago."
+  right="I pushed the hotfix an hour ago."
+  reason="Finished time expressions (ago, yesterday) take past simple."
+/>
+
+<Example
+  wrong="It is depend on the database load."
+  right="It depends on the database load."
+  reason="Depend is a verb taking -s for it, not an adjective after is."
+/>
+
+## Sentence patterns
+
+<PatternBank
+  patterns={[
+    {
+      pattern: "I agree with ___ about ___.",
+      example: "I agree with Dara about splitting this service.",
+    },
+    {
+      pattern: "It depends on ___.",
+      example: "It depends on how many shards we run.",
+    },
+    {
+      pattern: "Let's discuss ___ in ___.",
+      example: "Let's discuss the API contract in tomorrow's meeting.",
+    },
+    {
+      pattern: "Could you explain ___ to me?",
+      example: "Could you explain this regex to me?",
+    },
+    {
+      pattern: "Could you please ___ by ___?",
+      example: "Could you please review this PR by 4 p.m.?",
+    },
+    {
+      pattern: "Please let me know if ___.",
+      example: "Please let me know if you need more logs.",
+    },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    "Never pair am/is with regular verbs like agree or depend ('I agree', 'It depends').",
+    "Drop extra words: discuss the PR (no about), please review (no kindly), reply (no revert back).",
+    "Check every message for the big four L1 items: verb be, plural -s, past -ed, and articles.",
+  ]}
+/>
+
+<Quiz
+  questions={[
+    {
+      question: "Which sentence is grammatically correct?",
+      options: [
+        { label: "I agree with your proposal.", description: "Agree is a verb and needs no am.", correct: true },
+        { label: "I am agree with your proposal.", description: "Never put am before agree." },
+        { label: "I'm agreeing with your proposal always.", description: "Use simple present I agree." },
+      ],
+    },
+    {
+      question: "Which sentence uses 'discuss' correctly?",
+      options: [
+        { label: "We need to discuss the deployment plan.", description: "Discuss takes a direct object without about.", correct: true },
+        { label: "We need to discuss about the deployment plan.", description: "Remove about after discuss." },
+        { label: "We need to discuss on the deployment plan.", description: "Discuss takes no preposition." },
+      ],
+    },
+    {
+      question: "Fix: 'Can you explain me this stack trace?'",
+      options: [
+        { label: "Can you explain this stack trace to me?", description: "Use explain + object + to + person.", correct: true },
+        { label: "Can you explain me about this stack trace?", description: "Explain needs to me, not me about." },
+        { label: "Can you explaining me this stack trace?", description: "Invalid form after can." },
+      ],
+    },
+    {
+      question: "Which Slack message is clearest and most natural?",
+      options: [
+        { label: "Could you please check the staging logs and let me know?", description: "Direct, polite, and modern workplace English.", correct: true },
+        { label: "Please kindly do the needful and revert back.", description: "Dated, vague, and redundant." },
+        { label: "Kindly revert back to me on the needful.", description: "Avoid revert back and the needful." },
+      ],
+    },
+    {
+      question: "Fix: 'It is depend on the cache TTL.'",
+      options: [
+        { label: "It depends on the cache TTL.", description: "Singular it takes depends.", correct: true },
+        { label: "It depend on the cache TTL.", description: "Singular it requires -s on depends." },
+        { label: "It is depending on the cache TTL always.", description: "Use present simple depends for general facts." },
+      ],
+    },
+  ]}
+/>

@@ -1,0 +1,162 @@
+---
+title: "Past perfect for timelines in postmortems"
+description: Show which past event happened first using had + past participle in incident timelines.
+kind: lesson
+type: tutorial
+level: intermediate
+cefr: B1
+tags: [english, grammar, g3, past-perfect, postmortems]
+status: stable
+updated: 2026-11-27
+related:
+  - english/g3/past-continuous-and-past-simple
+  - english/g3/irregular-verbs
+sources:
+  - title: "Cambridge Dictionary: Past perfect simple"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/past-perfect-simple-i-had-worked
+  - title: "British Council: Past perfect"
+    url: https://learnenglish.britishcouncil.org/grammar/b1-b2-grammar/past-perfect
+cards:
+  - q: "How do you form the past perfect?"
+    a: "had + past participle (V3): The certificate had expired."
+  - q: "When do you need past perfect in a postmortem?"
+    a: "When you look back from a past event to something that happened even earlier."
+  - q: "Compare: 'When we checked, the queue drained' vs 'When we checked, the queue had drained.'"
+    a: "'Had drained' means it was already empty before we checked. 'Drained' means it drained after we checked."
+  - q: "Do you need past perfect if events are listed in strict chronological order with 'then'?"
+    a: "No. In strict time order, past simple is clear enough: First X happened, then Y happened."
+---
+
+<YouWillLearn
+  items={[
+    "Use had + past participle for the earlier of two past events",
+    "Make cause-and-effect timelines crystal clear in postmortems",
+    "Avoid overusing past perfect when events are already in chronological order",
+  ]}
+/>
+
+<Rule formula="Earlier past event: had + V3 · Later past event: past simple (V2)">
+  Use the <strong>past perfect</strong> (<em>had + past participle</em>) when you are already talking about a past moment and want to show that another action happened <em>before</em> it. If you tell events in exact time order (<em>First A happened, then B happened</em>), plain past simple is enough.
+</Rule>
+
+## Common mistakes
+
+<Example
+  wrong="The cache expired before the request arrived."
+  right="The cache had expired before the request arrived."
+  reason="Use had expired to make it clear the expiry happened earlier than the request."
+/>
+
+<Example
+  wrong="When we opened the dashboard, the pods already restarted."
+  right="When we opened the dashboard, the pods had already restarted."
+  reason="Already before a past point (opened) takes past perfect (had already restarted)."
+/>
+
+<Example
+  wrong="We realized that someone forgot to rotate the key."
+  right="We realized that someone had forgotten to rotate the key."
+  reason="The forgetting happened earlier than the realizing, and forget -> forgotten."
+/>
+
+<Example
+  wrong="By the time the alert fired, 500 requests had fail."
+  right="By the time the alert fired, 500 requests had failed."
+  reason="After had, always use the past participle (failed)."
+/>
+
+<Example
+  wrong="Yesterday we had deployed at 9 a.m. and had gone to lunch."
+  right="Yesterday we deployed at 9 a.m. and went to lunch."
+  reason="For events told in simple chronological order, use past simple."
+/>
+
+<Example
+  wrong="The migration had ran cleanly before the outage."
+  right="The migration had run cleanly before the outage."
+  reason="Past participle of run is run, not ran."
+/>
+
+## Sentence patterns
+
+<PatternBank
+  patterns={[
+    {
+      pattern: "The ___ had expired before ___.",
+      example: "The TLS certificate had expired before the deploy started.",
+    },
+    {
+      pattern: "By the time ___, ___ had already ___.",
+      example: "By the time we logged in, the autoscaler had already added nodes.",
+    },
+    {
+      pattern: "We noticed that ___ had ___.",
+      example: "We noticed that a recent commit had changed the timeout.",
+    },
+    {
+      pattern: "Nobody had ___ before ___.",
+      example: "Nobody had tested the fallback path before the release.",
+    },
+    {
+      pattern: "After we had ___, ___ recovered.",
+      example: "After we had cleared the dead-letter queue, latency recovered.",
+    },
+    {
+      pattern: "It turned out that ___ had ___.",
+      example: "It turned out that the cron job had filled the disk.",
+    },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    "Use had + past participle for the earlier event when looking back from a past point.",
+    "Pair by the time + past simple with past perfect (had already...).",
+    "Use plain past simple when listing events in strict chronological order.",
+  ]}
+/>
+
+<Quiz
+  questions={[
+    {
+      question: "Which sentence shows clearly that the key expired BEFORE the deploy?",
+      options: [
+        { label: "The API key had expired before we ran the deploy.", description: "Past perfect had expired marks the earlier event.", correct: true },
+        { label: "The API key has expired before we ran the deploy.", description: "Has expired is present perfect and cannot anchor to past ran." },
+        { label: "The API key was expire before we ran the deploy.", description: "Incorrect verb form." },
+      ],
+    },
+    {
+      question: "Complete: 'By the time the on-call engineer joined, the primary node had already ___.'",
+      options: [
+        { label: "failed over", description: "Had + already + past participle failed over.", correct: true },
+        { label: "fail over", description: "Needs past participle after had." },
+        { label: "failing over", description: "Had + -ing is missing been and changes the meaning." },
+      ],
+    },
+    {
+      question: "Complete: 'We saw that the script had ___ an empty file.'",
+      options: [
+        { label: "written", description: "Past participle of write is written.", correct: true },
+        { label: "wrote", description: "Wrote is past simple, not past participle." },
+        { label: "writed", description: "Write is irregular." },
+      ],
+    },
+    {
+      question: "Which timeline sentence is best in simple chronological order?",
+      options: [
+        { label: "At 10:00 we deployed the fix, and at 10:05 errors dropped to zero.", description: "Chronological order uses past simple cleanly.", correct: true },
+        { label: "At 10:00 we had deployed the fix, and at 10:05 errors had dropped to zero.", description: "No need for past perfect when events are in strict time order." },
+        { label: "At 10:00 we deploy the fix, and at 10:05 errors drop to zero.", description: "Past incident logs use past tense." },
+      ],
+    },
+    {
+      question: "Fix: 'She realized she had forgot to push the tag.'",
+      options: [
+        { label: "She realized she had forgotten to push the tag.", description: "Past participle of forget is forgotten.", correct: true },
+        { label: "She realized she has forgot to push the tag.", description: "Use had + forgotten after past realized." },
+        { label: "She realized she had forgetting to push the tag.", description: "Use past participle forgotten after had." },
+      ],
+    },
+  ]}
+/>

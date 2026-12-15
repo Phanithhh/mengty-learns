@@ -1,0 +1,162 @@
+---
+title: "Future continuous and future perfect for planning"
+description: Describe work in progress at a future time and milestones completed by a deadline.
+kind: lesson
+type: tutorial
+level: intermediate
+cefr: B2
+tags: [english, grammar, g3, future-continuous, future-perfect]
+status: stable
+updated: 2026-11-27
+related:
+  - english/g3/future-forms
+  - english/g3/tense-review
+sources:
+  - title: "Cambridge Dictionary: Future continuous"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/future-continuous
+  - title: "Cambridge Dictionary: Future perfect simple"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/future-perfect-simple
+cards:
+  - q: "How do you form the future continuous and what does it mean?"
+    a: "will be + verb-ing: At 3 p.m. we'll be running the load test (in progress at that future moment)."
+  - q: "How do you form the future perfect and what does it mean?"
+    a: "will have + past participle (V3): By Friday we'll have migrated all users (completed before Friday)."
+  - q: "Which preposition almost always signals future perfect?"
+    a: "'By' (by Friday, by 5 p.m., by the end of Q3)."
+  - q: "Can you use 'will' inside a 'by the time...' or 'when...' time clause?"
+    a: "No. Use present simple in the time clause: By the time you wake up, the job will have finished."
+---
+
+<YouWillLearn
+  items={[
+    "Use will be + -ing for actions in progress at a specific future time",
+    "Use will have + V3 for milestones finished by a deadline",
+    "Keep time clauses (by the time, when) in the present simple",
+  ]}
+/>
+
+<Rule formula="will be + verb-ing (in progress at time X) · will have + V3 (finished by time X)">
+  Use <strong>future continuous</strong> (<em>will be + -ing</em>) to say an activity will be in progress at a future moment (<em>At 10 a.m., I'll be interviewing a candidate</em>). Use <strong>future perfect</strong> (<em>will have + past participle</em>) with <strong>by</strong> to say a milestone will be complete before a deadline.
+</Rule>
+
+## Common mistakes
+
+<Example
+  wrong="By Friday, we will migrate all users."
+  right="By Friday, we'll have migrated all users."
+  reason="With a deadline like By Friday, future perfect (will have migrated) highlights completion."
+/>
+
+<Example
+  wrong="At 2 p.m. tomorrow, I'll run the database backup."
+  right="At 2 p.m. tomorrow, I'll be running the database backup."
+  reason="To show the backup will be in progress at 2 p.m., use future continuous (will be running)."
+/>
+
+<Example
+  wrong="By the end of the sprint, we will have finish the refactor."
+  right="By the end of the sprint, we'll have finished the refactor."
+  reason="Future perfect uses the past participle (finished) after will have."
+/>
+
+<Example
+  wrong="By the time QA will test it, we'll have fixed the UI."
+  right="By the time QA tests it, we'll have fixed the UI."
+  reason="Use present simple (tests), not will, inside a by the time clause."
+/>
+
+<Example
+  wrong="Will you be use the staging cluster at 4 p.m.?"
+  right="Will you be using the staging cluster at 4 p.m.?"
+  reason="Future continuous requires -ing (using) after will be."
+/>
+
+<Example
+  wrong="They'll have been deployed the patch by noon."
+  right="They'll have deployed the patch by noon."
+  reason="Active future perfect uses will have + V3 (no been)."
+/>
+
+## Sentence patterns
+
+<PatternBank
+  patterns={[
+    {
+      pattern: "By ___, we'll have ___.",
+      example: "By Friday, we'll have shipped the billing update.",
+    },
+    {
+      pattern: "At ___ tomorrow, I'll be ___.",
+      example: "At 3 p.m. tomorrow, I'll be pairing with backend.",
+    },
+    {
+      pattern: "Will you be using ___ at ___?",
+      example: "Will you be using the staging DB at 11 a.m.?",
+    },
+    {
+      pattern: "By the time ___, the job will have ___.",
+      example: "By the time you log in, the job will have finished.",
+    },
+    {
+      pattern: "We won't have ___ by ___.",
+      example: "We won't have finished the load test by noon.",
+    },
+    {
+      pattern: "This time next week, we'll be ___.",
+      example: "This time next week, we'll be monitoring the new cluster.",
+    },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    "Use will be + -ing for an action in progress at a specific future time.",
+    "Use will have + V3 with 'by + deadline' for completed milestones.",
+    "Use present simple—never will—inside 'by the time' and 'when' clauses.",
+  ]}
+/>
+
+<Quiz
+  questions={[
+    {
+      question: "Which sentence promises completion before a deadline?",
+      options: [
+        { label: "By 5 p.m., I'll have reviewed all three PRs.", description: "By + deadline with will have + V3 shows completion.", correct: true },
+        { label: "By 5 p.m., I'll be reviewing all three PRs.", description: "Will be reviewing means still in progress at 5 p.m." },
+        { label: "By 5 p.m., I'll have review all three PRs.", description: "Use past participle reviewed after will have." },
+      ],
+    },
+    {
+      question: "You want to ask politely if a teammate needs the staging server at 2 p.m.",
+      options: [
+        { label: "Will you be using staging at 2 p.m.?", description: "Future continuous is natural and polite for checking future plans.", correct: true },
+        { label: "Will you have use staging at 2 p.m.?", description: "Incorrect form and meaning." },
+        { label: "Do you using staging at 2 p.m.?", description: "Incorrect auxiliary." },
+      ],
+    },
+    {
+      question: "Complete: 'By the time the release ___, we'll have updated the docs.'",
+      options: [
+        { label: "ships", description: "Time clauses after by the time use present simple.", correct: true },
+        { label: "will ship", description: "Do not use will inside a by the time clause." },
+        { label: "will have shipped", description: "Keep the time clause in present simple." },
+      ],
+    },
+    {
+      question: "Complete: 'Tomorrow at 09:00, the team will ___ running the DR drill.'",
+      options: [
+        { label: "be", description: "Future continuous is will + be + -ing.", correct: true },
+        { label: "have", description: "Have + running is ungrammatical." },
+        { label: "been", description: "After will, use base be, not been." },
+      ],
+    },
+    {
+      question: "Fix: 'By next Monday, we will have wrote the postmortem.'",
+      options: [
+        { label: "By next Monday, we will have written the postmortem.", description: "Past participle of write is written.", correct: true },
+        { label: "By next Monday, we will wrote the postmortem.", description: "Use will have + written." },
+        { label: "By next Monday, we will be written the postmortem.", description: "Passive be written changes the subject." },
+      ],
+    },
+  ]}
+/>

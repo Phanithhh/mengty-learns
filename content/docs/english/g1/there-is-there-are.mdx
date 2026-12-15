@@ -1,0 +1,162 @@
+---
+title: "There is and there are"
+description: Introduce new bugs, logs, servers, or tasks using there is and there are.
+kind: lesson
+type: tutorial
+level: beginner
+cefr: A1
+tags: [english, grammar, g1, there-is-are]
+status: stable
+updated: 2026-11-27
+related:
+  - english/g1/verb-be
+  - english/g2/countable-uncountable-nouns
+sources:
+  - title: "Cambridge Dictionary: There is, there's and there are"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/there-is-there-s-and-there-are
+  - title: "British Council: There is and there are"
+    url: https://learnenglish.britishcouncil.org/grammar/a1-a2-grammar/there-is-there-are
+cards:
+  - q: "When do you use 'there is' vs 'there are'?"
+    a: "Use there is for singular or uncountable nouns, and there are for plural countable nouns."
+  - q: "Why is 'Have two bugs in the backlog' wrong?"
+    a: "English uses there is / there are—not bare have—to state that something exists."
+  - q: "Which form do you use with uncountable nouns like 'data' or 'traffic'?"
+    a: "Use singular there is: There is a lot of traffic on port 443."
+  - q: "What are the past forms of 'there is' and 'there are'?"
+    a: "There was (singular/uncountable) and there were (plural)."
+---
+
+<YouWillLearn
+  items={[
+    "State that bugs, files, or tasks exist with there is / there are",
+    "Avoid using bare 'have' instead of 'there is'",
+    "Match singular, uncountable, and plural nouns to the right verb",
+  ]}
+/>
+
+<Rule formula="There is + singular/uncountable noun · There are + plural noun">
+  Use <strong>there is</strong> (or <strong>there's</strong>) when introducing one item or an uncountable noun like <em>traffic</em> or <em>memory</em>. Use <strong>there are</strong> when introducing two or more items. Do not start a sentence with <em>Have</em> to mean something exists.
+</Rule>
+
+## Common mistakes
+
+<Example
+  wrong="Have two failing tests in the PR."
+  right="There are two failing tests in the PR."
+  reason="Use there are to say something exists; do not start with bare have."
+/>
+
+<Example
+  wrong="There is three warnings in the build log."
+  right="There are three warnings in the build log."
+  reason="Three warnings is plural, so use there are."
+/>
+
+<Example
+  wrong="There are a bug in the checkout flow."
+  right="There is a bug in the checkout flow."
+  reason="A bug is singular, so use there is."
+/>
+
+<Example
+  wrong="There are some new data in the table."
+  right="There is some new data in the table."
+  reason="Data is treated as uncountable here, so use there is."
+/>
+
+<Example
+  wrong="Yesterday, there was five errors in production."
+  right="Yesterday, there were five errors in production."
+  reason="Five errors is plural in the past, so use there were."
+/>
+
+<Example
+  wrong="It has a typo on line 42."
+  right="There is a typo on line 42."
+  reason="Use there is to point out something that exists in a file."
+/>
+
+## Sentence patterns
+
+<PatternBank
+  patterns={[
+    {
+      pattern: "There is a ___ in ___.",
+      example: "There is a race condition in the cache layer.",
+    },
+    {
+      pattern: "There are ___ failing ___ in CI.",
+      example: "There are two failing tests in CI.",
+    },
+    {
+      pattern: "There is no ___ in ___.",
+      example: "There is no timeout set in the HTTP client.",
+    },
+    {
+      pattern: "There were ___ during the deploy.",
+      example: "There were zero dropped requests during the deploy.",
+    },
+    {
+      pattern: "Is there any ___ on ___?",
+      example: "Is there any update on the ticket?",
+    },
+    {
+      pattern: "Are there any ___ left before release?",
+      example: "Are there any blockers left before release?",
+    },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    "Use there is for singular and uncountable nouns, and there are for plurals.",
+    "Never use bare have or it has to mean something exists.",
+    "Switch to there was / there were for past incidents and logs.",
+  ]}
+/>
+
+<Quiz
+  questions={[
+    {
+      question: "Which sentence is correct?",
+      options: [
+        { label: "There are four open issues on GitHub.", description: "Plural four open issues takes there are.", correct: true },
+        { label: "Have four open issues on GitHub.", description: "English does not use bare have to mean existence." },
+        { label: "There is four open issues on GitHub.", description: "Four open issues is plural, so use are." },
+      ],
+    },
+    {
+      question: "Choose the correct form for an uncountable noun.",
+      options: [
+        { label: "There is heavy traffic on the gateway.", description: "Uncountable traffic takes singular there is.", correct: true },
+        { label: "There are heavy traffic on the gateway.", description: "Uncountable nouns do not take there are." },
+        { label: "It has heavy traffic on the gateway.", description: "Use there is to state that traffic exists." },
+      ],
+    },
+    {
+      question: "Complete the question: '___ any errors in the log?'",
+      options: [
+        { label: "Are there", description: "Plural errors takes Are there.", correct: true },
+        { label: "Is there", description: "Errors is plural, so use Are there." },
+        { label: "Have there", description: "Questions about existence use Is/Are there." },
+      ],
+    },
+    {
+      question: "Which past-tense report is correct?",
+      options: [
+        { label: "There was a spike in CPU usage.", description: "Singular a spike in the past takes there was.", correct: true },
+        { label: "There were a spike in CPU usage.", description: "A spike is singular, so use there was." },
+        { label: "There is a spike in CPU usage yesterday.", description: "Yesterday requires past tense there was." },
+      ],
+    },
+    {
+      question: "Fix: 'Have a missing comma in config.json.'",
+      options: [
+        { label: "There is a missing comma in config.json.", description: "Singular a missing comma takes there is.", correct: true },
+        { label: "There are a missing comma in config.json.", description: "A missing comma is singular." },
+        { label: "It have a missing comma in config.json.", description: "Use there is for existence." },
+      ],
+    },
+  ]}
+/>

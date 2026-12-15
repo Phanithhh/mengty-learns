@@ -1,0 +1,183 @@
+---
+title: "The 40 irregular verbs engineers use most"
+description: Master high-frequency irregular past and past-participle forms like build-built, run-ran-run, and write-wrote-written.
+kind: lesson
+type: reference
+level: beginner
+cefr: A2
+tags: [english, grammar, g3, irregular-verbs]
+status: stable
+updated: 2026-11-27
+related:
+  - english/g3/past-simple-regular
+  - english/g3/present-perfect-vs-past-simple
+sources:
+  - title: "Cambridge Dictionary: Irregular verbs"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/table-of-irregular-verbs
+  - title: "British Council: Irregular verbs"
+    url: https://learnenglish.britishcouncil.org/grammar/english-grammar-reference/irregular-verbs
+cards:
+  - q: "What are the past simple and past participle of 'build', 'send', and 'spend'?"
+    a: "build -> built -> built; send -> sent -> sent; spend -> spent -> spent."
+  - q: "What are the past simple and past participle of 'run'?"
+    a: "run -> ran -> run (for example: I ran the tests; I have run the tests)."
+  - q: "What are the past simple and past participle of 'break' and 'write'?"
+    a: "break -> broke -> broken; write -> wrote -> written."
+  - q: "Which common tech verbs do NOT change at all in past simple or past participle?"
+    a: "set -> set -> set; cut -> cut -> cut; put -> put -> put; hit -> hit -> hit; read -> read (/rɛd/) -> read (/rɛd/)."
+---
+
+<YouWillLearn
+  items={[
+    "Use the right past simple and past participle forms for 40 daily engineering verbs",
+    "Avoid adding -ed to irregular verbs like built, ran, or wrote",
+    "Group irregular verbs by pattern so they are faster to recall",
+  ]}
+/>
+
+<Rule formula="Base -> Past Simple (yesterday) -> Past Participle (have/has + V3)">
+  Many common engineering verbs do not take <em>-ed</em>. Use the <strong>2nd form (past simple)</strong> for finished past times (<em>I ran the script</em>), and the <strong>3rd form (past participle)</strong> after <em>have/has/had</em> or in passives (<em>The build was broken</em>).
+</Rule>
+
+## The 40 high-frequency engineering verbs
+
+| Pattern | Base | Past simple | Past participle |
+|---|---|---|---|
+| **Same 3 forms** | cut / hit / put / set / shut | cut / hit / put / set / shut | cut / hit / put / set / shut |
+| **Same spelling, vowel shifts** | read (/riːd/) | read (/rɛd/) | read (/rɛd/) |
+| **-d to -t** | build / send / spend / lend | built / sent / spent / lent | built / sent / spent / lent |
+| **Short vowel / -t** | keep / sleep / leave / meet / mean | kept / slept / left / met / meant | kept / slept / left / met / meant |
+| **-ought / -aught** | bring / buy / catch / teach / think | brought / bought / caught / taught / thought | brought / bought / caught / taught / thought |
+| **Same 2nd & 3rd** | find / get / have / hold / lose | found / got / had / held / lost | found / got / had / held / lost |
+| **Same 2nd & 3rd (cont.)** | make / pay / say / sell / tell / understand | made / paid / said / sold / told / understood | made / paid / said / sold / told / understood |
+| **1st = 3rd** | become / come / run | became / came / ran | become / come / run |
+| **i -> a -> u** | begin / drink / ring | began / drank / rang | begun / drunk / rung |
+| **-en participle** | break / choose / drive / fall / forget | broke / chose / drove / fell / forgot | broken / chosen / driven / fallen / forgotten |
+| **-en participle (cont.)** | give / see / speak / take / write | gave / saw / spoke / took / wrote | given / seen / spoken / taken / written |
+| **grow / know / throw / go / do** | grow / know / throw / go / do | grew / knew / threw / went / did | grown / known / thrown / gone / done |
+
+<Callout title="US and UK note">
+  In US English, the past participle of <em>get</em> is usually <strong>gotten</strong> for obtaining or becoming: <em>I've gotten the logs</em>, <em>It has gotten faster</em>. <em>Got</em> is standard in UK English, and US English also uses it for possession: <em>I've got the logs</em>.
+</Callout>
+
+## Common mistakes
+
+<Example
+  wrong="We builded a new Docker image yesterday."
+  right="We built a new Docker image yesterday."
+  reason="Build is irregular: build -> built -> built."
+/>
+
+<Example
+  wrong="I have ran the integration tests twice."
+  right="I have run the integration tests twice."
+  reason="After have, use the past participle (run), not past simple (ran)."
+/>
+
+<Example
+  wrong="That commit has broke the staging build."
+  right="That commit has broken the staging build."
+  reason="After has, use the past participle broken."
+/>
+
+<Example
+  wrong="She writed the migration guide last week."
+  right="She wrote the migration guide last week."
+  reason="Write is irregular: write -> wrote -> written."
+/>
+
+<Example
+  wrong="We setted the timeout to 30 seconds."
+  right="We set the timeout to 30 seconds."
+  reason="Set has the same form in base, past, and past participle."
+/>
+
+<Example
+  wrong="Did you found the root cause?"
+  right="Did you find the root cause?"
+  reason="After did, always use the base verb (find), not found."
+/>
+
+## Sentence patterns
+
+<PatternBank
+  patterns={[
+    {
+      pattern: "I ran ___ and found ___.",
+      example: "I ran the profiler and found a slow query.",
+    },
+    {
+      pattern: "We built ___ and sent ___ to QA.",
+      example: "We built the release candidate and sent it to QA.",
+    },
+    {
+      pattern: "Someone has broken ___.",
+      example: "Someone has broken the main branch build.",
+    },
+    {
+      pattern: "I've written ___ for ___.",
+      example: "I've written unit tests for the parser.",
+    },
+    {
+      pattern: "We set ___ to ___ in config.",
+      example: "We set the retry limit to three in config.",
+    },
+    {
+      pattern: "Latency fell by ___ after we ___.",
+      example: "Latency fell by 40% after we added the index.",
+    },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    "Never add -ed to irregular verbs (built, ran, wrote, found, set).",
+    "Use past simple (2nd form: ran, wrote, broke) for finished past times.",
+    "Use past participle (3rd form: run, written, broken) after have/has/had or be.",
+  ]}
+/>
+
+<Quiz
+  questions={[
+    {
+      question: "Complete: 'Yesterday I ___ the benchmark script.'",
+      options: [
+        { label: "ran", description: "Past simple of run is ran.", correct: true },
+        { label: "runned", description: "Run is irregular and never takes -ed." },
+        { label: "have ran", description: "Ran is past simple; have takes run, and yesterday takes past simple." },
+      ],
+    },
+    {
+      question: "Complete: 'Have you ___ the README yet?'",
+      options: [
+        { label: "written", description: "Present perfect uses past participle written.", correct: true },
+        { label: "wrote", description: "Wrote is past simple, not past participle." },
+        { label: "writed", description: "Write is irregular." },
+      ],
+    },
+    {
+      question: "Which sentence uses 'set' correctly in the past?",
+      options: [
+        { label: "We set the environment variable last night.", description: "Set stays set in the past simple.", correct: true },
+        { label: "We setted the environment variable last night.", description: "Set never takes -ed." },
+        { label: "We sat the environment variable last night.", description: "Sat is the past of sit, not set." },
+      ],
+    },
+    {
+      question: "Complete: 'The latest commit has ___ the CI pipeline.'",
+      options: [
+        { label: "broken", description: "Has + past participle broken.", correct: true },
+        { label: "broke", description: "Broke is past simple; after has use broken." },
+        { label: "breaked", description: "Break is irregular." },
+      ],
+    },
+    {
+      question: "Fix: 'Did the team caught the bug before release?'",
+      options: [
+        { label: "Did the team catch the bug before release?", description: "After did, use the base verb catch.", correct: true },
+        { label: "Did the team catched the bug before release?", description: "Catch is irregular, and did takes base verb." },
+        { label: "Caught the team the bug before release?", description: "Use did + subject + base verb." },
+      ],
+    },
+  ]}
+/>
