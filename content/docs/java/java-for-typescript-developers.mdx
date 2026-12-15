@@ -1,0 +1,130 @@
+---
+title: Java for TypeScript developers
+description: What carries over from TypeScript and Node.js to Java, and the six differences that cause most early bugs.
+updated: "2026-12-15"
+verified: "2026-12-15"
+kind: note
+type: explanation
+level: beginner
+tags: [java, typescript, basics]
+tested_with:
+  java: "25.0.5 (Temurin)"
+cards:
+  - q: "In Java, what does == compare for two String objects?"
+    a: "Whether they are the same object in memory. Use equals() to compare the text."
+  - q: "What is the Java equivalent of a TypeScript union like Paid | Refused?"
+    a: "A sealed interface with records that implement it. A switch over it must handle every case, or the code doesn't compile."
+  - q: "Why can't a Java number type hold 0.1 exactly, and what do banks use instead?"
+    a: "double is binary floating point, like a JavaScript number. Money uses BigDecimal."
+  - q: "How does Java handle many waiting requests without async/await?"
+    a: "Each request runs on its own thread. Virtual threads make waiting threads cheap, so blocking code is fine."
+related:
+  - java/types-strings-and-equality
+  - java/money-with-bigdecimal
+  - java/jvm-compile-and-run
+sources:
+  - title: "Dev.java: Learn Java"
+    url: https://dev.java/learn/
+  - title: "Java Language Specification SE 25, chapter 4: Types, values and variables"
+    url: https://docs.oracle.com/javase/specs/jls/se25/html/jls-4.html
+  - title: "JEP 409: Sealed classes"
+    url: https://openjdk.org/jeps/409
+  - title: "TypeScript handbook: Everyday types"
+    url: https://www.typescriptlang.org/docs/handbook/2/everyday-types.html
+---
+
+## TL;DR
+Your TypeScript skills carry over: types, classes, generics, lambdas and tests all exist in Java.
+The traps are elsewhere: `==` on objects, `double` for money, checked exceptions, and threads instead of an event loop.
+
+<YouWillLearn items={[
+  "Map TypeScript ideas to their Java names",
+  "Spot the six differences that cause most early bugs",
+  "Know which page in this track covers each one",
+]} />
+
+## Why it matters
+Banks in Cambodia mostly hire Java developers for backend roles.
+You don't need to start from zero. You need to unlearn a few habits.
+
+## What carries over
+
+| TypeScript / Node.js | Java | Note |
+|---|---|---|
+| `interface`, `type` | `interface`, `record` | A `record` is an immutable data class with `equals` built in |
+| `A \| B` union | `sealed interface` + records | The compiler checks every case in a `switch` |
+| `Array<T>`, `Map<K,V>` | `List<T>`, `Map<K,V>` | Interfaces with several implementations |
+| `arr.filter().map()` | `list.stream().filter().map().toList()` | Streams are lazy and single use |
+| `undefined` / `null` | `null` and `Optional<T>` | `Optional` is for return values only |
+| `npm`, `package.json` | Maven, `pom.xml` | Same idea: dependencies and build steps |
+| Jest / Vitest | JUnit + AssertJ + Mockito | See [unit testing](/docs/java/unit-testing-junit) |
+| `async`/`await` | Plain blocking code on threads | Virtual threads make waiting cheap |
+
+## The six differences that bite
+
+| # | Difference | What goes wrong | Page |
+|---|---|---|---|
+| 1 | `==` compares object identity | Two equal strings are "not equal" | [Types and equality](/docs/java/types-strings-and-equality) |
+| 2 | `double` can't hold 0.1 | Cents go missing | [Money with BigDecimal](/docs/java/money-with-bigdecimal) |
+| 3 | `equals` and `hashCode` go together | A `HashMap` loses entries | [equals, hashCode, records](/docs/java/equals-hashcode-records) |
+| 4 | Checked exceptions | Errors are swallowed to make code compile | [Exceptions](/docs/java/exceptions) |
+| 5 | Real threads share memory | Counters lose updates | [Concurrency basics](/docs/java/concurrency-basics) |
+| 6 | Generic types are erased at runtime | No `instanceof List<String>` | [Generics, streams, Optional](/docs/java/generics-streams-optional) |
+
+## One example, both languages
+A union type in TypeScript becomes a sealed interface in Java. This compiles and passes in the [MiniBank lab](https://github.com/mt-learns/mengty-learns/tree/main/labs/minibank) (`JavaLessonsTest`):
+
+```java
+sealed interface PaymentResult permits Paid, Refused, NoAnswer {}
+record Paid(String reference) implements PaymentResult {}
+record Refused(String reason) implements PaymentResult {}
+record NoAnswer() implements PaymentResult {}
+
+static String describe(PaymentResult result) {
+    return switch (result) {          // no default: the compiler checks every case
+        case Paid(String reference) -> "paid " + reference;
+        case Refused(String reason) -> "refused: " + reason;
+        case NoAnswer() -> "unknown, check later";
+    };
+}
+```
+
+Add a fourth record and forget the `switch`: the code stops compiling. That is the same safety you get from a TypeScript `never` check.
+
+## Gotchas
+- **No `undefined`.** A field you never set is `null` (objects), `0` (numbers) or `false`.
+- **`int` overflows silently.** `Integer.MAX_VALUE + 1` is negative. Use `long`, or `Math.addExact` to get an error.
+- **Strings never change.** `name.toUpperCase()` returns a new string, and the original stays the same.
+- **One public class per file**, and the file name must match it.
+
+## Production checklist
+- [ ] No `double` or `float` anywhere near money
+- [ ] Objects compared with `equals`, never `==`
+- [ ] Records for values, classes for things with identity and rules
+- [ ] Tests run on every build
+
+<KeyTakeaways items={[
+  "Most concepts carry over; the names change.",
+  "== on objects, double for money and shared mutable state are the classic traps.",
+  "Sealed interfaces plus records give you TypeScript-style unions with compiler checks.",
+]} />
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "You add a fourth record to a sealed interface. A switch over it has no default branch. What happens?",
+    options: [
+      { label: "The switch no longer compiles until you handle the new case", description: "The compiler knows every permitted subtype, so a missing case is an error.", correct: true },
+      { label: "It compiles and throws at runtime for the new case", description: "That is what happens with a default branch that throws, not with an exhaustive switch." },
+      { label: "The new case is ignored", description: "A switch expression must produce a value for every input." }
+    ]
+  },
+  {
+    question: "Which Java type should hold an account balance?",
+    options: [
+      { label: "BigDecimal", description: "It stores decimal digits exactly and makes you choose how to round.", correct: true },
+      { label: "double", description: "Binary floating point can't hold 0.1 exactly." },
+      { label: "float", description: "Even less precise than double." }
+    ]
+  }
+]} />

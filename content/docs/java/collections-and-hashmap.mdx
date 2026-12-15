@@ -1,0 +1,154 @@
+---
+title: Collections and how HashMap works
+description: Choosing List, Set, Map and Deque, and what happens inside HashMap from key to hash to bucket to equals.
+updated: "2026-12-15"
+verified: "2026-12-15"
+kind: concept
+type: explanation
+level: intermediate
+tags: [java, collections, hashmap, interview]
+tested_with:
+  java: "25.0.5 (Temurin)"
+cards:
+  - q: "What are the steps of HashMap.get(key)?"
+    a: "Call key.hashCode(), spread the bits, pick a bucket from the hash, then walk that bucket comparing keys with equals()."
+  - q: "What is the average and worst-case cost of HashMap.get?"
+    a: "O(1) on average. A bucket with many colliding keys becomes a tree, so the worst case is O(log n)."
+  - q: "Which collection keeps insertion order and allows fast lookup by key?"
+    a: "LinkedHashMap. It can also keep access order, which makes it a simple LRU cache."
+  - q: "Which map is safe to update from many threads at once?"
+    a: "ConcurrentHashMap. Use merge or compute for read-modify-write on one key."
+related:
+  - java/equals-hashcode-records
+  - java/concurrency-basics
+  - java/generics-streams-optional
+sources:
+  - title: "Java SE 25 API: HashMap"
+    url: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/HashMap.html
+  - title: "Java SE 25 API: Object.hashCode contract"
+    url: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html
+---
+
+## TL;DR
+Pick the collection by the question you ask: **List** for order, **Set** for "seen it?", **Map** for "look up by key", **Deque** for queues.
+`HashMap` finds a key in two steps: **hash** chooses the bucket, **equals** finds the entry. Both methods must agree.
+
+## Intent
+<Intent>
+Choose the right collection quickly and explain HashMap's internals well enough to debug a "lost" entry.
+</Intent>
+
+## Problem
+A `List` scanned for every lookup turns a batch job from seconds into hours.
+A `HashMap` with a badly written key class loses entries that are still inside it.
+
+## Solution
+
+| You need | Use | Lookup cost |
+|---|---|---|
+| Ordered items, index access | `ArrayList` | `get(i)` O(1), `contains` O(n) |
+| "Have I seen this?" | `HashSet` | O(1) average |
+| Value by key | `HashMap` | O(1) average |
+| Keys in sorted order, ranges | `TreeMap` | O(log n) |
+| Insertion order, or an LRU cache | `LinkedHashMap` | O(1) average |
+| Queue or stack | `ArrayDeque` | O(1) at both ends |
+| Shared between threads | `ConcurrentHashMap` | O(1) average |
+
+**Inside `HashMap.get(key)`:** call `hashCode()`, mix the bits, take the bucket index, then compare each key in that bucket with `equals()`.
+When too many keys collide in one bucket, it turns into a small tree, so the worst case stays O(log n).
+
+## Real-world analogy
+<Analogy>
+A cloakroom with numbered hooks. The number on your ticket (hash) sends the attendant to one hook. Several coats may hang there, so they check the name tag (equals) to give you the right one.
+</Analogy>
+
+## ▶ Flow: watch it work
+<Flow
+  id="collections-and-hashmap"
+  title="HashMap.get(key), step by step"
+  nodes={[
+    { id: 'caller', label: 'Your code', subtitle: 'map.get(key)', icon: 'user', category: 'client', rank: 0, order: 0 },
+    { id: 'hash', label: 'hashCode()', subtitle: 'Number from the key', icon: 'class', category: 'concrete', rank: 1, order: 0 },
+    { id: 'bucket', label: 'Bucket', subtitle: 'index = hash & (n-1)', icon: 'db', category: 'data', rank: 2, order: 0 },
+    { id: 'equals', label: 'equals()', subtitle: 'Find the exact key', icon: 'class', category: 'concrete', rank: 3, order: 0 },
+  ]}
+  steps={[
+    { edge: 'caller->hash', title: 'Hash the key', text: 'HashMap calls key.hashCode() and mixes the bits.', label: 'hashCode' },
+    { edge: 'hash->bucket', title: 'Pick a bucket', text: 'The hash chooses one bucket out of the table.', label: 'index' },
+    { edge: 'bucket->equals', title: 'Compare keys', text: 'Each key in the bucket is compared with equals().', label: 'equals' },
+    { edge: 'equals->bucket', title: 'Match found', text: 'The entry whose key is equal is selected.', kind: 'response', label: 'entry' },
+    { edge: 'bucket->caller', title: 'Return the value', text: 'No equal key in that bucket means get returns null.', kind: 'response', label: 'value' },
+  ]}
+/>
+
+## Code
+Two written-test exercises, both passing in `JavaLessonsTest`. Total per account in one pass, and possible duplicates (same account and amount within five minutes):
+
+```java
+static Map<String, BigDecimal> totalsWithLoop(List<Tx> txs) {
+    Map<String, BigDecimal> totals = new HashMap<>();
+    for (Tx tx : txs) {
+        totals.merge(tx.account(), tx.amount(), BigDecimal::add);
+    }
+    return totals;
+}
+
+static List<Tx> possibleDuplicates(List<Tx> sortedByTime) {
+    record Key(String account, BigDecimal amount) {}           // a record: equals and hashCode for free
+    Map<Key, Instant> lastSeen = new HashMap<>();
+    List<Tx> found = new ArrayList<>();
+    for (Tx tx : sortedByTime) {
+        Instant previous = lastSeen.put(new Key(tx.account(), tx.amount().stripTrailingZeros()), tx.at());
+        if (previous != null && Duration.between(previous, tx.at()).compareTo(Duration.ofMinutes(5)) <= 0) {
+            found.add(tx);
+        }
+    }
+    return found;
+}
+```
+
+`stripTrailingZeros()` matters: without it, `10.0` and `10.00` would be different keys.
+
+## When you DON'T need this
+For ten items, any collection is fine. Optimise lookups when a profiler or a test with real volumes says so.
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "HashMap and HashSet give near-constant lookups.",
+    "Interfaces (List, Map) let you swap the implementation later.",
+    "Records make safe keys with no extra code.",
+  ]}
+  cons={[
+    "HashMap has no order; iterate a TreeMap or LinkedHashMap when order matters.",
+    "Mutable keys break lookups silently.",
+    "Plain HashMap is not thread-safe.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'equals, hashCode and records', href: '/docs/java/equals-hashcode-records', summary: 'The contract HashMap depends on, and the mutable-key bug.' },
+    { name: 'Concurrency basics', href: '/docs/java/concurrency-basics', summary: 'ConcurrentHashMap.merge for counters shared between threads.' },
+  ]}
+/>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "You need the 10 most recent statements in memory and want the oldest evicted first. Which collection fits?",
+    options: [
+      { label: "LinkedHashMap with removeEldestEntry", description: "It keeps order and can evict the eldest entry on insert.", correct: true },
+      { label: "HashSet", description: "No order and no eviction." },
+      { label: "TreeMap keyed by account number", description: "Sorted by key, not by age." }
+    ]
+  },
+  {
+    question: "Two keys have the same hashCode but are not equal. What does HashMap do?",
+    options: [
+      { label: "Stores both in the same bucket and tells them apart with equals", description: "Collisions are normal and handled.", correct: true },
+      { label: "Overwrites the first one", description: "Only an equal key replaces an entry." }
+    ]
+  }
+]} />
