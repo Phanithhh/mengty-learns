@@ -1,0 +1,133 @@
+---
+title: "Writing to Be Read: Bottom Line First"
+description: Put your conclusion, decision, or ask in the first two lines using the Pyramid Principle and plain language.
+updated: "2026-11-27"
+verified: "2026-11-27"
+kind: note
+type: how-to
+level: beginner
+tags: [communication, writing, pyramid-principle, clarity]
+tested_with:
+  guide: "Google Technical Writing"
+cards:
+  - q: "What is the Pyramid Principle in technical writing?"
+    a: "Lead with the main answer or recommendation first, then group supporting arguments underneath, and put raw data or details last."
+  - q: "Why do busy engineers and leads prefer 'Bottom Line Up Front' (BLUF)?"
+    a: "Readers immediately know why the message matters and what action is needed, even if they only read the first three lines."
+  - q: "How long should paragraphs and sentences be in technical writing?"
+    a: "Keep sentences short (under ~25 words) and paragraphs focused on one idea (3–4 lines max) with scannable headings or lists."
+  - q: "What should replace 'I have a quick question' in an async message?"
+    a: "Include the actual question, relevant context, and what you already tried in the very first message."
+related:
+  - communication/async-status-updates
+  - communication/writing-a-one-page-proposal
+  - craft/writing-a-good-pr
+sources:
+  - title: "Google Technical Writing One: Clear Sentences and Lists"
+    url: https://developers.google.com/tech-writing/one
+  - title: "The Pyramid Principle (Barbara Minto, cited)"
+    url: https://en.wikipedia.org/wiki/Barbara_Minto
+  - title: "digital.gov Plain Language Guidelines"
+    url: https://digital.gov/guides/plain-language/
+---
+
+## TL;DR
+
+Busy readers skim from the top down. Put your **conclusion, ask, or decision** in the first two lines, group supporting reasons beneath it, and save background logs or history for the bottom.
+
+<YouWillLearn
+  items={[
+    "Structure Slack messages, emails, and docs with the bottom line first",
+    "Replace 'mystery novel' chronology with scannable headings and bullets",
+    "Cut filler words so technical points land in seconds",
+  ]}
+/>
+
+<OnePicture
+  id="pyramid-writing-shape"
+  title="Pyramid structure: answer first"
+  caption="Start with the main point, support it with 2–3 grouped reasons, and put details last."
+  nodes={[
+    { id: "bluf", label: "Main answer", subtitle: "Decision or ask", category: "concrete" },
+    { id: "r1", label: "Key reason 1", subtitle: "Impact / cost", category: "service" },
+    { id: "r2", label: "Key reason 2", subtitle: "Risk / trade-off", category: "service" },
+    { id: "det", label: "Raw details", subtitle: "Logs & links", category: "data" },
+  ]}
+  edges={[
+    { from: "bluf", to: "r1", kind: "request" },
+    { from: "bluf", to: "r2", kind: "request" },
+    { from: "r1", to: "det", kind: "request" },
+    { from: "r2", label: "", to: "det", kind: "request" },
+  ]}
+/>
+
+## Why it matters
+
+Engineers often write the way they investigated: *"First I checked the logs, then I noticed Redis was slow, then I talked to..."* By paragraph four, the reader still does not know whether production is broken or you are asking for approval.
+
+## Before and after: chronological vs bottom line first
+
+Compare two Slack messages about a slow database query:
+
+<Example
+  wrong="Hey team, I was looking at the dashboard this morning and noticed checkout latency spiked around 09:15. I checked the API pods and CPU was fine, so I looked at Postgres slow query logs and saw an unindexed lookup on orders.customer_id. Adding an index takes 2 seconds with CONCURRENTLY. Should I ship that?"
+  right="Proposal: Add a concurrent index on orders(customer_id) today at 14:00 to fix the 09:15 checkout latency spike. Impact: drops p95 from 1.8s to ~40ms with zero table lock. Need: +1 from @db-owner before 13:30."
+  reason="The revised message states the proposal, impact, and ask in the first three lines."
+/>
+
+## Template: bottom-line-first message
+
+<Template
+  title="BLUF message template"
+  text={"TL;DR / Ask: [Decision needed, proposal, or answer in 1–2 sentences].\n\nWhy:\n- [Key fact or impact #1]\n- [Key fact or impact #2]\n\nNext step:\n- [Owner] will [action] by [time/date] unless someone objects.\n\nDetails / Links:\n- [PR, dashboard, or log link]"}
+/>
+
+## Four habits from Google Technical Writing
+
+1. **Active voice:** Write *"The gateway rejects expired tokens"* instead of *"Expired tokens are rejected by the gateway."*
+2. **One idea per paragraph:** Break walls of text every 3–4 lines.
+3. **Strong verbs, plain nouns:** Write *"use"* instead of *"utilize"*, *"start"* instead of *"initiate"*, *"fix"* instead of *"remediate"*.
+4. **Bold lead-ins for lists:** Bold the first 2–3 words of each bullet so skimmers can scan down the left edge.
+
+## Gotchas
+
+- **Burying the deadline:** Putting *"Need approval by 15:00 today"* in the last sentence guarantees people miss it. Put urgency at the top.
+- **"No hello" / "Quick question" pings:** Sending *"Hi, got a minute?"* without the question forces a synchronous round-trip. Send the full question in one message.
+- **Over-explaining background:** Link the Jira ticket or ADR for readers who want history; keep the message focused on what changes now.
+
+## Production checklist
+
+- [ ] First two lines state the answer, decision, or ask clearly.
+- [ ] Every sentence is under 25 words and uses active voice.
+- [ ] Supporting points are grouped into 2–4 bullets with bold lead-ins.
+- [ ] Owner and deadline are explicit if an action is needed.
+
+<KeyTakeaways
+  items={[
+    "Lead with the conclusion, decision, or ask in the first two lines (BLUF).",
+    "Group supporting points underneath and push raw logs or history to the end.",
+    "Use active voice, short sentences, and bolded bullet lead-ins for skimmers.",
+    "Never send 'got a minute?' without stating your actual question.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "Where should your main recommendation or request appear in an engineering email or Slack post?",
+    options: [
+      { label: "In the first one or two lines", description: "Readers immediately understand the point even if they skim.", correct: true },
+      { label: "At the very end after the full timeline", description: "Burying the lead forces busy readers to hunt for the point." },
+      { label: "Only in a follow-up message", description: "Async messages should be self-contained." }
+    ]
+  },
+  {
+    question: "Which sentence uses clear active voice?",
+    options: [
+      { label: "The worker retries failed jobs three times.", description: "Subject performs the action directly.", correct: true },
+      { label: "Failed jobs are retried three times by the worker.", description: "Passive voice adds words and hides the actor." },
+      { label: "Retries of failed jobs occur three times.", description: "Nominalization weakens the verb." }
+    ]
+  }
+]} />

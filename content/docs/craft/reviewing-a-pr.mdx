@@ -1,0 +1,143 @@
+---
+title: "Reviewing a Pull Request"
+description: Review PRs for design, correctness, and clarity—separating blocking issues from optional nits with kind, specific feedback.
+updated: "2026-11-27"
+verified: "2026-11-27"
+kind: note
+type: how-to
+level: intermediate
+tags: [craft, code-review, collaboration, quality]
+tested_with:
+  typescript: "5.x"
+cards:
+  - q: "What is the standard Google Engineering Practices rule for approving a PR?"
+    a: "Approve once the change improves the overall health of the codebase, even if it is not yet perfect."
+  - q: "What should a reviewer check first when opening a PR?"
+    a: "Whether the change makes sense at all (design, scope, and correctness) before commenting on style or naming nits."
+  - q: "How should you label minor optional suggestions in a code review?"
+    a: "Prefix them with 'Nit:' or 'Optional:' and approve the PR anyway so the author is not blocked."
+  - q: "Why should review comments talk about the code rather than the author?"
+    a: "Phrasing like 'This function mutates the input' keeps feedback objective and avoids putting the author on the defensive."
+related:
+  - craft/writing-a-good-pr
+  - process/code-review
+  - communication/giving-and-receiving-feedback
+sources:
+  - title: "Google Engineering Practices: What to Look For in a Code Review"
+    url: https://google.github.io/eng-practices/review/reviewer/looking-for.html
+  - title: "Google Engineering Practices: Speed of Code Reviews"
+    url: https://google.github.io/eng-practices/review/reviewer/speed.html
+---
+
+## TL;DR
+
+Review design and correctness before style. Approve when the PR improves overall codebase health, label minor suggestions as `Nit:`, and direct every comment at the code—never the person.
+
+<YouWillLearn
+  items={[
+    "Prioritise design, edge cases, and tests over formatting nits",
+    "Distinguish blocking issues from optional nits so PRs keep moving",
+    "Write clear, respectful review comments that explain why",
+  ]}
+/>
+
+<OnePicture
+  id="reviewing-pr-layers"
+  title="What to check in order"
+  caption="Start with intent and design; leave minor naming polish for last."
+  nodes={[
+    { id: "intent", label: "Design & scope", subtitle: "Fits architecture?", category: "abstraction" },
+    { id: "logic", label: "Correctness", subtitle: "Edge cases & races", category: "service" },
+    { id: "tests", label: "Tests & security", subtitle: "Auth, inputs, specs", category: "data" },
+    { id: "style", label: "Clarity & nits", subtitle: "Names & comments", category: "concrete" },
+  ]}
+  edges={[
+    { from: "intent", to: "logic", kind: "request" },
+    { from: "logic", to: "tests", kind: "request" },
+    { from: "tests", to: "style", kind: "request" },
+  ]}
+/>
+
+## Why it matters
+
+Slow or nitpicky reviews frustrate authors and encourage huge PRs to "get it over with once." Fast, thoughtful reviews catch real bugs while keeping team momentum high.
+
+## Before and after: review comments
+
+Suppose a PR uses a nested `find` inside a `map` over two arrays of orders and users.
+
+- **Before (blunt and vague):**
+  > `Why are you doing this? O(n^2) is bad. Fix it.`
+
+- **After (specific, explains why, offers a path):**
+  > `This runs users.find() inside orders.map(), which is O(n * m) if a customer has thousands of orders. Building a Map<userId, User> before the loop keeps it O(n + m).`
+
+Here is what that suggestion looks like in TypeScript:
+
+```typescript
+// Suggest indexing once instead of scanning on every order
+const usersById = new Map(users.map((u) => [u.id, u]));
+const enriched = orders.map((order) => ({
+  ...order,
+  customerEmail: usersById.get(order.userId)?.email ?? null,
+}));
+```
+
+## Google's "what to look for" checklist
+
+| Area | Questions to ask |
+|---|---|
+| **Design** | Does this belong in this module? Are the interactions clean? |
+| **Functionality** | Does it handle empty inputs, `null`, and failure states? |
+| **Concurrency / Security** | Are user inputs validated? Are auth checks present? |
+| **Tests** | Do tests verify behaviour and edge cases, not just mock calls? |
+| **Readability** | Can another engineer understand this in six months without asking the author? |
+
+## Label severity clearly
+
+- **Blocking:** Security holes, data loss, broken invariants, missing tests for non-trivial logic.
+- **Suggestion / Question:** *"Have we considered...?"* or *"Could we simplify this with early return?"*
+- **Nit (non-blocking):** *"Nit: `timeoutMs` makes the unit explicit. Feel free to merge as-is."*
+
+## Gotchas
+
+- **Perfectionism that blocks progress:** As Google's code review guide emphasises, do not demand perfection—approve if the PR clearly improves the codebase.
+- **Bike-shedding formatting:** If your team argues about semicolons or import order in PRs, configure ESLint/Prettier in CI and stop commenting on it.
+- **Silent delays:** If you cannot review a PR today, leave a quick note or reassign it rather than letting it sit for 48 hours.
+
+## Production checklist
+
+- [ ] Checked design and correctness before leaving naming or style comments.
+- [ ] Verified tests cover the main path and key edge cases.
+- [ ] Clearly marked optional suggestions as `Nit:` and did not block on taste.
+- [ ] Left at least one positive note when the author handled a tricky case cleanly.
+
+<KeyTakeaways
+  items={[
+    "Approve PRs that improve codebase health rather than demanding perfection.",
+    "Check design, edge cases, security, and tests before style nits.",
+    "Explain why a change matters and mark optional polish as Nit:.",
+    "Automate formatting and lint rules in CI so humans review logic, not whitespace.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "A PR fixes a real bug cleanly with good tests, but you notice one local variable could have a slightly clearer name. What should you do?",
+    options: [
+      { label: "Leave a 'Nit:' comment and approve the PR so the author can merge", description: "Do not block good improvements over minor taste.", correct: true },
+      { label: "Request changes and hold the PR for another round", description: "Blocking on minor nits slows delivery and hurts morale." },
+      { label: "Rewrite the PR yourself without telling the author", description: "Communicate suggestions rather than silently overwriting someone's branch." }
+    ]
+  },
+  {
+    question: "Which review comment is most constructive?",
+    options: [
+      { label: "'This query runs inside a loop (N+1). Batching the IDs into WHERE id IN (...) will avoid extra DB round trips.'", description: "Focuses on the code, states the impact, and suggests a concrete fix.", correct: true },
+      { label: "'You always write slow database queries.'", description: "Attacks the person instead of the code." },
+      { label: "'Bad code.'", description: "Gives no actionable information." }
+    ]
+  }
+]} />

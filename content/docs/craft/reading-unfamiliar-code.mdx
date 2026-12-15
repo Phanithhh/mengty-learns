@@ -1,0 +1,141 @@
+---
+title: "Reading Unfamiliar Code"
+description: Navigate an unfamiliar codebase systematically by starting at entry points, tracing data flow, and testing your mental model with small experiments.
+updated: "2026-11-27"
+verified: "2026-11-27"
+kind: note
+type: how-to
+level: intermediate
+tags: [craft, code-reading, onboarding, debugging]
+tested_with:
+  git: "2.x"
+cards:
+  - q: "Where should you start when reading an unfamiliar codebase?"
+    a: "Start at the entry points (routes, CLI commands, job handlers, or package.json scripts) rather than reading files alphabetically."
+  - q: "How do tests help when exploring an unfamiliar module?"
+    a: "Unit and integration tests show concrete inputs, expected outputs, and mocked dependencies without requiring you to guess."
+  - q: "What is the value of drawing a quick call-path map while reading code?"
+    a: "Writing down the 4–6 hops from input to database keeps you from getting lost in helper files."
+  - q: "How can git log help explain confusing code?"
+    a: "git log -S or git blame reveals the commit message and PR context explaining why a non-obvious line was added."
+related:
+  - craft/debugging-method
+  - craft/comments-that-earn-their-place
+  - foundations/git-cheatsheet
+sources:
+  - title: "Google Engineering Practices: Understanding Code"
+    url: https://google.github.io/eng-practices/
+  - title: "Git Documentation: git-log and git-blame"
+    url: https://git-scm.com/docs/git-log
+---
+
+## TL;DR
+
+Do not read an unfamiliar repository top-to-bottom like a novel. Start from a concrete entry point or test, trace one request end to end, and use `git log` to recover the *why* behind surprising lines.
+
+<YouWillLearn
+  items={[
+    "Locate the real entry points and boundaries of a repository quickly",
+    "Trace one request path from input to storage instead of reading every file",
+    "Use tests and git history to verify your mental model",
+  ]}
+/>
+
+<OnePicture
+  id="reading-code-strategy"
+  title="Four-step code reading pass"
+  caption="Anchor on entry points and tests before diving into helper files."
+  nodes={[
+    { id: "map", label: "Scan manifest", subtitle: "package.json / tree", category: "client" },
+    { id: "entry", label: "Find entry point", subtitle: "Route / CLI / job", category: "edge" },
+    { id: "trace", label: "Trace one path", subtitle: "Input -> DB -> out", category: "service" },
+    { id: "verify", label: "Run a test", subtitle: "Confirm model", category: "data" },
+  ]}
+  edges={[
+    { from: "map", to: "entry", kind: "request" },
+    { from: "entry", to: "trace", kind: "request" },
+    { from: "trace", to: "verify", kind: "request" },
+  ]}
+/>
+
+## Why it matters
+
+New teammates often spend days opening random utility folders and losing context. Focused reading lets you make a safe first change in hours instead of weeks.
+
+## Before and after: aimless browsing vs targeted tracing
+
+Compare how an engineer investigates a failing checkout discount:
+
+- **Before (aimless):** Open `src/utils/`, read 15 helper files, lose track of which `calculateDiscount` is actually called in production.
+- **After (targeted):**
+  1. Search for the API route (`POST /api/checkout`).
+  2. Jump to the handler and follow only the functions it calls.
+  3. Open `checkout.test.ts` to see the exact payload shape and edge cases.
+  4. Run `git log -n 5 -p -- src/checkout/discount.ts` to see recent rule changes.
+
+## A 20-minute orientation routine
+
+| Step | What to inspect | What you learn |
+|---|---|---|
+| 1. Manifest & scripts | `package.json`, `Makefile`, `README.md` | How to build, test, and lint locally |
+| 2. Directory layout | Top-level `app/`, `src/`, `lib/` | Where routes, domain logic, and I/O live |
+| 3. Entry points | HTTP routes, workers, CLI commands | Where external inputs enter the system |
+| 4. One vertical slice | Follow one request from handler to DB | Naming conventions, error style, and types |
+| 5. Tests & history | `*.test.ts` and `git log -S` | Real invariants and why weird lines exist |
+
+## Verify your mental model with scratch probes
+
+Reading passively creates an illusion of understanding. Confirm your hypothesis with a fast local check:
+
+```typescript
+// Temporary probe in a local unit test (delete before committing)
+it('applies loyalty discount before tax', () => {
+  const total = calculateOrderTotalCents([{ priceCents: 1000, qty: 1 }], 'SAVE10');
+  expect(total).toBe(972);
+});
+```
+
+If the test passes, your understanding matches the code. If it fails, you just found a gap in your mental model in 10 seconds.
+
+## Gotchas
+
+- **Reading `node_modules` or generated build output first:** Filter searches to `src/` or `app/` so generated bundles do not pollute results.
+- **Assuming dead code is active:** Search for callers (`rg` or IDE "Find All References") before spending 30 minutes studying an unused helper.
+- **Skipping `git log`:** A strange `if` check often exists because of a past incident; checking the commit message saves you from repeating that outage.
+
+## Production checklist
+
+- [ ] Local test suite runs and passes before reading deep internals.
+- [ ] Entry points and config files are mapped before helper modules.
+- [ ] Callers are verified with "Find All References" before trusting a function.
+- [ ] Temporary scratch probes or `console.log`s are removed before committing.
+
+<KeyTakeaways
+  items={[
+    "Start at entry points (routes, jobs, CLI) and trace one vertical slice at a time.",
+    "Read tests early—they show real inputs, outputs, and dependencies.",
+    "Use git log and git blame to understand why unusual code exists.",
+    "Test your mental model with a quick unit test instead of guessing.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "What is the fastest way to understand how a feature works in an unfamiliar repo?",
+    options: [
+      { label: "Start at its entry point (route or command) and trace one request path to the tests", description: "Tracing a vertical slice keeps context focused.", correct: true },
+      { label: "Read every file in src/utils alphabetically", description: "Utility files lack context without knowing who calls them." },
+      { label: "Rewrite the README first", description: "You cannot document a system before tracing how it runs." }
+    ]
+  },
+  {
+    question: "You find a puzzling special-case check in a legacy file. Which command helps uncover why it was written?",
+    options: [
+      { label: "git log -p -n 3 -- <file> or git blame", description: "Commit history often links to the bug or ticket that required the check.", correct: true },
+      { label: "git status", description: "git status only shows uncommitted working-tree changes." },
+      { label: "pnpm build", description: "Building compiles the code but does not explain historical intent." }
+    ]
+  }
+]} />

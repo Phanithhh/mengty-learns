@@ -1,0 +1,154 @@
+---
+title: "Naming Things"
+description: How clear variable, function, and module names reduce mental load and make bugs obvious at a glance.
+updated: "2026-11-27"
+verified: "2026-11-27"
+kind: note
+type: explanation
+level: beginner
+tags: [craft, naming, readability, typescript]
+tested_with:
+  typescript: "5.x"
+cards:
+  - q: "What is the main goal of a good identifier name?"
+    a: "To state what the value or function represents in the problem domain so the reader does not have to inspect its implementation."
+  - q: "How should boolean variables and functions be named?"
+    a: "Prefix them with is, has, can, or should so they read as true/false questions and avoid double negatives like isNotDisabled."
+  - q: "When is a single-letter variable name acceptable?"
+    a: "Only in tiny, conventional scopes such as loop counters (i, j) or short array callbacks where the type is obvious from context."
+  - q: "Why should a function name include its units when handling time or size?"
+    a: "Including units such as timeoutMs or maxBytes prevents silent unit-mismatch bugs between seconds, milliseconds, and bytes."
+related:
+  - craft/functions-and-modules
+  - craft/comments-that-earn-their-place
+  - design/yagni-kiss-dry
+sources:
+  - title: "A Philosophy of Software Design (John Ousterhout, Ch. 14: Choosing Names)"
+    url: https://web.stanford.edu/~ouster/cgi-bin/book.php
+  - title: "Google Technical Writing One: Words and Terminology"
+    url: https://developers.google.com/tech-writing/one
+  - title: "TypeScript Handbook: Everyday Types"
+    url: https://www.typescriptlang.org/docs/handbook/2/everyday-types.html
+---
+
+## TL;DR
+
+Good names remove guesswork. Name variables for what they hold, functions for what they do, and booleans as positive questions, with units attached whenever numbers represent time, size, or currency.
+
+<YouWillLearn
+  items={[
+    "Choose precise domain names instead of generic placeholders like data or item",
+    "Avoid boolean negations and hidden unit-mismatch bugs",
+    "Match name length to the size of the variable's scope",
+  ]}
+/>
+
+<OnePicture
+  id="naming-things-overview"
+  title="How a reader decodes an identifier"
+  caption="Precise names carry domain meaning and units so readers skip reading the body."
+  nodes={[
+    { id: "scope", label: "Scope size", subtitle: "Local vs module", category: "client" },
+    { id: "domain", label: "Domain noun/verb", subtitle: "Invoice, retryAt", category: "abstraction" },
+    { id: "units", label: "Explicit units", subtitle: "Ms, cents, bytes", category: "service" },
+    { id: "clarity", label: "Fast comprehension", subtitle: "Fewer bugs", category: "concrete" },
+  ]}
+  edges={[
+    { from: "scope", to: "domain", kind: "request" },
+    { from: "domain", to: "units", kind: "request" },
+    { from: "units", to: "clarity", kind: "request" },
+  ]}
+/>
+
+## Why it matters
+
+Engineers spend far more time reading code than writing it. When a name is vague (`data`, `info`, `temp`, `process`), every reader has to open the function body to learn what it actually holds.
+
+As John Ousterhout notes in *A Philosophy of Software Design*, a good name creates an image in the reader's mind of what the thing is and is not.
+
+## Before and after: domain names and units
+
+The snippet below checks whether a session has expired. Notice how the "before" version hides the unit of `ttl` and forces the caller to guess what `check` returns.
+
+```typescript
+// Before: vague names, hidden units, unclear return meaning
+function check(d: { ts: number }, ttl: number): boolean {
+  const now = Date.now();
+  return now - d.ts > ttl;
+}
+```
+
+```typescript
+// After: domain terms, explicit millisecond units, positive boolean name
+interface Session {
+  createdAtMs: number;
+}
+
+function isSessionExpired(session: Session, maxAgeMs: number): boolean {
+  const elapsedMs = Date.now() - session.createdAtMs;
+  return elapsedMs > maxAgeMs;
+}
+```
+
+## Rules that pay off daily
+
+| Pattern | Avoid | Use | Why |
+|---|---|---|---|
+| Generic bags | `data`, `info`, `obj`, `res` | `order`, `userProfile`, `invoiceRes` | Names the actual shape |
+| Negative booleans | `isNotEnabled`, `disableRetry` | `isEnabled`, `shouldRetry` | Prevents `!isNotEnabled` double negatives |
+| Bare numbers | `timeout`, `size`, `price` | `timeoutMs`, `maxBytes`, `priceCents` | Stops second-vs-ms and float bugs |
+| Verb-less helpers | `email(user)`, `discount(cart)` | `sendReceipt(user)`, `calculateDiscount(cart)` | Separates actions from lookups |
+| Over-abbreviated | `usrMgr`, `cfgVal`, `btnClk` | `userStore`, `configValue`, `onButtonClick` | Easier to search and read aloud |
+
+## Match length to scope
+
+Short names work fine when the declaration and all uses fit on two lines:
+
+```typescript
+const activeIds = users.filter((u) => u.isActive).map((u) => u.id);
+```
+
+When a variable lives across an entire file or is exported from a module, give it a full, unambiguous name such as `maxRetryDelayMs` or `billingCustomerId`.
+
+## Gotchas
+
+- **Renaming without fixing the concept:** If you cannot find a clean name for a function, the function is often doing two unrelated jobs. Split it first, then name each part.
+- **Inconsistent synonyms:** Picking `fetchUser`, `getOrder`, and `loadInvoice` for the same database lookup pattern forces teammates to search for all three verbs. Pick one verb per layer and stick to it.
+- **Shadowing outer names:** Reusing `item` or `result` inside nested callbacks hides the outer value and causes subtle reference bugs.
+
+## Production checklist
+
+- [ ] Every exported function starts with a clear verb (`create`, `parse`, `validate`, `send`).
+- [ ] All time, size, and money variables include their unit (`Ms`, `Seconds`, `Bytes`, `Cents`).
+- [ ] Booleans use positive phrasing (`is`, `has`, `can`, `should`).
+- [ ] One verb represents one concept across the module (`fetch` vs `get` vs `load`).
+
+<KeyTakeaways
+  items={[
+    "Name things for what they represent in the domain, not their type.",
+    "Attach units (Ms, Bytes, Cents) to numeric variables and parameters.",
+    "Use positive boolean names (isReady, hasAccess) to avoid double negatives.",
+    "If a function is hard to name, check whether it has more than one responsibility.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "Which parameter signature prevents a unit-mismatch bug?",
+    options: [
+      { label: "retryAfterMs: number", description: "Explicitly states milliseconds in the identifier.", correct: true },
+      { label: "retryAfter: number", description: "Callers must guess whether the value is seconds or milliseconds." },
+      { label: "num: number", description: "Conveys neither purpose nor unit." }
+    ]
+  },
+  {
+    question: "Why should you avoid boolean names like isNotVerified?",
+    options: [
+      { label: "Negating them creates confusing double negatives like !isNotVerified", description: "Positive names (isVerified) read cleanly in both branches.", correct: true },
+      { label: "TypeScript rejects negative prefixes", description: "TypeScript allows any valid identifier." },
+      { label: "They use more memory at runtime", description: "Identifier length has no impact on runtime boolean size." }
+    ]
+  }
+]} />

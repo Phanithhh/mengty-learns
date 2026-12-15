@@ -1,0 +1,128 @@
+---
+title: "Difficult Conversations"
+description: Navigate tense technical disagreements, missed commitments, and performance issues using a calm four-step structure.
+updated: "2026-11-27"
+verified: "2026-11-27"
+kind: concept
+type: explanation
+level: intermediate
+tags: [communication, conflict, alignment, listening]
+tested_with:
+  framework: "Prepare -> Open -> Listen -> Agree"
+cards:
+  - q: "What is the goal of the Prepare step before a difficult conversation?"
+    a: "Separate verified facts from assumptions, clarify the shared goal, and decide what outcome you need."
+  - q: "Why should you open a tense conversation by stating your positive intent and the shared goal?"
+    a: "It signals you are solving a shared problem together rather than attacking the other person."
+  - q: "What does active listening look like during a disagreement?"
+    a: "Letting the other person finish without interrupting, then paraphrasing their concern back until they confirm you got it right."
+  - q: "Why must a difficult conversation end with a written next step?"
+    a: "People under stress remember agreements differently; writing down owner and date prevents the same conflict next week."
+related:
+  - communication/giving-and-receiving-feedback
+  - communication/team-conflict-and-trust
+  - leadership/communication-and-listening
+sources:
+  - title: "Google re:Work: Guide to Understanding Team Effectiveness"
+    url: https://rework.withgoogle.com/en/guides/understanding-team-effectiveness
+  - title: "Center for Creative Leadership: Difficult Conversations"
+    url: https://www.ccl.org/
+---
+
+## TL;DR
+
+Avoiding a hard conversation—about a missed deadline, a recurring outage, or a tense PR deadlock—lets small friction turn into team-wide resentment. A clear four-step structure—**Prepare -> Open -> Listen -> Agree**—keeps the talk respectful and productive.
+
+<YouWillLearn
+  items={[
+    "Prepare facts, assumptions, and a shared goal before speaking",
+    "Open without blame and listen until the other person feels heard",
+    "Close every tense discussion with a concrete owner and follow-up date",
+  ]}
+/>
+
+## Problem
+
+When stakes feel high, conversations often swing between two extremes: staying silent to "keep the peace," or ambushing someone in a Slack thread with a list of complaints. Neither resolves the underlying issue.
+
+## Solution
+
+Move the conversation to a private 1:1 call or room and follow four stages: **Prepare -> Open -> Listen -> Agree**.
+
+## ▶ Flow: watch the conversation loop
+
+<Flow
+  id="difficult-conversations"
+  title="Four-step difficult conversation"
+  caption="Prepare facts first, open around a shared goal, listen to understand, and agree on one next step."
+  nodes={[
+    { id: "prep", label: "Prepare", subtitle: "Facts & shared goal", category: "abstraction", rank: 0 },
+    { id: "open", label: "Open", subtitle: "State topic calmly", category: "client", rank: 1 },
+    { id: "listen", label: "Listen", subtitle: "Paraphrase & probe", category: "service", rank: 2 },
+    { id: "agree", label: "Agree", subtitle: "Owner & next date", category: "concrete", rank: 3 },
+  ]}
+  steps={[
+    { edge: "prep->open", title: "Open with intent", text: "Name the topic privately and anchor on what you both want to succeed.", kind: "request", label: "1. Open" },
+    { edge: "open->listen", title: "Invite their view", text: "Share the observed facts briefly, then ask how they see the situation.", kind: "request", label: "2. Ask" },
+    { edge: "listen->open", title: "Clarify gaps", text: "Paraphrase what you heard and ask if anything important is missing.", kind: "response", label: "3. Check" },
+    { edge: "listen->agree", title: "Agree next step", text: "Commit to one specific action, owner, and review date in writing.", kind: "request", label: "4. Commit" },
+  ]}
+/>
+
+## Dialogue: addressing a missed commitment
+
+<Dialogue
+  title="Resetting expectations on a delayed API integration"
+  speakers={["Priya (Tech Lead)", "Devon (Backend)"]}
+  lines={[
+    { speaker: "Priya (Tech Lead)", text: "Thanks for hopping on. We both want Friday's partner demo to go smoothly, so I want to check in on the webhook endpoint.", note: "Shared goal first" },
+    { speaker: "Priya (Tech Lead)", text: "We agreed on Tuesday for staging, and it's Thursday morning without a PR yet. Help me understand what's blocking you." },
+    { speaker: "Devon (Backend)", text: "The partner's auth spec changed mid-week and I got pulled into two production alerts." },
+    { speaker: "Priya (Tech Lead)", text: "Got it—the spec changed and alerts took your Tuesday. What can we cut or pair on today so the core happy path hits staging by 4pm?", note: "Paraphrase + problem-solve" },
+  ]}
+/>
+
+## When to use / when to avoid
+
+- **Use this flow** for missed commitments, recurring PR friction, role confusion, or stakeholder pushback.
+- **Escalate immediately instead** for harassment, discrimination, or security policy violations—follow your organization's HR or security incident process.
+
+## Pros / Cons
+
+- **Pros:** Lowers defensiveness, surfaces hidden constraints (like changed specs or unshared blockers), and creates clear accountability.
+- **Cons:** Takes 15–30 minutes of live focus; cannot be rushed in passing between meetings.
+
+## Relations
+
+- Uses [Giving and Receiving Feedback](/docs/communication/giving-and-receiving-feedback) for the observation step.
+- Connects to [Team Conflict and Trust](/docs/communication/team-conflict-and-trust) and [Communication and Active Listening](/docs/leadership/communication-and-listening).
+
+<KeyTakeaways
+  items={[
+    "Prepare by separating observed facts from assumptions before the meeting.",
+    "Open with the shared goal so the conversation feels collaborative, not adversarial.",
+    "Listen and paraphrase their perspective before proposing a fix.",
+    "Always end with one written next step, owner, and follow-up date.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "Why should you paraphrase the other person's point before proposing a solution?",
+    options: [
+      { label: "It confirms you understood their real constraint and lowers defensiveness", description: "Solving the wrong problem wastes time and breeds frustration.", correct: true },
+      { label: "It proves you memorized their exact words", description: "Paraphrasing captures meaning, not word-for-word repetition." },
+      { label: "It lets you skip agreeing on next steps", description: "You still need a clear owner and date at the end." }
+    ]
+  },
+  {
+    question: "Where should a difficult conversation about a teammate's repeated missed deadlines happen?",
+    options: [
+      { label: "In a private 1:1 call or meeting, never a public Slack channel", description: "Private settings protect dignity and encourage honest dialogue.", correct: true },
+      { label: "In the #engineering-general channel", description: "Public callouts trigger defensiveness and damage trust." },
+      { label: "Only in a quarterly survey", description: "Waiting months lets the problem compound." }
+    ]
+  }
+]} />

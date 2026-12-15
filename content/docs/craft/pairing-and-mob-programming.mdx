@@ -1,0 +1,144 @@
+---
+title: "Pairing and Mob Programming"
+description: Use pair and mob programming deliberately for tricky designs, onboarding, and high-risk changes—with clear driver/navigator roles and timeboxes.
+updated: "2026-11-27"
+verified: "2026-11-27"
+kind: note
+type: how-to
+level: intermediate
+tags: [craft, pairing, mob-programming, collaboration]
+tested_with:
+  workflow: "Driver / Navigator"
+cards:
+  - q: "What are the two roles in pair programming?"
+    a: "The Driver writes the code at the keyboard while the Navigator thinks ahead about design, edge cases, and the next step."
+  - q: "When does pairing pay off most compared to solo coding?"
+    a: "On unfamiliar domains, complex debugging, risky migrations, and onboarding new teammates."
+  - q: "How often should the Driver and Navigator swap roles?"
+    a: "Every 15–25 minutes (or after each failing/passing test in ping-pong pairing) so both stay engaged."
+  - q: "What is the Navigator's #1 rule to avoid frustrating the Driver?"
+    a: "State intent and direction first rather than dictating every keystroke or syntax detail."
+related:
+  - craft/reviewing-a-pr
+  - craft/debugging-method
+  - communication/running-effective-meetings
+sources:
+  - title: "Martin Fowler: On Pair Programming"
+    url: https://martinfowler.com/articles/on-pair-programming.html
+  - title: "DORA: Continuous Delivery and Team Collaboration"
+    url: https://dora.dev/
+---
+
+## TL;DR
+
+Pair on high-uncertainty work—onboarding, tricky bugs, and core architecture—not routine CRUD. Use clear **Driver / Navigator** roles, swap every 15–25 minutes, and keep sessions timeboxed.
+
+<YouWillLearn
+  items={[
+    "Run effective Driver / Navigator and ping-pong pairing sessions",
+    "Know when pairing or mobbing beats solo coding (and when it does not)",
+    "Avoid common pairing traps like backseat typing and fatigue",
+  ]}
+/>
+
+<OnePicture
+  id="pairing-roles-loop"
+  title="Driver and Navigator loop"
+  caption="The Driver focuses on the current edit; the Navigator watches edge cases and swaps every 20 minutes."
+  nodes={[
+    { id: "nav", label: "Navigator", subtitle: "Design & next step", category: "abstraction" },
+    { id: "drv", label: "Driver", subtitle: "Types current step", category: "service" },
+    { id: "test", label: "Test / Review", subtitle: "Continuous check", category: "data" },
+    { id: "swap", label: "Swap roles", subtitle: "Every 15-25 min", category: "concrete" },
+  ]}
+  edges={[
+    { from: "nav", to: "drv", kind: "request", label: "intent" },
+    { from: "drv", to: "test", kind: "request", label: "edit" },
+    { from: "test", to: "swap", kind: "request" },
+    { from: "swap", to: "nav", kind: "response", label: "rotate" },
+  ]}
+/>
+
+## Why it matters
+
+Asynchronous PR reviews catch bugs *after* you spent two days heading down the wrong design path. Pairing gives you continuous design review in real time and spreads system knowledge so no single engineer becomes a bottleneck.
+
+## Before and after: chaotic screen-share vs structured pairing
+
+- **Before (chaotic):** One person codes for 90 minutes while the other checks Slack silently, occasionally saying `"you missed a semicolon on line 42"`.
+- **After (structured ping-pong):**
+  1. **Agree on the goal** for the next 45 minutes (e.g., `"Finish idempotency check in webhook handler"`).
+  2. **Person A** writes a failing test for duplicate webhook delivery.
+  3. **Person B** takes the keyboard, makes the test pass, and writes the next failing test.
+  4. **Take a 5-minute break** at the 45-minute mark.
+
+```typescript
+// Driver writes the failing test first
+type LineItem = { priceCents: number };
+
+it('applies the bulk discount above ten items', () => {
+  const items = Array.from({ length: 11 }, (): LineItem => ({ priceCents: 100 }));
+  expect(totalCents(items)).toBe(990);
+});
+```
+
+```typescript
+// Navigator takes over and writes the smallest implementation that passes
+type LineItem = { priceCents: number };
+
+export function totalCents(items: LineItem[]): number {
+  const subtotal = items.reduce((sum, item) => sum + item.priceCents, 0);
+  return items.length > 10 ? Math.round(subtotal * 0.9) : subtotal;
+}
+```
+
+## When to pair, mob, or work solo
+
+| Mode | Best for | Avoid for |
+|---|---|---|
+| **Solo + PR review** | Well-understood tasks, boilerplate, clear tickets | High-risk migrations or unfamiliar critical paths |
+| **Pairing (2 people)** | Complex bugs, onboarding, tricky API design | Routine copy/CSS tweaks |
+| **Mob / Ensemble (3–5 people)** | Cross-team architecture, incident response, shared tooling setup | Multi-day routine feature work |
+
+## Gotchas
+
+- **Backseat driving:** Saying *"Type c-o-n-s-t, space..."* turns the Driver into a human keyboard. Describe the goal (*"Let's extract the validation into a guard clause"*) and give the Driver a few seconds to type.
+- **Never swapping:** If the senior engineer always drives, the junior engineer disengages. Put the less familiar person in the Driver seat more often.
+- **All-day pairing without breaks:** Pairing is intense. Cap focused sessions at 2–3 hours per day with explicit breaks.
+
+## Production checklist
+
+- [ ] Session starts with a clear goal and a 45–60 minute timebox.
+- [ ] Driver and Navigator roles are explicit and rotate every 15–25 minutes.
+- [ ] Both participants agree on breaks and solo follow-up tasks.
+- [ ] Commit messages credit co-authors if your team tracks pairing.
+
+<KeyTakeaways
+  items={[
+    "Use pairing for high-uncertainty work, debugging, and onboarding—not routine boilerplate.",
+    "Keep Driver (current code) and Navigator (bigger picture) roles distinct and rotate often.",
+    "Navigate by intent rather than dictating keystrokes.",
+    "Timebox sessions and take regular breaks to prevent burnout.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "In pair programming, what is the Navigator's primary job?",
+    options: [
+      { label: "Think ahead about design, edge cases, and the next step while the Driver writes code", description: "Separating tactical typing from strategic thinking catches bugs early.", correct: true },
+      { label: "Dictate every character and typo as the Driver types", description: "Micro-managing keystrokes frustrates the Driver." },
+      { label: "Stay silent until the PR is opened", description: "Active collaboration is the whole point of pairing." }
+    ]
+  },
+  {
+    question: "How can you keep both people engaged during a 1-hour pairing session?",
+    options: [
+      { label: "Swap Driver and Navigator roles every 15–25 minutes (or per test)", description: "Regular rotation prevents passive watching.", correct: true },
+      { label: "Have the most senior engineer drive the entire time", description: "Passive observers quickly tune out." },
+      { label: "Skip breaks and run for 4 hours straight", description: "Fatigue drops code quality fast." }
+    ]
+  }
+]} />

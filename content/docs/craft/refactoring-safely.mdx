@@ -1,0 +1,151 @@
+---
+title: "Refactoring Safely"
+description: Improve code structure in small, reversible steps backed by tests—without mixing behaviour changes into the same commit.
+updated: "2026-11-27"
+verified: "2026-11-27"
+kind: note
+type: how-to
+level: intermediate
+tags: [craft, refactoring, testing, maintainability]
+tested_with:
+  typescript: "5.x"
+  vitest: "5.x"
+cards:
+  - q: "What defines refactoring according to Martin Fowler?"
+    a: "Changing the internal structure of software to make it easier to understand and cheaper to modify without changing its observable behaviour."
+  - q: "Why should you separate refactoring commits from feature or bug-fix commits?"
+    a: "Mixing them makes diffs hard to review and makes git bisect or revert unsafe when a bug appears."
+  - q: "What should you do before refactoring code that has no tests?"
+    a: "Write a characterization test that locks down the current observable behaviour first, then refactor in small green steps."
+  - q: "What is the 'Strangler Fig' approach for replacing a large legacy module?"
+    a: "Build the new implementation beside the old one, route callers gradually behind a flag or interface, and delete the old code last."
+related:
+  - craft/functions-and-modules
+  - craft/naming-things
+  - process/testing-strategy
+sources:
+  - title: "Refactoring: Improving the Design of Existing Code (Martin Fowler, 2nd ed.)"
+    url: https://refactoring.com/
+  - title: "Google Engineering Practices: Small CLs"
+    url: https://google.github.io/eng-practices/review/developer/small-cls.html
+---
+
+## TL;DR
+
+Refactoring changes structure without changing behaviour. Lock down current behaviour with tests first, make small edits that keep tests green, and keep refactoring in its own commit separate from new features.
+
+<YouWillLearn
+  items={[
+    "Use characterization tests before touching untested legacy code",
+    "Apply small, reversible refactors instead of big-bang rewrites",
+    "Separate structural commits from behaviour-changing commits",
+  ]}
+/>
+
+<OnePicture
+  id="refactoring-loop-overview"
+  title="Safe refactoring cycle"
+  caption="Never refactor on red tests; take one small structural step and verify immediately."
+  nodes={[
+    { id: "test", label: "Green tests", subtitle: "Lock behaviour", category: "data" },
+    { id: "step", label: "Small edit", subtitle: "Rename / extract", category: "service" },
+    { id: "run", label: "Run suite", subtitle: "Verify unchanged", category: "concrete" },
+    { id: "commit", label: "Commit step", subtitle: "Reversible diff", category: "abstraction" },
+  ]}
+  edges={[
+    { from: "test", to: "step", kind: "request" },
+    { from: "step", to: "run", kind: "request" },
+    { from: "run", to: "commit", kind: "request", label: "pass" },
+    { from: "run", to: "step", kind: "error", label: "revert" },
+  ]}
+/>
+
+## Why it matters
+
+Big rewrites stall feature delivery and introduce subtle regressions because ten assumptions change at once. Small, test-backed refactors let you improve design every week with low risk.
+
+## Before and after: extract pure calculation
+
+Suppose you need to add a loyalty discount to an order handler that currently mixes database reads, tax math, and logging. First, extract the pure math without changing any output.
+
+```typescript
+// Before: pricing math is trapped inside async I/O
+async function submitOrder(orderId: string, db: DbClient): Promise<number> {
+  const order = await db.orders.findById(orderId);
+  const raw = order.items.reduce((s, i) => s + i.priceCents * i.qty, 0);
+  const discounted = order.coupon === 'SAVE10' ? Math.round(raw * 0.9) : raw;
+  const total = Math.round(discounted * 1.08);
+  await db.orders.markSubmitted(orderId, total);
+  return total;
+}
+```
+
+```typescript
+// After: pure calculation extracted and unit-tested; behaviour is identical
+export function calculateOrderTotalCents(
+  items: ReadonlyArray<{ priceCents: number; qty: number }>,
+  coupon: string | null,
+): number {
+  const subtotal = items.reduce((sum, item) => sum + item.priceCents * item.qty, 0);
+  const afterCoupon = coupon === 'SAVE10' ? Math.round(subtotal * 0.9) : subtotal;
+  return Math.round(afterCoupon * 1.08);
+}
+
+async function submitOrder(orderId: string, db: DbClient): Promise<number> {
+  const order = await db.orders.findById(orderId);
+  const total = calculateOrderTotalCents(order.items, order.coupon);
+  await db.orders.markSubmitted(orderId, total);
+  return total;
+}
+```
+
+## Five rules for safe refactoring
+
+1. **Start on green:** Never start refactoring while tests are failing.
+2. **Write a characterization test first:** If tests are missing, capture the current inputs and outputs (including quirks) before editing.
+3. **One refactor per step:** Rename a symbol, extract a helper, or move a file—run the suite after each step.
+4. **Separate structural and feature commits:** Reviewers can verify a pure refactor quickly when no business logic changed in the same PR.
+5. **Know when to revert:** If a small edit breaks three unrelated tests, `git checkout` the file and take a smaller step instead of patching forward.
+
+## Gotchas
+
+- **Sneaking in "quick fixes" mid-refactor:** Fixing a bug you noticed during a rename mixes two intents. Note it, finish the refactor commit, then fix the bug in the next commit.
+- **Over-abstracting too early:** Extracting an interface for a single implementation during cleanup adds indirection without solving a real problem.
+- **Formatting the whole file:** Running a formatter on untouched lines hides the actual structural change in `git diff`.
+
+## Production checklist
+
+- [ ] Tests pass before the first structural edit.
+- [ ] Observable inputs, outputs, and side effects are unchanged.
+- [ ] Refactoring lives in its own commit or PR, separate from new features.
+- [ ] Typecheck and full test suite pass after the final step.
+
+<KeyTakeaways
+  items={[
+    "Refactoring improves internal structure while keeping observable behaviour identical.",
+    "Write characterization tests before refactoring untested code.",
+    "Take small steps and run tests after every structural change.",
+    "Keep refactor commits separate from feature or bug-fix commits.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "You need to clean up a 200-line billing function that currently has no unit tests. What is the safest first step?",
+    options: [
+      { label: "Write characterization tests for its current outputs before editing", description: "Tests catch accidental behaviour changes during the refactor.", correct: true },
+      { label: "Rewrite the function from scratch in a new file", description: "Rewriting without tests risks missing hidden edge cases." },
+      { label: "Add a new feature at the same time to save time", description: "Mixing feature work and refactoring makes regressions hard to isolate." }
+    ]
+  },
+  {
+    question: "Why keep a refactoring commit separate from a feature commit?",
+    options: [
+      { label: "Reviewers can confirm no behaviour changed, and git revert/bisect stays clean", description: "Smaller, single-purpose diffs are faster and safer to review.", correct: true },
+      { label: "Git refuses to merge commits that touch more than two files", description: "Git has no such limit; this is an engineering hygiene rule." },
+      { label: "TypeScript compiles separate commits faster", description: "Commit boundaries do not affect TypeScript compilation speed." }
+    ]
+  }
+]} />

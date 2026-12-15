@@ -1,0 +1,128 @@
+---
+title: "Async Status Updates"
+description: Write standups, weekly project updates, and blocker alerts that keep teammates aligned without forcing another status meeting.
+updated: "2026-11-27"
+verified: "2026-11-27"
+kind: note
+type: how-to
+level: beginner
+tags: [communication, async, standup, status-updates]
+tested_with:
+  workflow: "Async Standup / Weekly RAG"
+cards:
+  - q: "What makes an async standup update actually useful to teammates?"
+    a: "Focusing on outcomes completed, the next milestone, and explicit blockers with who is needed—rather than listing every tiny task."
+  - q: "What do Green, Yellow, and Red mean in a RAG project update?"
+    a: "Green = on track for target date; Yellow = risk identified with a mitigation plan; Red = target date or scope will slip without a decision."
+  - q: "Why should a blocker update name both the impact and the specific person needed?"
+    a: "Saying 'blocked on API' leaves everyone assuming someone else will handle it; naming the owner and deadline unblocks work fast."
+  - q: "When should an async thread switch to a 10-minute call?"
+    a: "After 3 back-and-forth replies fail to resolve a disagreement or ambiguity."
+related:
+  - communication/writing-bottom-line-first
+  - leadership/communication-and-listening
+  - leadership/stakeholder-communication
+sources:
+  - title: "Google re:Work: Manager Communication"
+    url: https://rework.withgoogle.com/en/guides/managers-develop-and-support-your-team
+  - title: "Google Technical Writing One: Lists and Tables"
+    url: https://developers.google.com/tech-writing/one
+---
+
+## TL;DR
+
+Good async updates answer three questions in 30 seconds: **what moved, what is next, and where help is needed**. Put blockers and status (`GREEN / YELLOW / RED`) at the top so nobody has to read a wall of text to spot a risk.
+
+<YouWillLearn
+  items={[
+    "Write crisp daily standup updates focused on outcomes and blockers",
+    "Use a copyable Green/Yellow/Red weekly update template for stakeholders",
+    "Escalate blockers early with owner, impact, and deadline",
+  ]}
+/>
+
+<OnePicture
+  id="async-update-structure"
+  title="Anatomy of an async update"
+  caption="Lead with status and blockers; put completed details below."
+  nodes={[
+    { id: "stat", label: "Status / RAG", subtitle: "Green, Yellow, Red", category: "edge" },
+    { id: "block", label: "Blockers & asks", subtitle: "Owner + deadline", category: "abstraction" },
+    { id: "done", label: "Shipped / Next", subtitle: "Outcomes & ETA", category: "service" },
+    { id: "links", label: "Proof links", subtitle: "PRs & dashboards", category: "data" },
+  ]}
+  edges={[
+    { from: "stat", to: "block", kind: "request" },
+    { from: "block", to: "done", kind: "request" },
+    { from: "done", to: "links", kind: "request" },
+  ]}
+/>
+
+## Why it matters
+
+When async updates are vague (*"Working on auth"*), leads schedule daily check-in calls just to find out whether a launch is on track. Clear async writing buys back deep-work hours for the whole team.
+
+## Template 1: daily async standup
+
+<Template
+  title="Daily standup update"
+  text={"Done: Merged PR #214 (OAuth callback validation) and verified in staging.\nNext: Wiring rate limiting on /api/login (PR expected by 16:00).\nBlockers: Need @security to confirm max attempts per IP (5 vs 10) before merge."}
+/>
+
+## Template 2: weekly project update (RAG)
+
+<Template
+  title="Weekly RAG status update"
+  text={"Status: YELLOW — Checkout v2\n\nRisk / Blocker:\n- Tax webhook sandbox is returning 502s since Tuesday.\n\nDecision / Help needed:\n- Confirm fallback to flat-rate cache for Friday's internal beta (@product-lead by Thu 12:00).\n\nCompleted this week:\n- Cart persistence and Stripe test checkout merged.\n\nNext week:\n- Load test checkout endpoint and finish error alerts.\n\nTarget launch: Nov 30 (at risk by 2 days if sandbox stays down)."}
+/>
+
+## Before and after: vague vs actionable
+
+<Example
+  wrong="Still working on the billing migration. Hit a few issues with the test database. Will keep looking into it today."
+  right="Blocked on billing migration: local seed script fails on foreign key orders_user_id after yesterday's schema PR. @alex can you share the updated seed command? Otherwise I'll patch the seed script by 14:00."
+  reason="Names the exact failure, tags the person who can help, and states a fallback plan."
+/>
+
+## Gotchas
+
+- **Hiding Yellows until they turn Red:** Reporting Green for three weeks and suddenly announcing a 2-week slip destroys trust. Switch to Yellow the moment a dependency slips.
+- **Listing activity instead of progress:** *"Attended 3 meetings, read code"* tells teammates nothing. State what changed or what decision you reached.
+- **Endless Slack ping-pong:** If an async thread hits 4 replies without clarity, hop on a 10-minute call and post the summary back in the thread.
+
+## Production checklist
+
+- [ ] Daily update names outcomes, next milestone, and any blocker with an owner.
+- [ ] Weekly update opens with `GREEN`, `YELLOW`, or `RED` and the target date.
+- [ ] Every Yellow/Red status pairs the risk with a concrete decision or mitigation.
+- [ ] Relevant PRs, tickets, or dashboards are linked for readers who want depth.
+
+<KeyTakeaways
+  items={[
+    "Open async updates with status (Green/Yellow/Red) and blockers, not background.",
+    "State outcomes and next milestones instead of listing meetings attended.",
+    "Tag the exact owner and deadline whenever you are blocked.",
+    "Move from async text to a 10-minute call after 3 unresolved replies.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "When should a project status move from Green to Yellow?",
+    options: [
+      { label: "As soon as a risk or blocker appears that could slip the target date if unmitigated", description: "Early Yellow flags give stakeholders time to adjust scope or unblock you.", correct: true },
+      { label: "Only after the launch deadline has already passed", description: "That is too late—by then it is Red." },
+      { label: "Never, because stakeholders prefer good news", description: "Surprises at launch damage trust far more than early warnings." }
+    ]
+  },
+  {
+    question: "What makes a blocker line in a standup update actionable?",
+    options: [
+      { label: "Naming what is stuck, who can unblock it, and when you need an answer", description: "Turns a complaint into a clear request.", correct: true },
+      { label: "Writing 'Blocked on backend' with no details", description: "Nobody knows which endpoint or engineer is involved." },
+      { label: "Waiting until the next sprint retro to mention it", description: "Blockers should be raised immediately." }
+    ]
+  }
+]} />

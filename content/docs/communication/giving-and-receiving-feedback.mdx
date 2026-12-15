@@ -1,0 +1,143 @@
+---
+title: "Giving and Receiving Feedback"
+description: Deliver specific, non-defensive feedback using the Situation-Behavior-Impact (SBI) model, and receive feedback without shutting down.
+updated: "2026-11-27"
+verified: "2026-11-27"
+kind: note
+type: how-to
+level: beginner
+tags: [communication, feedback, sbi, teamwork]
+tested_with:
+  framework: "CCL SBI Model"
+cards:
+  - q: "What do the three letters in the SBI feedback model stand for?"
+    a: "Situation (when and where it happened), Behavior (what you directly observed), and Impact (what effect it had on the work or team)."
+  - q: "Why does SBI separate observable behavior from judgments about intent?"
+    a: "Describing observable actions instead of guessing motives reduces defensiveness and keeps the conversation factual."
+  - q: "How should you respond when receiving critical feedback you disagree with in the moment?"
+    a: "Thank the person, ask a clarifying question to make sure you understood, and take time to reflect before defending yourself."
+  - q: "Why should positive feedback also use the SBI structure?"
+    a: "Saying 'great job' is vague; naming the situation, behavior, and impact tells a teammate exactly what to repeat."
+related:
+  - communication/difficult-conversations
+  - leadership/coaching-feedback-growth
+  - craft/reviewing-a-pr
+sources:
+  - title: "Center for Creative Leadership: Using Situation-Behavior-Impact (SBI) to Understand Intent"
+    url: https://www.ccl.org/articles/leading-effectively-articles/closing-the-gap-between-intent-vs-impact-sbii/
+  - title: "Google re:Work: Guide to Developing and Supporting Your Team"
+    url: https://rework.withgoogle.com/en/guides/managers-develop-and-support-your-team
+---
+
+## TL;DR
+
+Use **Situation -> Behavior -> Impact (SBI)** so feedback stays factual and actionable instead of personal. When receiving feedback, listen first, ask for a concrete example, and avoid arguing in the first 30 seconds.
+
+<YouWillLearn
+  items={[
+    "Structure both constructive and positive feedback with Situation-Behavior-Impact",
+    "Replace personality labels with observable facts and team impact",
+    "Receive critical feedback calmly and turn it into a clear next step",
+  ]}
+/>
+
+<Flow
+  id="feedback-sbi"
+  title="SBI feedback conversation"
+  caption="Anchor on a concrete moment, describe what happened, explain the effect, and invite their view."
+  nodes={[
+    { id: "sit", label: "Situation", subtitle: "When & where", category: "client", rank: 0 },
+    { id: "beh", label: "Behavior", subtitle: "Observed action", category: "abstraction", rank: 1 },
+    { id: "imp", label: "Impact", subtitle: "Effect on work", category: "service", rank: 2 },
+    { id: "inv", label: "Next step", subtitle: "Ask & agree", category: "concrete", rank: 3 },
+  ]}
+  steps={[
+    { edge: "sit->beh", title: "Name the situation", text: "Anchor the feedback in a specific meeting, PR, or release window.", kind: "request", label: "1. Where" },
+    { edge: "beh->imp", title: "Describe behavior", text: "State only what you saw or heard—never guess someone's motive.", kind: "request", label: "2. What" },
+    { edge: "imp->inv", title: "Share the impact", text: "Explain how that action affected the team, timeline, or customer.", kind: "request", label: "3. Effect" },
+    { edge: "inv->sit", title: "Invite perspective", text: "Ask how they saw the moment and agree on one adjustment.", kind: "response", label: "4. Align" },
+  ]}
+/>
+
+## Why it matters
+
+Vague feedback (*"You need to communicate better"*) leaves people guessing what to change. Judgmental feedback (*"You don't care about deadlines"*) triggers an immediate argument. Specific, timely feedback helps engineers fix habits while trust stays intact.
+
+## Dialogue: SBI in a post-deploy check-in
+
+<Dialogue
+  title="1:1 feedback after a rushed merge"
+  speakers={["Alex (Lead)", "Sam (Engineer)"]}
+  lines={[
+    { speaker: "Alex (Lead)", text: "In yesterday's release prep (Situation), you merged the schema migration PR before staging checks finished (Behavior).", note: "Factual, zero blame" },
+    { speaker: "Alex (Lead)", text: "Because the migration locked the orders table, QA could not test checkout for 40 minutes (Impact)." },
+    { speaker: "Sam (Engineer)", text: "I thought staging was just flaky and wanted to unblock the release. I didn't realize the lock would block QA." },
+    { speaker: "Alex (Lead)", text: "Makes sense. Next time, let's wait for the staging migration check or ping QA before merging. Does that work?", note: "Agrees on next step" },
+  ]}
+/>
+
+## Sentence patterns for giving and receiving
+
+<PatternBank
+  title="Phrases that keep feedback safe and clear"
+  patterns={[
+    {
+      pattern: "During [situation], when you [behavior], the impact was [impact].",
+      example: "During today's design review, when you sketched the failure states on the board, the whole team spotted the race condition in five minutes.",
+      note: "Works equally well for praise and course correction",
+    },
+    {
+      pattern: "Thanks for flagging that. Can you walk me through one example so I make sure I follow?",
+      example: "Thanks for flagging that. Can you share one PR comment where my tone felt too abrupt?",
+      note: "Receiving feedback without getting defensive",
+    },
+    {
+      pattern: "Here is what I'll do differently next time: ___.",
+      example: "Here is what I'll do differently next time: I'll link the rollback command in the PR before requesting review.",
+      note: "Closes the loop with action",
+    },
+  ]}
+/>
+
+## Gotchas
+
+- **The "feedback sandwich":** Hiding a real concern between two fake compliments makes people distrust your praise and miss the actual point. Be direct and kind instead.
+- **Waiting for the annual review:** Feedback loses its context fast. Share it within 24–48 hours while both of you still remember the details.
+- **Public critique:** Praise in public; give corrective feedback in private.
+
+## Production checklist
+
+- [ ] Feedback is shared privately within 48 hours of the event.
+- [ ] Statement includes concrete Situation, observable Behavior, and real Impact.
+- [ ] No mind-reading ("you were lazy / didn't care").
+- [ ] Conversation ends with one clear next step.
+
+<KeyTakeaways
+  items={[
+    "Anchor feedback in Situation, observable Behavior, and concrete Impact (SBI).",
+    "Use SBI for positive feedback too so teammates know what to repeat.",
+    "When receiving feedback, thank the speaker and ask for an example before reacting.",
+    "Give corrective feedback promptly and privately.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "Which feedback statement follows the SBI model?",
+    options: [
+      { label: "'In this morning's standup, your update skipped the blocker on the auth API, so backend didn't know you were waiting on them.'", description: "Names the situation, observable behavior, and team impact without judging intent.", correct: true },
+      { label: "'You are disorganized in standups.'", description: "Labels the person rather than describing behavior." },
+      { label: "'You don't care about keeping backend informed.'", description: "Assumes intent instead of stating impact." }
+    ]
+  },
+  {
+    question: "What is the best immediate response when you receive unexpected critical feedback?",
+    options: [
+      { label: "Listen, thank them, and ask for a specific example to verify your understanding", description: "Buys thinking time and surfaces concrete facts.", correct: true },
+      { label: "Explain every reason why they are wrong right away", description: "Immediate defensiveness shuts down useful feedback." },
+      { label: "Ignore it completely", description: "Missing blind spots slows growth." }
+    ]
+  }
+]} />

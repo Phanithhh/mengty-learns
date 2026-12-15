@@ -1,0 +1,171 @@
+---
+title: "Git Workflow for Teams"
+description: Choose between trunk-based development and GitFlow based on release cadence, team size, and deployment model.
+updated: "2026-11-27"
+verified: "2026-11-27"
+kind: decision
+type: explanation
+level: intermediate
+tags: [craft, git, trunk-based, branching, ci-cd]
+tested_with:
+  git: "2.x"
+cards:
+  - q: "What is trunk-based development?"
+    a: "A workflow where developers merge small, short-lived branches (usually under 1–2 days) directly into a single main branch kept releasable at all times."
+  - q: "How do teams ship incomplete features safely in trunk-based development?"
+    a: "By wrapping unfinished code behind feature flags or branch-by-abstraction rather than keeping long-lived feature branches."
+  - q: "When does GitFlow (or release branches) still make sense?"
+    a: "When you must maintain multiple versioned releases in parallel, such as installed desktop software, mobile apps with store review, or on-prem appliances."
+  - q: "Why do long-lived feature branches slow teams down?"
+    a: "They accumulate merge conflicts and integration bugs that only surface days or weeks later when everyone merges at once."
+related:
+  - foundations/git-internals
+  - foundations/git-cheatsheet
+  - craft/writing-a-good-pr
+sources:
+  - title: "DORA: Trunk-based development"
+    url: https://dora.dev/capabilities/trunk-based-development/
+  - title: "Git Documentation: Branching Workflows"
+    url: https://git-scm.com/book/en/v2/Git-Branching-Branching-Workflows
+---
+
+## TL;DR
+
+Default to **trunk-based development** (short-lived branches merged daily into `main`) for web apps and services. Use **release branches / GitFlow** only when you support multiple shipped versions in the wild at the same time.
+
+<YouWillLearn
+  items={[
+    "Compare trunk-based development against GitFlow on merge risk and release speed",
+    "Decide which branching model fits your deployment target",
+    "Keep main releasable using feature flags and small PRs",
+  ]}
+/>
+
+<DecisionTree
+  id="git-workflow-tree"
+  title="Which Git workflow fits your team?"
+  caption="Base your branching model on how you ship and support releases."
+  start="q1"
+  nodes={[
+    {
+      id: "q1",
+      label: "Multi-version?",
+      question: "Do you maintain multiple shipped versions at once (mobile, on-prem, SDKs)?",
+      yes: "release",
+      no: "q2",
+    },
+    {
+      id: "q2",
+      label: "CI & flags?",
+      question: "Can you run automated tests on every PR and hide unfinished work behind flags?",
+      yes: "trunk",
+      no: "short",
+    },
+    {
+      id: "release",
+      label: "Release branches",
+      result: "Use trunk + short release branches (or GitFlow) so you can patch older supported versions.",
+    },
+    {
+      id: "trunk",
+      label: "Trunk-based",
+      result: "Use trunk-based development: merge small PRs into main daily and deploy from main.",
+    },
+    {
+      id: "short",
+      label: "Trunk + CI first",
+      result: "Start with short-lived branches into main while adding CI checks and basic feature flags.",
+    },
+  ]}
+/>
+
+## Why it matters
+
+Branching strategy controls how fast your team integrates work. Long-lived branches hide integration conflicts until release week, turning a normal Friday deploy into a multi-day merge marathon.
+
+## Side-by-side comparison
+
+| Dimension | Trunk-based development | GitFlow (`main` + `develop` + `release/*`) |
+|---|---|---|
+| Branch lifetime | Hours to 1–2 days | Days to weeks |
+| Merge conflicts | Small and frequent | Large and delayed |
+| Unfinished features | Hidden behind feature flags | Isolated on separate branches |
+| Best fit | SaaS, APIs, continuous delivery | Versioned SDKs, mobile apps, on-prem software |
+| CI requirement | Strong automated checks on every PR | Manual or scheduled release QA |
+
+## Before and after: branch habits
+
+- **Before (long-lived branch):** `feature/new-billing` runs for 3 weeks with 48 commits. Merging `main` into it triggers 19 conflict files across shared types.
+- **After (trunk-based):** Split the work into 4 small PRs merged over 4 days:
+  1. Add billing database table (unused yet).
+  2. Add billing service behind `ENABLE_NEW_BILLING=false`.
+  3. Wire UI behind the same flag and test in staging.
+  4. Turn the flag on for 10% -> 100% of users, then remove the old code.
+
+```typescript
+// Before: three weeks of work on feature/new-billing, merged all at once
+type BillingClient = { charge(id: string): Promise<void> };
+
+export async function chargeCustomer(id: string, next: BillingClient): Promise<void> {
+  return next.charge(id);
+}
+```
+
+```typescript
+// After: each slice lands on main behind a flag, so main stays releasable
+type BillingClient = { charge(id: string): Promise<void> };
+
+const newBillingEnabled = process.env.ENABLE_NEW_BILLING === 'true';
+
+export async function chargeCustomer(
+  id: string,
+  legacy: BillingClient,
+  next: BillingClient,
+): Promise<void> {
+  const client = newBillingEnabled ? next : legacy;
+  return client.charge(id);
+}
+```
+
+## Gotchas
+
+- **Trunk-based without CI:** Merging daily into `main` without automated lint, typecheck, and tests breaks `main` for the entire team.
+- **Forgetting to delete old feature flags:** Dead flags turn into permanent dead branches. Create a cleanup ticket whenever you add a flag.
+- **Cherry-pick chaos:** In release-branch setups, always fix bugs on `main` first and cherry-pick to the release branch—never fix only on the release branch and forget `main`.
+
+## Production checklist
+
+- [ ] `main` is protected: requires passing CI and at least one review.
+- [ ] Feature branches live for 1–2 days max before merging.
+- [ ] Unfinished features on `main` are guarded by config or feature flags.
+- [ ] Release tags (`vX.Y.Z`) are created from `main` or a dedicated release branch.
+
+<KeyTakeaways
+  items={[
+    "Trunk-based development keeps branches short-lived and reduces merge pain.",
+    "Use feature flags to merge incomplete work safely into main.",
+    "Reserve GitFlow or release branches for products supporting multiple live versions.",
+    "Automated CI on every PR is mandatory before adopting daily merges to main.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "How does trunk-based development handle a feature that takes two weeks to build?",
+    options: [
+      { label: "Merge small daily slices behind a feature flag until the feature is ready", description: "Keeps integration continuous without exposing unfinished UI.", correct: true },
+      { label: "Keep one branch open for two weeks without pulling main", description: "Long-lived branches cause painful merge conflicts." },
+      { label: "Disable CI until the feature is done", description: "Disabling CI risks breaking main for everyone." }
+    ]
+  },
+  {
+    question: "When is maintaining separate release branches justified?",
+    options: [
+      { label: "When customers run multiple older versions that still need security patches", description: "Mobile apps, SDKs, and on-prem software often need parallel version support.", correct: true },
+      { label: "When a web app deploys one version from main", description: "Single-version web apps are simpler with trunk-based development." },
+      { label: "When developers dislike running tests locally", description: "Branching models do not replace testing." }
+    ]
+  }
+]} />

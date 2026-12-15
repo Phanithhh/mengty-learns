@@ -1,0 +1,141 @@
+---
+title: "Writing a Good Pull Request"
+description: Keep PRs small, focused on one change, and documented with why, how to verify, and any rollback notes.
+updated: "2026-11-27"
+verified: "2026-11-27"
+kind: note
+type: how-to
+level: beginner
+tags: [craft, pull-requests, code-review, git]
+tested_with:
+  git: "2.x"
+cards:
+  - q: "Why are small pull requests reviewed faster and more thoroughly than large ones?"
+    a: "Reviewers can hold the full change in working memory, spot subtle bugs, and respond within hours instead of postponing a 1,000-line diff."
+  - q: "What three things should every pull request description answer?"
+    a: "Why the change is needed, what changed at a high level, and how the author verified it."
+  - q: "Why should you review your own diff before requesting review?"
+    a: "Self-review catches leftover debug logs, unrelated edits, and unclear names before a teammate spends time on them."
+  - q: "What is 'stacking' or splitting a large feature into small PRs?"
+    a: "Breaking one big task into sequential, independently reviewable PRs (schema, backend logic, UI) that each keep main green."
+related:
+  - craft/reviewing-a-pr
+  - craft/git-workflow-for-teams
+  - process/code-review
+sources:
+  - title: "Google Engineering Practices: Small CLs"
+    url: https://google.github.io/eng-practices/review/developer/small-cls.html
+  - title: "Google Engineering Practices: Writing Good CL Descriptions"
+    url: https://google.github.io/eng-practices/review/developer/cl-descriptions.html
+---
+
+## TL;DR
+
+Write small, single-purpose PRs that explain *why* the change exists and *how* you tested it. Self-review your diff first so reviewers focus on design and correctness, not cleanup.
+
+<YouWillLearn
+  items={[
+    "Scope each PR to one logical change so reviews finish quickly",
+    "Write clear PR descriptions covering why, what, and verification",
+    "Self-review your diff and guide reviewers through tricky files",
+  ]}
+/>
+
+<Flow
+  id="pr-lifecycle"
+  title="Pull request lifecycle"
+  caption="Author -> CI & Review -> Merge -> Deploy, with fast feedback loops."
+  nodes={[
+    { id: "author", label: "Author PR", subtitle: "Small diff + tests", category: "client", rank: 0 },
+    { id: "review", label: "Review & CI", subtitle: "Checks + feedback", category: "edge", rank: 1 },
+    { id: "merge", label: "Merge to main", subtitle: "Squash / rebase", category: "service", rank: 2 },
+    { id: "deploy", label: "Deploy", subtitle: "Verify in prod", category: "concrete", rank: 3 },
+  ]}
+  steps={[
+    { edge: "author->review", title: "Open a focused PR", text: "Self-review the diff, write why and how it was tested, and request review.", kind: "request", label: "open PR" },
+    { edge: "review->author", title: "Address feedback", text: "Reply to comments clearly and push small follow-up commits.", kind: "response", label: "revise" },
+    { edge: "review->merge", title: "Approve and merge", text: "Once CI is green and comments are resolved, merge into main.", kind: "request", label: "approve" },
+    { edge: "merge->deploy", title: "Ship and observe", text: "CI builds main, deploys, and monitors logs or metrics.", kind: "request", label: "ship" },
+  ]}
+/>
+
+## Why it matters
+
+A 1,200-line PR sits untouched in the review queue for days because nobody has an unbroken hour to read it. A 150-line PR with a clear description gets reviewed between meetings and catches bugs before they merge.
+
+## Before and after: PR description
+
+- **Before:**
+  > `fix bug`
+  > `updated checkout.ts and tests`
+
+- **After:**
+  > **Why:** Coupon discounts were applied after tax, so discounted orders were overcharged.
+  > **What:** Moved `applyCoupon` before `calculateTax` in `calculateOrderTotalCents` and added a regression test.
+  > **Verified:** `pnpm test` (unit test for `SAVE10` + tax) and manual check on staging checkout.
+
+## Copyable PR checklist
+
+```markdown
+## Why
+<!-- Link the issue or describe the user/system problem. -->
+
+## What changed
+- 
+
+## How it was verified
+- [ ] Unit / integration tests pass (`pnpm test`)
+- [ ] Typecheck and lint pass (`pnpm lint && pnpm typecheck`)
+- [ ] Tested manually (attach screenshot if UI changed)
+```
+
+## Split large changes cleanly
+
+When a feature needs 800 lines, split it into safe steps:
+
+1. **PR 1:** Database migration or schema change (backward-compatible).
+2. **PR 2:** Pure domain logic and unit tests.
+3. **PR 3:** API route or UI wiring behind a feature flag.
+
+## Gotchas
+
+- **Drive-by formatting:** Auto-formatting unrelated files in your PR buries the real diff. Format only the lines you touched.
+- **Unanswered reviewer questions:** If a reviewer asks why you chose approach A over B, answer in the PR *and* add a short code comment if future readers would wonder the same thing.
+- **Draft vs Ready:** Open a Draft PR early if you want architecture feedback before writing every test.
+
+## Production checklist
+
+- [ ] PR covers one logical change (not a feature plus an unrelated refactor).
+- [ ] Author reviewed every line of `git diff` before assigning reviewers.
+- [ ] Description states *why*, *what*, and *how it was tested*.
+- [ ] CI checks are green before pinging reviewers.
+
+<KeyTakeaways
+  items={[
+    "Keep PRs small and single-purpose so reviewers can spot real bugs quickly.",
+    "Explain why the change exists and how you verified it in the PR description.",
+    "Self-review your own diff to catch debug code and drive-by edits first.",
+    "Split large features into small, sequential PRs that each keep main healthy.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "What is the most important information to include in a PR description?",
+    options: [
+      { label: "Why the change is needed, what changed, and how it was verified", description: "Reviewers can read the diff for syntax, but need context for intent and testing.", correct: true },
+      { label: "A copy of every file path touched", description: "GitHub/GitLab already lists modified files." },
+      { label: "Only the ticket number with no summary", description: "Reviewers should not have to open three tabs to understand the PR." }
+    ]
+  },
+  {
+    question: "Why should you self-review your PR diff before requesting a teammate's review?",
+    options: [
+      { label: "To catch leftover debug logs, missing tests, and unrelated edits first", description: "Saves reviewer time and speeds up approval.", correct: true },
+      { label: "Because Git requires the author to approve their own PR", description: "Git does not require self-approval." },
+      { label: "To skip running the test suite", description: "Self-review complements automated tests; it never replaces them." }
+    ]
+  }
+]} />
