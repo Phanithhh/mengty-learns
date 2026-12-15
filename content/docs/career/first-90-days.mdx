@@ -1,0 +1,112 @@
+---
+title: "First 90 days as a software engineer"
+description: "A structured 90‑day plan for starting a new engineering role, from listening and learning to shipping your first independent feature."
+kind: note
+type: how-to
+level: intermediate
+tags: [career, onboarding, engineering]
+updated: "2026-11-28"
+status: stable
+cards:
+  - q: "What should be your primary focus in your first 30 days?"
+    a: "Listening, learning the codebase, setting up your dev environment, and meeting team members."
+  - q: "When should you expect to ship your first small PR?"
+    a: "Usually within the first two weeks—a documentation fix or small bug fix to learn the deployment pipeline."
+  - q: "What is the goal of the second 30 days (days 31–60)?"
+    a: "Taking on medium tasks independently, understanding system architecture, and pairing with teammates."
+  - q: "What defines success by day 90?"
+    a: "Owning a feature or service end‑to‑end, participating in on‑call, and contributing to team planning."
+related:
+  - career/take-home-assignments
+  - career/negotiating-an-offer
+  - career/growing-mid-to-senior
+sources:
+  - title: "The First 90 Days (Michael Watkins)"
+    url: https://store.hbr.org/product/the-first-90-days-updated-and-expanded-proven-strategies-for-getting-up-to-speed-faster-and-smarter/11323
+  - title: "Google Engineering Onboarding Guide"
+    url: https://sre.google/sre-book/accelerating-sre-on-call/
+  - title: "Tech Interview Handbook: Onboarding"
+    url: https://www.techinterviewhandbook.org/
+---
+
+## TL;DR
+
+Your first 90 days set the trajectory for your career at a new company. Split the time into three phases: learn the ropes (days 1–30), contribute independently (days 31–60), and own a feature end‑to‑end (days 61–90).
+
+## You will learn
+
+<YouWillLearn
+  items={[
+    "Structure your first 90 days into three clear 30‑day phases",
+    "Ship your first small PR within the first two weeks",
+    "Transition from learning the codebase to owning a feature end‑to‑end",
+  ]}
+/>
+
+## 1. The OnePicture overview
+
+<OnePicture
+  id="career-ninety-days-flow"
+  title="First 90 days roadmap"
+  caption="Three 30‑day phases from onboarding to independent ownership."
+  nodes={[
+    { id: 'days30', label: 'Days 1–30', subtitle: 'Learn and listen', category: 'client', rank: 0, order: 0 },
+    { id: 'days60', label: 'Days 31–60', subtitle: 'Contribute independently', category: 'service', rank: 1, order: 0 },
+    { id: 'days90', label: 'Days 61–90', subtitle: 'Own end‑to‑end', category: 'abstraction', rank: 2, order: 0 },
+  ]}
+  edges={[
+    { from: 'days30', to: 'days60', kind: 'request' },
+    { from: 'days60', to: 'days90', kind: 'request' },
+  ]}
+/>
+
+| Days | Phase | Focus |
+|---|---|---|
+| 1–30 | Learn | Set up dev environment, ship a tiny PR, meet the team |
+| 31–60 | Contribute | Take medium tickets, pair program, understand architecture |
+| 61–90 | Own | Own a feature end‑to‑end, join on‑call rotation, plan sprints |
+
+## 2. Days 1–30: Learn and listen
+
+- **Environment setup**: get your laptop, access tokens, repo cloned, and local test suite passing by day three.
+- **First PR**: ship a documentation typo fix or a tiny bug within your first two weeks to learn the CI/CD pipeline.
+- **1on1s**: meet your manager, tech lead, and key teammates. Ask what success looks like for your role.
+
+## 3. Days 31–60: Contribute independently
+
+- Pick up medium‑sized backlog tickets with guidance from a mentor.
+- Attend architecture reviews and ask questions about why things are built a certain way.
+- Pair program with senior engineers to learn unwritten code conventions and testing patterns.
+
+## 4. Days 61–90: Own end‑to‑end
+
+- Take ownership of a feature or subsystem from design to deployment and monitoring.
+- Join the on‑call rotation (shadowing first, then primary).
+- Participate in sprint planning and estimation.
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "When should you aim to ship your first small PR in a new role?",
+    options: [
+      { label: "Within the first two weeks", description: "Tests the deployment pipeline and builds momentum.", correct: true },
+      { label: "By day 90", description: "Too late; waiting that long slows your onboarding.", correct: false },
+      { label: "Only after you have memorised the entire codebase", description: "You will never memorise the entire codebase.", correct: false }
+    ]
+  },
+  {
+    question: "What is the primary goal of your first 30 days?",
+    options: [
+      { label: "Learning, setting up your environment, and shipping a tiny fix", description: "Builds a foundation without burning out.", correct: true },
+      { label: "Redesigning the company's core architecture", description: "Too early; you do not yet know the context.", correct: false },
+      { label: "Managing other engineers", description: "Not expected in an individual contributor role.", correct: false }
+    ]
+  }
+]} />
+
+## Sources
+
+- [The First 90 Days (Michael Watkins)](https://store.hbr.org/product/the-first-90-days-updated-and-expanded-proven-strategies-for-getting-up-to-speed-faster-and-smarter/11323)
+- [Google Engineering Onboarding Guide](https://sre.google/sre-book/accelerating-sre-on-call/)
+- [Tech Interview Handbook: Onboarding](https://www.techinterviewhandbook.org/)

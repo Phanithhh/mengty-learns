@@ -1,0 +1,160 @@
+---
+title: "The engineering interview loop"
+description: "What each stage of a software interview measures, and how to prepare for the signal it looks for."
+kind: concept
+type: explanation
+level: beginner
+tags: [career, interviews, hiring, preparation]
+updated: "2026-11-28"
+status: stable
+cards:
+  - q: "What does a coding interview measure that a resume cannot?"
+    a: "How you turn an ambiguous problem into working code, including the questions you ask, the tests you write, and how you handle a bug."
+  - q: "Why does a system design interview ask about trade-offs instead of one correct answer?"
+    a: "Real systems have no single correct design; interviewers want to see how you weigh consistency, latency, cost, and operational load."
+  - q: "What is the difference between a recruiter screen and a hiring manager screen?"
+    a: "A recruiter screen checks fit, timeline, and compensation range; a hiring manager screen checks experience and scope against the role."
+  - q: "What should you do when an interviewer gives a hint?"
+    a: "Treat it as new evidence, say what it changes, and update your approach out loud instead of silently switching."
+related:
+  - career/resume-for-engineers
+  - career/behavioral-star
+  - career/coding-interview-patterns
+  - career/system-design-framework
+sources:
+  - title: "Tech Interview Handbook"
+    url: https://www.techinterviewhandbook.org/
+  - title: "interviewing.io: System Design Interview Guide"
+    url: https://interviewing.io/guides/system-design-interview
+  - title: "The System Design Primer"
+    url: https://github.com/donnemartin/system-design-primer
+---
+
+## TL;DR
+
+An engineering loop is a set of independent samples. Each stage looks for a different signal: communication, coding, design, collaboration, and scope. Prepare for the signal, not for a script.
+
+## You will learn
+
+<YouWillLearn
+  items={[
+    "Map each interview stage to the signal it collects",
+    "Prepare evidence for the level you are targeting",
+    "Run a two-week plan that covers all stages",
+  ]}
+/>
+
+## 1. What the loop is for
+
+A company is making an expensive bet: it will pay you for years and trust you with production systems. The loop reduces that risk by sampling your work from several angles.
+
+The stages differ by company, but the signals are stable:
+
+| Stage | Signal it collects | What good evidence looks like |
+|---|---|---|
+| Recruiter screen | Fit, timeline, compensation range | A clear summary of your last role and what you want next |
+| Hiring manager screen | Scope and ownership | One project where you made the technical call |
+| Coding interview | Problem solving in code | Correct code, tests, and calm debugging |
+| System design | Reasoning about trade-offs | Requirements, estimates, components, failure modes |
+| Behavioural | How you work with people | Specific stories with your actions and results |
+
+A strong answer in one stage cannot compensate for a missing signal in another. That is why preparation has to be spread across the loop.
+
+## 2. The five stages
+
+<Flow
+  id="career-interview-loop"
+  title="A typical engineering interview loop"
+  nodes={[
+    { id: 'screen', label: 'Recruiter screen', subtitle: 'Fit and basics', icon: 'user', category: 'client', rank: 0, order: 0 },
+    { id: 'coding', label: 'Coding', subtitle: 'Problem solving', icon: 'service', category: 'service', rank: 1, order: 0 },
+    { id: 'design', label: 'System design', subtitle: 'Trade-offs', icon: 'interface', category: 'abstraction', rank: 2, order: 0 },
+    { id: 'behavioral', label: 'Behavioural', subtitle: 'Past behaviour', icon: 'user', category: 'client', rank: 3, order: 0 },
+    { id: 'offer', label: 'Offer', subtitle: 'Level and package', icon: 'service', category: 'concrete', rank: 4, order: 0 },
+  ]}
+  steps={[
+    { edge: 'screen->coding', title: 'Move to technical stages', text: 'A strong screen sends you to the technical stages with a clear role and level.' },
+    { edge: 'coding->design', title: 'Test design judgement', text: 'Coding shows how you write code; design shows how you reason about systems.' },
+    { edge: 'design->behavioral', title: 'Test collaboration', text: 'Behavioural questions check how you work with people when the work is hard.' },
+    { edge: 'behavioral->offer', title: 'Debrief and decide', text: 'Interviewers compare evidence against the level, then the company makes an offer.' },
+  ]}
+/>
+
+## 3. How interviewers decide
+
+Interviewers usually write a scorecard immediately after each stage. The scorecard records what you did, not how you made them feel. A debrief then compares those notes with the level the team needs.
+
+Three habits make your evidence easy to score:
+
+1. **Say your reasoning.** A correct answer with no explanation is hard to score. An imperfect answer with clear reasoning shows how you will behave on the job.
+2. **Use specific examples.** "We improved reliability" is not evidence. "I added a retry budget and a circuit breaker to the payments client, which removed the timeout cascade" is.
+3. **Name your part.** Interviewers are hiring you, not your old team. Use "I" for your actions and "we" for the team context.
+
+## 4. A recruiter screen, in practice
+
+<Dialogue
+  title="Recruiter screen"
+  speakers={["Recruiter", "Candidate"]}
+  lines={[
+    { speaker: "Recruiter", text: "What are you looking for in your next role?" },
+    { speaker: "Candidate", text: "I want to own a service end to end. At my last job I led the migration from cron jobs to a queue, and I want more of that scope.", note: "A concrete example plus a clear goal." },
+    { speaker: "Recruiter", text: "What compensation range are you considering?" },
+    { speaker: "Candidate", text: "I am targeting the range for a senior engineer in this market. I would rather align on level and scope first, then discuss the package." },
+    { speaker: "Recruiter", text: "That works. The loop has a coding stage, a design stage, and a behavioural stage. Does that match your experience?" },
+    { speaker: "Candidate", text: "Yes. I have run design reviews and mentored two juniors, so the behavioural stage should give me room to show that." },
+  ]}
+/>
+
+## 5. A two-week preparation plan
+
+Two weeks is enough if the plan is specific. The goal is not to memorize answers; it is to make your evidence easy to find under pressure.
+
+<Template
+  title="Two-week interview preparation plan"
+  text={"Week 1, days 1-3: rewrite your resume and pick 10 stories for the story bank.\nWeek 1, days 4-5: solve 6 coding problems out loud, one per pattern.\nWeek 1, weekend: run one 45-minute system design mock and write down where you got stuck.\nWeek 2, days 1-2: fix the two weakest stages from the mock.\nWeek 2, days 3-4: rehearse 5 behavioural answers with a timer.\nWeek 2, day 5: rest, re-read your resume, and prepare 3 questions for each interviewer."}
+/>
+
+## Gotchas
+
+- **Preparing only for coding.** Senior loops fail more often on design and behavioural evidence than on code.
+- **Rehearsing word for word.** A memorized answer breaks when the interviewer asks a follow-up. Rehearse the structure, not the script.
+- **Ignoring the level.** The same story can read as mid-level or senior depending on the scope you claim. Know what the role expects.
+- **Skipping your questions.** The questions you ask are part of the signal. Ask about on-call, ownership, and how decisions get made.
+
+## Key takeaways
+
+<KeyTakeaways
+  items={[
+    "Each stage collects a different signal; prepare all five, not just coding.",
+    "Scorecards reward specific actions and clear reasoning, not confident phrasing.",
+    "Use a two-week plan that ends with mocks and rest, not last-minute cramming.",
+    "Ask questions that reveal how the team works, because they are part of the interview.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "You finish a coding problem early. What is the strongest next move?",
+    options: [
+      { label: "Walk through edge cases and add tests", description: "Shows judgement about correctness and gives the interviewer more evidence.", correct: true },
+      { label: "Say you are done and wait silently", description: "Wastes a chance to show how you verify your own work." },
+      { label: "Rewrite the solution in a second language", description: "Adds little signal and may look like padding." }
+    ]
+  },
+  {
+    question: "An interviewer asks about a conflict on your team. Which answer gives the best evidence?",
+    options: [
+      { label: "Describe the disagreement, what you said, and what changed", description: "Specific actions and a result are easy to score against the level.", correct: true },
+      { label: "Say your team never has conflicts", description: "Avoids the question and gives no evidence about how you handle disagreement." },
+      { label: "Explain the other person was wrong", description: "Focuses on blame instead of your behaviour and the outcome." }
+    ]
+  }
+]} />
+
+## Sources
+
+- [Tech Interview Handbook](https://www.techinterviewhandbook.org/)
+- [interviewing.io: System Design Interview Guide](https://interviewing.io/guides/system-design-interview)
+- [The System Design Primer](https://github.com/donnemartin/system-design-primer)

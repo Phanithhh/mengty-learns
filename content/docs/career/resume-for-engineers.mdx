@@ -1,0 +1,162 @@
+---
+title: "Resumes for engineers"
+description: "Write impact bullets that show what you changed, how you did it, and what improved."
+kind: note
+type: how-to
+level: beginner
+tags: [career, resume, writing, job-search]
+updated: "2026-11-28"
+status: stable
+cards:
+  - q: "What makes an engineering resume bullet strong?"
+    a: "It names the action, the mechanism, and a measurable result, so a reader can see the scope and the outcome."
+  - q: "Why should a resume list outcomes instead of responsibilities?"
+    a: "Responsibilities describe the job; outcomes describe what you personally changed, which is the evidence a hiring manager needs."
+  - q: "How long should an engineer with under ten years of experience keep a resume?"
+    a: "One page. Cut older or unrelated roles, and spend the space on the work that matches the role you want."
+  - q: "What should you do with a skill you used once, years ago?"
+    a: "Leave it out or mark it as familiar. A skill list is a promise that you can discuss the topic in an interview."
+related:
+  - career/interview-loop
+  - career/behavioral-star
+  - career/story-bank
+  - process/code-review
+sources:
+  - title: "Tech Interview Handbook: Resume Guide"
+    url: https://www.techinterviewhandbook.org/resume/
+  - title: "The Tech Resume Inside Out"
+    url: https://thetechresume.com/
+  - title: "Google Technical Writing"
+    url: https://developers.google.com/tech-writing
+---
+
+## TL;DR
+
+A resume is a one-page argument that you have already done the work the role needs. Write impact bullets, not job descriptions. Put the strongest evidence on the first screen.
+
+## You will learn
+
+<YouWillLearn
+  items={[
+    "Turn responsibilities into impact bullets",
+    "Structure a one-page engineering resume",
+    "Avoid the filters that reject strong candidates",
+  ]}
+/>
+
+## 1. What a resume is for
+
+A resume has one job: to earn a conversation. It is read by a recruiter, then by a hiring manager, then by an interview panel. Each reader scans for a different question.
+
+- The recruiter asks: does this person match the role and the level?
+- The hiring manager asks: has this person solved problems like ours?
+- The panel asks: is there enough here to justify an hour-long conversation?
+
+Everything on the page should help one of those readers answer yes.
+
+## 2. The resume funnel
+
+<OnePicture
+  id="career-resume-funnel"
+  title="How a resume moves through the hiring process"
+  caption="Each reader scans for a different signal; the strongest evidence should survive every scan."
+  nodes={[
+    { id: 'resume', label: 'Resume', subtitle: 'One page', category: 'client', rank: 0, order: 0 },
+    { id: 'recruiter', label: 'Recruiter', subtitle: 'Role and level', category: 'service', rank: 1, order: 0 },
+    { id: 'manager', label: 'Hiring manager', subtitle: 'Relevant evidence', category: 'service', rank: 2, order: 0 },
+    { id: 'interview', label: 'Interview', subtitle: 'Stories to explore', category: 'concrete', rank: 3, order: 0 },
+  ]}
+  edges={[
+    { from: 'resume', to: 'recruiter', kind: 'request' },
+    { from: 'recruiter', to: 'manager', kind: 'request' },
+    { from: 'manager', to: 'interview', kind: 'request' },
+  ]}
+/>
+
+## 3. Write impact bullets
+
+The strongest bullets follow a simple shape: **action, mechanism, result**. The action says what you did. The mechanism says how. The result says what changed for the user or the business.
+
+<Example
+  wrong="Worked on the payments service and helped with various backend tasks."
+  right="Cut checkout API p95 latency from 800 ms to 320 ms by caching currency rates and removing an N+1 query."
+  reason="The strong bullet names the action, the mechanism, and a measured result."
+/>
+
+The numbers above are placeholders. Use your own measurements, and say how you measured them if an interviewer asks.
+
+Three rules keep bullets honest:
+
+1. **Use a verb you can defend.** "Led", "designed", "migrated", and "reduced" are strong because they imply ownership.
+2. **Prefer a result to an activity.** "Ran a migration" is an activity. "Moved 40 services to the new queue with no dropped messages" is a result.
+3. **Keep one bullet to one idea.** If a bullet needs two sentences, it is probably two bullets.
+
+## 4. Structure the page
+
+| Section | What to include | What to leave out |
+|---|---|---|
+| Header | Name, email, GitHub, city or time zone | Full address, photo, date of birth |
+| Summary | One or two lines on your focus and level | Buzzwords and adjectives about yourself |
+| Experience | 3 to 5 bullets per recent role, newest first | Every task you ever performed |
+| Projects | 1 to 3 projects that show the skills the role needs | Tutorials with no users or outcome |
+| Skills | Languages and tools you can discuss | Skill bars and percentage ratings |
+| Education | Degree, school, year | Coursework from a decade ago |
+
+Order the sections so the strongest evidence appears first. A new graduate leads with projects and education. An experienced engineer leads with impact.
+
+## 5. Templates
+
+<Template
+  title="Impact bullet formula"
+  text={"Verb + what you changed + how you did it + measured result.\n\nExample: Reduced checkout API p95 latency from 800 ms to 320 ms by caching currency rates and removing an N+1 query.\nExample: Led a 6-service migration from cron jobs to a queue, cutting missed jobs from dozens per week to zero."}
+/>
+
+<Template
+  title="One-page resume skeleton"
+  text={"Name\nCity, time zone | email | GitHub | linkedin.com/in/you\n\nSUMMARY\nSenior backend engineer focused on payments and reliability. TypeScript, Go, PostgreSQL, Kubernetes.\n\nEXPERIENCE\nCompany, Role, Dates\n- Impact bullet with mechanism and result\n- Impact bullet with mechanism and result\n- Impact bullet with mechanism and result\n\nPROJECTS\nProject, stack, one line on the problem, one line on the result\n\nSKILLS\nLanguages: TypeScript, Go, SQL\nTools: PostgreSQL, Redis, Docker, Kubernetes\n\nEDUCATION\nDegree, School, Year"}
+/>
+
+## 6. Gotchas
+
+- **Duties instead of outcomes.** "Responsible for the API" tells the reader nothing about whether the API worked.
+- **Keyword stuffing.** A wall of tools invites questions you cannot answer. List what you can discuss.
+- **A second page with no new evidence.** If page two repeats older roles, cut it.
+- **Unreadable formatting.** Use a single column, a standard font, and a PDF. Fancy layouts break parsers and skimmers.
+
+## Key takeaways
+
+<KeyTakeaways
+  items={[
+    "Write action, mechanism, result; cut responsibilities that do not show change.",
+    "Keep the resume to one page until you have a decade of relevant work.",
+    "Put the strongest evidence where a quick scan will find it.",
+    "Only list skills you can defend in a follow-up conversation.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "Which bullet is stronger for a senior backend role?",
+    options: [
+      { label: "Reduced checkout p95 latency from 800 ms to 320 ms by caching currency rates", description: "Shows action, mechanism, and a measured result.", correct: true },
+      { label: "Responsible for the checkout service", description: "Describes a duty without evidence of impact." },
+      { label: "Worked with a great team on payments", description: "No personal action and no result." }
+    ]
+  },
+  {
+    question: "You used Terraform once in 2019. Should it go in the skills list?",
+    options: [
+      { label: "Only if you can discuss it in an interview", description: "A skills list is a promise that you can go deeper when asked.", correct: true },
+      { label: "Yes, because more keywords help pass filters", description: "Keywords you cannot defend create a bad interview." },
+      { label: "Yes, but in a separate section for old tools", description: "The reader still treats every listed skill as current." }
+    ]
+  }
+]} />
+
+## Sources
+
+- [Tech Interview Handbook: Resume Guide](https://www.techinterviewhandbook.org/resume/)
+- [The Tech Resume Inside Out](https://thetechresume.com/)
+- [Google Technical Writing](https://developers.google.com/tech-writing)

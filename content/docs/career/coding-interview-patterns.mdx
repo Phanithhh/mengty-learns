@@ -1,0 +1,255 @@
+---
+title: "Coding interview pattern map"
+description: "Recognise the problem shape first, then apply the pattern: two pointers, sliding window, BFS/DFS, DP, or a hash map."
+kind: cheatsheet
+type: reference
+level: intermediate
+tags: [career, interviews, algorithms, patterns]
+updated: "2026-11-28"
+status: stable
+cards:
+  - q: "What signal suggests a two-pointer solution?"
+    a: "The input is sorted or can be sorted, and the problem asks about a pair, a palindrome, or removing duplicates in place."
+  - q: "What signal suggests a sliding window?"
+    a: "The problem asks about a contiguous subarray or substring and a constraint such as the longest, shortest, or at most k."
+  - q: "When is BFS the right graph search?"
+    a: "When you need the shortest path in an unweighted graph or grid, because BFS visits nodes in distance order."
+  - q: "What two properties make a problem a DP candidate?"
+    a: "Overlapping subproblems and optimal substructure: the same smaller state repeats, and the best answer is built from best sub-answers."
+  - q: "What should you try first when the problem asks for a pair or a frequency count?"
+    a: "A hash map, which trades memory for an average O(1) lookup per element."
+related:
+  - career/think-aloud
+  - career/interview-loop
+  - career/system-design-framework
+  - process/testing-strategy
+sources:
+  - title: "Tech Interview Handbook: Coding Interview"
+    url: https://www.techinterviewhandbook.org/coding-interview-prep/
+  - title: "Grokking Algorithms"
+    url: https://www.manning.com/books/grokking-algorithms
+  - title: "Big-O Cheat Sheet"
+    url: https://www.bigocheatsheet.com/
+---
+
+## TL;DR
+
+Most coding interview problems are variations of five shapes: two pointers, sliding window, graph search, dynamic programming, and hash lookup. Identify the shape, state the complexity, then write the smallest correct code.
+
+## You will learn
+
+<YouWillLearn
+  items={[
+    "Pick a pattern from the problem statement",
+    "Write the three patterns that cover most questions",
+    "State time and space complexity without guessing",
+  ]}
+/>
+
+## 1. Ask the shape, not the topic
+
+Interview problems rarely announce their pattern. They describe a situation. Your job is to translate the situation into a shape:
+
+- "Sorted array" and "pair" usually mean two pointers.
+- "Contiguous subarray" and "longest" usually mean sliding window.
+- "Shortest path" in a grid or unweighted graph usually means BFS.
+- "Every possible path" or "islands" usually means DFS.
+- "Overlapping subproblems" and "minimum cost" usually mean DP.
+- "Have I seen this before?" usually means a hash map.
+
+## 2. Which pattern?
+
+<DecisionTree
+  id="career-pattern-tree"
+  title="Which coding pattern fits?"
+  caption="If the problem is neither a graph nor an overlapping-subproblem problem, start with a hash map."
+  start="sorted"
+  nodes={[
+    {
+      id: "sorted",
+      label: "Sorted input?",
+      question: "Is the input sorted, or can you sort it without breaking the answer?",
+      yes: "two",
+      no: "window",
+    },
+    {
+      id: "window",
+      label: "Contiguous range?",
+      question: "Does the problem ask about a contiguous subarray or substring?",
+      yes: "sliding",
+      no: "graph",
+    },
+    {
+      id: "graph",
+      label: "Graph or grid?",
+      question: "Is the input a graph, tree, or grid with neighbours?",
+      yes: "search",
+      no: "dp",
+    },
+    {
+      id: "two",
+      label: "Two pointers",
+      result: "Move one pointer from each end, or both in the same direction, and use the sorted order to skip work.",
+    },
+    {
+      id: "sliding",
+      label: "Sliding window",
+      result: "Grow the right edge, shrink the left edge while the constraint is violated, and track the best window.",
+    },
+    {
+      id: "search",
+      label: "BFS or DFS",
+      result: "Use BFS for shortest paths in unweighted graphs; use DFS for connectivity, cycles, and backtracking.",
+    },
+    {
+      id: "dp",
+      label: "DP",
+      result: "Define a state, write the recurrence, set the base case, and fill the table in dependency order.",
+    },
+  ]}
+/>
+
+## 3. The pattern table
+
+| Pattern | Signal in the question | Time | Space | Typical example |
+|---|---|---|---|---|
+| Two pointers | Sorted input, pair sum, palindrome, dedupe | O(n) | O(1) | Pair with a target sum |
+| Sliding window | Contiguous range, longest or shortest with a limit | O(n) | O(k) | Longest substring without repeats |
+| BFS | Shortest path, unweighted graph or grid | O(V + E) | O(V) | Shortest path in a maze |
+| DFS | Connectivity, cycles, all paths, backtracking | O(V + E) | O(V) | Count islands |
+| DP | Overlapping subproblems, optimal substructure | O(states x transitions) | O(states) | Minimum coin count |
+| Hash map | Seen before, frequency, complement | O(n) | O(n) | Two-sum on unsorted input |
+
+## 4. Three patterns in TypeScript
+
+### Two pointers: pair with a target sum
+
+```ts
+function hasPairWithSum(sorted: number[], target: number): boolean {
+  let left = 0;
+  let right = sorted.length - 1;
+
+  while (left < right) {
+    const sum = sorted[left] + sorted[right];
+    if (sum === target) return true;
+    if (sum < target) left += 1;
+    else right -= 1;
+  }
+
+  return false;
+}
+```
+
+The loop moves one pointer per step, so it is O(n) time and O(1) space. It only works because the array is sorted.
+
+### Sliding window: longest substring without repeats
+
+```ts
+function longestUniqueSubstring(s: string): number {
+  const lastSeen = new Map<string, number>();
+  let left = 0;
+  let best = 0;
+
+  for (let right = 0; right < s.length; right += 1) {
+    const ch = s[right];
+    const seenAt = lastSeen.get(ch);
+    if (seenAt !== undefined && seenAt >= left) left = seenAt + 1;
+    lastSeen.set(ch, right);
+    best = Math.max(best, right - left + 1);
+  }
+
+  return best;
+}
+```
+
+Each character enters and leaves the window once, so the total work is O(n). The map holds at most one entry per distinct character.
+
+### BFS: shortest path in a grid
+
+```ts
+function shortestPath(
+  grid: number[][],
+  start: [number, number],
+  goal: [number, number],
+): number {
+  const rows = grid.length;
+  const cols = grid[0].length;
+  const queue: Array<[number, number, number]> = [[start[0], start[1], 0]];
+  const seen = new Set<string>([`${start[0]},${start[1]}`]);
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+  while (queue.length > 0) {
+    const [r, c, dist] = queue.shift()!;
+    if (r === goal[0] && c === goal[1]) return dist;
+
+    for (const [dr, dc] of dirs) {
+      const nr = r + dr;
+      const nc = c + dc;
+      if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+      if (grid[nr][nc] === 1) continue;
+
+      const key = `${nr},${nc}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      queue.push([nr, nc, dist + 1]);
+    }
+  }
+
+  return -1;
+}
+```
+
+A grid cell is a node and each move is an edge. BFS visits cells in distance order, so the first time it reaches the goal is the shortest path.
+
+## 5. How to practise
+
+1. Solve one problem per pattern, out loud, before the interview.
+2. Write the complexity before you write the code, so the interviewer can correct you early.
+3. Re-solve each problem a week later from a blank page.
+4. Keep a list of the patterns you miss, not the problem names.
+
+## Gotchas
+
+- **Jumping to code.** Name the pattern and complexity first; it is easier to fix a plan than a half-written loop.
+- **Forcing a favourite pattern.** A sliding window does not fit a non-contiguous problem just because it worked last time.
+- **Ignoring the input contract.** Sorted, unique, and bounded inputs change which pattern is valid.
+- **Quoting complexity from memory.** Derive it from the loops and data structures you actually use.
+
+## Key takeaways
+
+<KeyTakeaways
+  items={[
+    "Translate the question into a shape before choosing an algorithm.",
+    "Two pointers needs order; sliding window needs a contiguous range.",
+    "BFS finds shortest paths in unweighted graphs; DFS explores structure.",
+    "DP needs overlapping subproblems and optimal substructure.",
+    "State the complexity from the code you wrote, not from a memorized list.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "The problem asks for the longest substring with at most two distinct characters. Which pattern fits?",
+    options: [
+      { label: "Sliding window", description: "A contiguous substring with a constraint on its contents.", correct: true },
+      { label: "Two pointers from both ends", description: "The substring is contiguous, but the answer is not a pair from the ends." },
+      { label: "BFS", description: "There is no graph or shortest-path structure." }
+    ]
+  },
+  {
+    question: "A problem asks for the shortest path in an unweighted grid. Why is BFS the right choice?",
+    options: [
+      { label: "BFS visits cells in distance order, so the first arrival is shortest", description: "That is the defining property of BFS on unweighted edges.", correct: true },
+      { label: "BFS uses less memory than DFS in every case", description: "BFS can use more memory because it stores a frontier." },
+      { label: "BFS sorts the grid first", description: "BFS does not sort anything." }
+    ]
+  }
+]} />
+
+## Sources
+
+- [Tech Interview Handbook: Coding Interview](https://www.techinterviewhandbook.org/coding-interview-prep/)
+- [Grokking Algorithms](https://www.manning.com/books/grokking-algorithms)
+- [Big-O Cheat Sheet](https://www.bigocheatsheet.com/)

@@ -1,5 +1,23 @@
 {
   "title": "Career & interviews",
   "icon": "career",
-  "pages": ["index"]
+  "pages": [
+    "index",
+    "interview-loop",
+    "resume-for-engineers",
+    "behavioral-star",
+    "story-bank",
+    "coding-interview-patterns",
+    "think-aloud",
+    "system-design-framework",
+    "back-of-envelope",
+    "system-design-url-shortener",
+    "devops-sre-interview",
+    "security-engineer-interview",
+    "frontend-interview",
+    "take-home-assignments",
+    "negotiating-an-offer",
+    "first-90-days",
+    "growing-mid-to-senior"
+  ]
 }

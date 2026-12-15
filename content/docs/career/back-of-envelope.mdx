@@ -1,0 +1,183 @@
+---
+title: "Back-of-envelope estimates"
+description: "Turn users, requests, and record sizes into QPS, storage, and bandwidth without pretending to be exact."
+kind: note
+type: how-to
+level: intermediate
+tags: [career, interviews, system-design, estimation]
+updated: "2026-11-28"
+status: stable
+cards:
+  - q: "What is the first step in a back-of-envelope estimate?"
+    a: "Write the assumptions: users, requests per user, record size, and retention. The arithmetic is only as good as the inputs."
+  - q: "How do you convert daily requests to average requests per second?"
+    a: "Divide by 86,400, the number of seconds in a day, then multiply by a peak factor for the busiest hour."
+  - q: "Why keep estimates to one or two significant figures?"
+    a: "The inputs are guesses, so extra precision is false confidence; the order of magnitude is what changes the design."
+  - q: "What is the difference between a byte and a bit in these estimates?"
+    a: "A byte is 8 bits; storage and record sizes are usually bytes, while network links are often quoted in bits per second."
+related:
+  - career/system-design-framework
+  - career/system-design-url-shortener
+  - architecture/caching-redis
+  - architecture/database-partitioning
+sources:
+  - title: "The System Design Primer: Back-of-the-envelope calculations"
+    url: https://github.com/donnemartin/system-design-primer
+  - title: "Latency numbers every programmer should know"
+    url: https://gist.github.com/jboner/2841832
+  - title: "Designing Data-Intensive Applications"
+    url: https://dataintensive.net/
+---
+
+## TL;DR
+
+An estimate is a short chain of assumptions: users, requests per user, record size, and retention. Convert to per-second numbers, add a peak factor, and round hard. The result should change a design decision, not win a maths prize.
+
+## You will learn
+
+<YouWillLearn
+  items={[
+    "Turn daily usage into QPS, storage, and bandwidth",
+    "Use planning numbers for latency and capacity",
+    "Keep assumptions visible and arithmetic honest",
+  ]}
+/>
+
+## 1. Why estimate at all
+
+A system design interview uses numbers to justify complexity. If the estimate says a single database can handle the load, adding a sharded cluster is unjustified. If it says the write rate is high, a queue or a different data model becomes part of the conversation.
+
+The goal is the right order of magnitude. Two significant figures are plenty.
+
+## 2. Planning numbers
+
+These are order-of-magnitude planning numbers, not benchmarks. Measure your own system before you make a decision.
+
+| Operation | Rough latency |
+|---|---|
+| L1 cache reference | about 1 ns |
+| Main memory reference | about 100 ns |
+| SSD random read | about 100 microseconds |
+| Same-datacenter round trip | about 0.5 ms |
+| Disk seek | about 10 ms |
+| Cross-continent round trip | about 150 ms |
+
+Use them to compare options. A design that makes ten cross-continent calls per request has a different latency budget from one that reads a local cache.
+
+## 3. The estimate chain
+
+<OnePicture
+  id="career-estimate-chain"
+  title="From usage assumptions to design numbers"
+  caption="Each step feeds the next; write the assumptions down so the arithmetic can be checked."
+  nodes={[
+    { id: 'users', label: 'Users', subtitle: 'Daily active', category: 'client', rank: 0, order: 0 },
+    { id: 'requests', label: 'Requests/s', subtitle: 'Average and peak', category: 'service', rank: 1, order: 0 },
+    { id: 'storage', label: 'Storage', subtitle: 'Record size x time', category: 'data', rank: 2, order: 0 },
+    { id: 'bandwidth', label: 'Bandwidth', subtitle: 'Bytes per second', category: 'network', rank: 3, order: 0 },
+  ]}
+  edges={[
+    { from: 'users', to: 'requests', kind: 'request' },
+    { from: 'requests', to: 'storage', kind: 'request' },
+    { from: 'requests', to: 'bandwidth', kind: 'request' },
+  ]}
+/>
+
+## 4. Worked example: a URL shortener
+
+Assume the following. These are interview assumptions, not measured traffic.
+
+- 100 million new links per day.
+- 10 reads for every write.
+- 500 bytes per record.
+- Keep links for 5 years.
+
+**Writes per second:** 100,000,000 / 86,400 is about 1,157. Round to about 1,200 writes per second.
+
+**Reads per second:** 10 times the writes is about 11,600 reads per second.
+
+**Peak:** multiply by 3 for the busiest hour. That is about 3,500 writes per second and 35,000 reads per second.
+
+**Storage:** 100 million links per day times 365 days times 5 years is about 182.5 billion links. At 500 bytes each, that is about 91 TB. Round to about 90 TB.
+
+**Key space:** 7 characters in base62 gives 62 to the power 7, about 3.5 trillion keys. That is far more than the 182.5 billion links, so 7 characters is enough for this retention window.
+
+The conclusion: reads dominate, so a read-through cache in front of the lookup store is justified. The write rate is modest for a single primary with a queue for async work.
+
+## 5. Worked example: a small API
+
+- 1 million daily active users.
+- 10 requests per user per day.
+- 2 KB per response.
+- 30 days of request logs at 1 KB per request.
+
+**Average QPS:** 10 million requests per day / 86,400 is about 116 requests per second.
+
+**Peak QPS:** 3 times the average is about 350 requests per second.
+
+**Bandwidth:** 350 requests per second times 2 KB is about 700 KB per second, or about 5.6 Mbps at peak.
+
+**Log storage:** 10 million requests per day times 1 KB is about 10 GB per day. Over 30 days, about 300 GB.
+
+The conclusion: a single service and a single database can handle this load. The log volume is the first thing that needs a retention policy.
+
+## 6. Keep the arithmetic honest
+
+- **Write the units.** Mixing per-day and per-second numbers is the most common error.
+- **Use 86,400 seconds per day.** It is close enough and easy to remember.
+- **Add a peak factor.** Average load rarely sizes a system; the busiest hour does.
+- **Round before you multiply.** 86,400 is about 100,000 for a quick check, then refine.
+- **Separate bytes and bits.** Storage is bytes; network links are often bits per second.
+
+## 7. Assumptions sheet
+
+<Template
+  title="Estimate assumptions"
+  text={"Users: ___\nRequests per user per day: ___\nAverage QPS = users x requests / 86,400 = ___\nPeak factor: ___ (usually 2 to 5)\nPeak QPS = average x peak factor = ___\nRecord size: ___ bytes\nRetention: ___ days\nStorage = writes per day x record size x retention days = ___\nBandwidth = peak QPS x response size = ___ bytes/s"}
+/>
+
+## Gotchas
+
+- **Precision without accuracy.** "11,574.07 reads per second" hides the fact that the 100 million input was a guess.
+- **Forgetting replication.** Three replicas means three times the storage and three times the write work.
+- **Ignoring indexes.** The index can be a large fraction of the data size.
+- **Skipping the peak.** A design that survives the average can still fall over on launch day.
+
+## Key takeaways
+
+<KeyTakeaways
+  items={[
+    "Write assumptions first; the arithmetic is only as good as the inputs.",
+    "Convert daily usage to QPS, then add a peak factor.",
+    "Storage is writes times record size times retention; replication multiplies it.",
+    "Round hard and use the estimate to justify or reject a design choice.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "A service gets 8.64 million requests per day. What is the average QPS?",
+    options: [
+      { label: "About 100", description: "8.64 million divided by 86,400 is 100.", correct: true },
+      { label: "About 1,000", description: "That would be 86.4 million requests per day." },
+      { label: "About 10", description: "That would be 864,000 requests per day." }
+    ]
+  },
+  {
+    question: "Why add a peak factor after computing average QPS?",
+    options: [
+      { label: "Systems must handle the busiest hour, not the average", description: "Capacity sized for the average will fail at peak.", correct: true },
+      { label: "It makes the estimate look more precise", description: "The peak factor is about safety, not presentation." },
+      { label: "It converts bytes to bits", description: "That is a unit conversion, not a peak factor." }
+    ]
+  }
+]} />
+
+## Sources
+
+- [The System Design Primer: Back-of-the-envelope calculations](https://github.com/donnemartin/system-design-primer)
+- [Latency numbers every programmer should know](https://gist.github.com/jboner/2841832)
+- [Designing Data-Intensive Applications](https://dataintensive.net/)
