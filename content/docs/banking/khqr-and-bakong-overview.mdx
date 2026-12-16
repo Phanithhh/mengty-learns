@@ -1,0 +1,133 @@
+---
+title: KHQR and Bakong, a backend developer's overview
+description: What dynamic KHQR payments involve on the merchant back end - QR with expiry, status checks by MD5, and the unknown-until-expired state - from NBC's public integration documents.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: concept
+type: explanation
+level: intermediate
+tags: [banking, payments, khqr, bakong, cambodia]
+cards:
+  - q: "What standard does KHQR follow?"
+    a: "The EMVCo QR code standard for payments."
+  - q: "How does a merchant back end learn that a dynamic KHQR was paid, per NBC's integration guide?"
+    a: "By checking the transaction status, for example by the MD5 hash of the QR string, until it is paid or the QR expires."
+  - q: "What does 'not found' mean before the QR expires?"
+    a: "Not paid yet. Keep checking. After expiry, mark it timed out and make a new QR."
+  - q: "What is the maximum QR timeout in NBC's 2021 integration guide?"
+    a: "It shall not exceed 10 minutes."
+related:
+  - banking/payment-states-and-timeouts
+  - banking/idempotency-keys
+  - banking/how-a-bank-system-fits-together
+sources:
+  - title: "Bakong (National Bank of Cambodia)"
+    url: https://bakong.nbc.gov.kh/
+  - title: "NBC: Bakong QR Payment Integration (PDF)"
+    url: https://bakong.nbc.gov.kh/download/KHQR/integration/QR%20Payment%20Integration.pdf
+---
+
+## TL;DR
+**Bakong** is the National Bank of Cambodia's payment system; **KHQR** is its QR standard, based on **EMVCo**.
+For a **dynamic** KHQR, the merchant back end makes a QR with a unique id and **expiry**, then **checks the status** until it is paid or expired. "Not found" before expiry means "not yet".
+
+## Intent
+<Intent>
+Understand the back-end shape of a QR payment so you can design it with the same state and timeout rules as any payment.
+</Intent>
+
+## Problem
+A customer scans a QR at checkout. The merchant system doesn't get the money directly; it has to find out whether the payment happened. Timing out too early, or treating "not found" as "failed", gives wrong answers at the till.
+
+## Solution
+From NBC's **Bakong QR Payment Integration** guide (v1.0.3, August 2021). Check the current documents before building anything; this is a summary, not an integration guide:
+
+| Topic | What the guide describes |
+|---|---|
+| QR | Dynamic KHQR, generated with the NBC SDK or on the merchant back end, with a unique transaction id and timestamp |
+| Expiry | Shown with the QR; the QR timeout shall not exceed 10 minutes |
+| Status check | `POST /v1/check_transaction_by_md5` with a bearer token and the MD5 of the QR string (also by hash) |
+| Answers | Success, failed, or not found |
+| Not found | Before expiry: keep checking. After expiry: mark timed out, issue a new QR |
+| Token | Expires after 90 days, with an email reminder 3 days before |
+| Money | Arrives in the Bakong account; crediting the bank's own account system is the bank's job |
+| Notifications | The third party's responsibility |
+
+The status check by MD5 applies to **dynamic** KHQR only.
+
+## Real-world analogy
+<Analogy>
+You hand a customer a numbered order ticket that expires in ten minutes, then keep looking at the board for that number. No number yet means not ready, not cancelled.
+</Analogy>
+
+## ▶ Flow: watch it work
+<Flow
+  id="khqr-overview"
+  title="Dynamic KHQR at checkout"
+  nodes={[
+    { id: 'shop', label: 'Merchant back end', subtitle: 'Makes QR, polls', icon: 'service', category: 'service', rank: 0, order: 0 },
+    { id: 'buyer', label: 'Customer app', subtitle: 'Any KHQR app', icon: 'user', category: 'client', rank: 1, order: 0 },
+    { id: 'bakong', label: 'Bakong', subtitle: 'Status API', icon: 'service', category: 'external', rank: 2, order: 0 },
+  ]}
+  steps={[
+    { edge: 'shop->buyer', title: 'Show dynamic QR', text: 'Unique id, amount, expiry within 10 minutes. Keep the MD5 of the QR string.', label: 'QR' },
+    { edge: 'shop->bakong', title: 'Check status', text: 'By MD5. Not found and not expired: wait and check again.', label: 'check' },
+    { edge: 'bakong->shop', title: 'Not found yet', text: 'Unknown, not failed.', kind: 'response', label: 'not found' },
+    { edge: 'buyer->bakong', title: 'Customer pays', text: 'The app scans and confirms.', label: 'pay' },
+    { edge: 'shop->bakong', title: 'Check again', text: 'Same MD5.', label: 'check' },
+    { edge: 'bakong->shop', title: 'Success', text: 'Mark the order paid, once. Expired with no success: time out and issue a new QR.', kind: 'response', label: 'success' },
+  ]}
+/>
+
+## Code
+The merchant-side states map onto [payment states](/docs/banking/payment-states-and-timeouts) (sketch, not run):
+
+```java
+enum QrPaymentStatus { WAITING, PAID, FAILED, EXPIRED }
+
+QrPaymentStatus onCheck(String answer, Instant now, Instant expiresAt) {
+    return switch (answer) {
+        case "success"   -> QrPaymentStatus.PAID;
+        case "failed"    -> QrPaymentStatus.FAILED;
+        case "not found" -> now.isBefore(expiresAt) ? QrPaymentStatus.WAITING : QrPaymentStatus.EXPIRED;
+        default          -> QrPaymentStatus.WAITING;    // unexpected answer: keep checking, alert
+    };
+}
+```
+
+Make marking an order paid **idempotent**: two status checks returning success must not ship two orders.
+
+## When you DON'T need this
+Static KHQR (a fixed shop QR where the customer types the amount) has no per-payment id to check by MD5. It needs other matching, such as the bank's notification or statement.
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "One national QR works across banks and wallets.",
+    "Clear rules: unique id, expiry, explicit status answers.",
+  ]}
+  cons={[
+    "Polling adds load and latency; back off sensibly.",
+    "Tokens expire every 90 days: monitor them, or checkout breaks.",
+    "The guide is from 2021; always confirm against current NBC documents.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'Payment states and timeouts', href: '/docs/banking/payment-states-and-timeouts', summary: 'The same unknown-then-check pattern in general.' },
+    { name: 'Idempotency keys', href: '/docs/banking/idempotency-keys', summary: 'Making the paid update happen once.' },
+  ]}
+/>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "Two minutes after showing a dynamic KHQR with a 5-minute expiry, the status check says 'not found'. What do you do?",
+    options: [
+      { label: "Keep checking: it is not paid yet, and not failed", description: "Only after expiry does it become a timeout.", correct: true },
+      { label: "Cancel the order", description: "The customer may be paying right now." }
+    ]
+  }
+]} />

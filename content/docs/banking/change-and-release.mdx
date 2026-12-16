@@ -1,0 +1,95 @@
+---
+title: Change and release in a bank
+description: How code reaches production in a regulated bank - separate environments, reviewed changes, tested and signed off, approved, with a rollback plan - mapped to a CI/CD pipeline.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: note
+type: how-to
+level: intermediate
+tags: [banking, release, ci-cd, change-management, compliance]
+cards:
+  - q: "What must a production change in a bank usually have before release?"
+    a: "A risk and impact analysis, documented tests with user sign-off, approval, and a backup and rollback plan."
+  - q: "Why can't the developer who wrote a change also deploy it alone?"
+    a: "Segregation of duties: one person shouldn't be able to write, approve and release a change by themselves."
+  - q: "What does code traceability mean in practice?"
+    a: "You can link any running version to its commit, review, tests, ticket and approval."
+related:
+  - banking/regulation-for-developers
+  - spring/flyway-migrations
+  - ci-cd/pipeline-anatomy
+sources:
+  - title: "NBC Technology Risk Management Guidelines 2026 (mirror)"
+    url: https://data.opendevelopmentcambodia.net/en/dataset/27b09d99-2577-49e7-a47e-ce2298c0c445/resource/befeafa2-8e1a-4eab-8ff3-b2c56237d8e0/download/national_bank_of_cambodia_tcrmg_2026.pdf
+  - title: "Jenkins: Pipeline"
+    url: https://www.jenkins.io/doc/book/pipeline/
+---
+
+## TL;DR
+Banks release less often and with more evidence: **separate environments**, **reviewed and tested** changes with **sign-off**, **approval**, and a **rollback plan**.
+A good pipeline produces that evidence automatically.
+
+<YouWillLearn items={[
+  "The controls a bank change usually passes",
+  "How each maps to a pipeline step",
+  "What to prepare as the developer",
+]} />
+
+## Why it matters
+Coming from a startup, "merge and deploy" feels normal. In a bank, NBC's TCRMG (January 2026) expects change-management controls (clauses 3.6.3–3.6.6 and 3.7.1–3.7.3). Knowing why saves frustration and shows maturity in interviews.
+
+## Mental model
+Every release answers: **what** changed, **who** reviewed and approved it, **how** it was tested, and **how** to undo it.
+
+## Do it
+
+| Control (TCRMG, paraphrased) | Pipeline evidence |
+|---|---|
+| 3.6.3 Risk and impact analysis | Change ticket with impact and affected systems |
+| 3.6.4 Tests documented, user sign-off | CI test reports; UAT sign-off attached to the ticket |
+| 3.6.5 Approval before production | Protected deploy job needing an approver |
+| 3.6.6 Backup and rollback plan | Database backup step; previous image kept; written rollback |
+| 3.7.1 Separate environments | Dev → test/UAT → production, separate credentials |
+| 3.7.2 Segregation of duties | Author can't approve own merge or deploy |
+| 3.7.3 Code traceability | Image tagged with commit; release notes link reviews |
+
+**A pipeline shape** (any CI tool; Jenkins is common in banks):
+
+1. Build, unit tests, static analysis, dependency scan.
+2. Integration tests (Testcontainers), container image tagged with the commit.
+3. Deploy to test; run migrations and smoke tests.
+4. UAT and sign-off.
+5. Change approval, then deploy to production in the agreed window.
+6. Smoke test; keep the previous version ready to roll back.
+
+**Your part as a developer:** small changes, migrations that work with the old and new version ([Flyway](/docs/spring/flyway-migrations)), a written rollback, and test evidence.
+
+## Gotchas
+- **"Rollback" for a migration** is often a forward fix. Say which in the plan.
+- **Hotfixes** still need review and an after-the-fact approval record.
+- **Config changes are changes**: limits and thresholds follow the same path ([maker-checker](/docs/banking/maker-checker)).
+- **Shared admin accounts** break traceability. Every action needs a named person.
+
+## Production checklist
+- [ ] Ticket with impact analysis linked to the merge request
+- [ ] Test reports and UAT sign-off attached
+- [ ] Approval by someone other than the author
+- [ ] Backup taken and rollback written before deploy
+- [ ] Running version traceable to its commit
+
+<KeyTakeaways items={[
+  "What changed, who approved, how tested, how to undo.",
+  "Let the pipeline produce the evidence.",
+  "Small, backward-compatible changes make all of it easier.",
+]} />
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "A developer has rights to merge and deploy their own change to production with no one else involved. Which control is missing?",
+    options: [
+      { label: "Segregation of duties", description: "Someone else must review and approve.", correct: true },
+      { label: "Separate environments", description: "That is about dev, test and production being apart." }
+    ]
+  }
+]} />

@@ -1,0 +1,106 @@
+---
+title: Maker-checker (four eyes)
+description: One person requests a sensitive change and a different person approves it, enforced by roles, the service and a database constraint.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: note
+type: how-to
+level: intermediate
+tags: [banking, maker-checker, authorization, controls]
+tested_with:
+  spring-boot: "4.2.0"
+  postgresql: "18 (postgres:18-alpine)"
+cards:
+  - q: "What is maker-checker?"
+    a: "A control where one person makes a request and a different person checks and approves it before it takes effect."
+  - q: "Name the three layers that stop self-approval in MiniBank."
+    a: "Roles (@PreAuthorize: only checkers may approve), the service (requester ≠ approver), and a CHECK constraint (decided_by <> requested_by)."
+  - q: "Why lock the request row when approving?"
+    a: "So two checkers approving at the same moment can't both apply it. The second sees 'already decided'."
+related:
+  - banking/audit-trail
+  - spring/security-filter-chain
+  - banking/change-and-release
+sources:
+  - title: "Spring Security: Method security"
+    url: https://docs.spring.io/spring-security/reference/servlet/authorization/method-security.html
+  - title: "OWASP Transaction Authorization Cheat Sheet"
+    url: https://cheatsheetseries.owasp.org/cheatsheets/Transaction_Authorization_Cheat_Sheet.html
+---
+
+## TL;DR
+Sensitive changes (limits, fees, reversals) need **two people**: a **maker** requests, a different **checker** approves.
+Enforce it three times: **roles**, the **service rule**, and a **database constraint**. Audit both steps.
+
+<YouWillLearn items={[
+  "Build a request-and-approve flow",
+  "Stop self-approval and double approval",
+  "Test each layer on its own",
+]} />
+
+## Why it matters
+One person alone shouldn't be able to raise a customer's limit and then move the money. NBC's TCRMG expects initiator and verifier to be different people for critical actions (clause 4.3.7).
+
+## Mental model
+A request is a row with a status: `PENDING → APPROVED` (or `REJECTED`). Only a different person with the checker role moves it, once.
+
+## Do it
+From `LimitChangeService`:
+
+```java
+@PreAuthorize("hasRole('LIMIT_MAKER')")
+@Transactional
+public UUID request(UUID customerId, Money newLimit, String maker) {
+    // insert limit_change with status PENDING and requested_by = maker; audit LIMIT_CHANGE_REQUEST
+}
+
+@PreAuthorize("hasRole('LIMIT_CHECKER')")
+@Transactional
+public void approve(UUID id, String checker) {
+    Change change = /* SELECT ... FROM limit_change WHERE id = ? FOR UPDATE */;
+    if (change.requestedBy().equals(checker))
+        throw new BusinessRuleException("same-person", "You can't approve your own request");    // 403
+    if (!change.status().equals("PENDING"))
+        throw new BusinessRuleException("already-decided", "This request was already decided"); // 409
+    // set APPROVED and decided_by, upsert customer_limit, audit LIMIT_CHANGE_APPROVE
+}
+```
+
+And in the schema: `CHECK (decided_by <> requested_by)`.
+
+**Tests** (`LimitChangeTest`, `AccessMatrixTest`):
+
+| Test | Proves |
+|---|---|
+| `nobodyApprovesTheirOwnRequest` | A person with both roles still can't approve their own request |
+| `aMakerCannotCallApprove` | `@PreAuthorize` refuses the maker role |
+| `theDatabaseAlsoRefusesSelfApproval` | A direct SQL insert with the same person in both columns hits the CHECK constraint |
+
+## Gotchas
+- **One person with both roles** is normal in small teams. The service rule, not the role, must stop self-approval.
+- **Approving a stale request**: show the checker the current value next to the requested one.
+- **Bulk approvals** tempt rubber-stamping. Keep them small and audited.
+- **Emergency bypass** paths need their own audit and after-the-fact review.
+
+## Production checklist
+- [ ] Maker and checker are separate roles, and the service compares the people
+- [ ] A database constraint backs the rule
+- [ ] Approval locks the request row
+- [ ] Both steps are audited with actor and time
+
+<KeyTakeaways items={[
+  "Two different people for every sensitive change.",
+  "Roles, service rule and constraint: three layers.",
+  "Lock on approve; audit both steps.",
+]} />
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "A user holds both LIMIT_MAKER and LIMIT_CHECKER and requests a change. Can they approve it?",
+    options: [
+      { label: "No: the service compares requester and approver, and the database refuses too", description: "Roles alone would allow it.", correct: true },
+      { label: "Yes: Chan has the checker role", description: "The role says what kind of action, not whose request." }
+    ]
+  }
+]} />

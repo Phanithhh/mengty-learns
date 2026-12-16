@@ -1,0 +1,145 @@
+---
+title: A safe money transfer, step by step
+description: The six steps of MiniBank's transfer - customer lock, idempotency, ownership, limits, ordered account locks, ledger and outbox - and the tests that prove each.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: concept
+type: explanation
+level: intermediate
+tags: [banking, transfers, concurrency, spring, interview]
+tested_with:
+  spring-boot: "4.2.0"
+  postgresql: "18 (postgres:18-alpine)"
+cards:
+  - q: "Why does MiniBank lock the customer row first?"
+    a: "So one customer's requests run one at a time. That protects the idempotency check and the daily limit from parallel requests."
+  - q: "Why are account ids looked up before the accounts are locked?"
+    a: "Loading entities before the lock can leave a stale balance in the persistence context."
+  - q: "What happens to the SMS when the transfer commits?"
+    a: "An outbox row written in the same transaction is sent later by a relay job, so it is only sent if the transfer committed."
+  - q: "Name three tests that prove the transfer is safe."
+    a: "100 parallel transfers never overdraw; opposite directions never deadlock; the same key 10 times moves money once."
+related:
+  - sql/lost-update-and-locks
+  - spring/transactional
+  - banking/idempotency-keys
+sources:
+  - title: "Spring Data JPA: Locking"
+    url: https://docs.spring.io/spring-data/jpa/reference/jpa/locking.html
+  - title: "PostgreSQL docs: Explicit locking"
+    url: https://www.postgresql.org/docs/current/explicit-locking.html
+  - title: "microservices.io: Transactional outbox"
+    url: https://microservices.io/patterns/data/transactional-outbox.html
+---
+
+## TL;DR
+One transaction: **lock the customer**, return an earlier result for a **repeated key**, check **ownership** and **limits**, **lock both accounts in id order**, debit and credit, write **two ledger entries, an audit record and an outbox event**.
+Nothing slow or remote happens inside.
+
+## Intent
+<Intent>
+Move money so that parallel requests, retries and crashes can never create, lose or double-spend it.
+</Intent>
+
+## Problem
+Each naive version has a tested failure: read-then-write loses updates ([lost updates](/docs/sql/lost-update-and-locks)), opposite lock order deadlocks ([deadlocks](/docs/sql/deadlocks)), loading before locking reads a stale balance ([persistence context](/docs/spring/jpa-persistence-context)), and a retried request pays twice ([idempotency keys](/docs/banking/idempotency-keys)).
+
+## Solution
+`TransferService.transfer`, in order:
+
+| Step | Does | Protects against |
+|---|---|---|
+| 1 | `SELECT ... FROM customer ... FOR UPDATE` | Parallel requests from one customer racing the limit and key checks |
+| 2 | Look up the idempotency key; return the first result | Double payment on retry |
+| 3 | Ids only: owned source account, target by number; refuse same account | BOLA; stale entities |
+| 4 | Step-up check, daily limit (Phnom Penh day; no limit row = refuse) | Large fraud; limit bypass across accounts |
+| 5 | Lock both accounts in id order; debit, credit | Overdraft; deadlock |
+| 6 | Insert transfer, two ledger entries, audit, outbox | Missing history; lost notifications |
+
+Outside it, `TransferUseCase` audits refusals in their own transaction, because the transfer's transaction has already rolled back.
+
+## Real-world analogy
+<Analogy>
+A teller first takes your ticket so you cannot be served at two counters at once, checks you have not already been served for this ticket, checks your ID and limits, opens both cash drawers in a fixed order, and writes the receipt and the book entry before closing them.
+</Analogy>
+
+## ▶ Flow: watch it work
+<Flow
+  id="safe-money-transfer"
+  title="Inside one transfer transaction"
+  nodes={[
+    { id: 'api', label: 'TransferUseCase', subtitle: 'Not transactional', icon: 'class', category: 'service', rank: 0, order: 0 },
+    { id: 'svc', label: 'TransferService', subtitle: '@Transactional', icon: 'class', category: 'service', rank: 1, order: 0 },
+    { id: 'cust', label: 'Customer row', subtitle: 'FOR UPDATE', icon: 'db', category: 'data', rank: 2, order: 0 },
+    { id: 'acct', label: 'Account rows', subtitle: 'Locked in id order', icon: 'db', category: 'data', rank: 3, order: 0 },
+    { id: 'ledger', label: 'History, outbox', subtitle: 'Append-only', icon: 'db', category: 'data', rank: 4, order: 0 },
+  ]}
+  steps={[
+    { edge: 'api->svc', title: 'Start the transaction', text: 'The proxy opens one transaction for all steps.', label: 'BEGIN' },
+    { edge: 'svc->cust', title: 'Serialise this customer', text: 'Then check the idempotency key, ownership, step-up and daily limit.', label: 'lock' },
+    { edge: 'cust->acct', title: 'Lock and move money', text: 'Lowest id first. Debit and credit the fresh balances.', label: 'lock' },
+    { edge: 'acct->ledger', title: 'Write history and notice', text: 'Transfer row, two ledger entries, one audit record, one outbox event.', label: 'INSERT' },
+    { edge: 'svc->api', title: 'COMMIT, return receipt', text: 'All or nothing. A refusal rolls back, and the use case audits it.', kind: 'response', label: 'COMMIT' },
+  ]}
+/>
+
+## Code
+The real method, trimmed (`TransferService`):
+
+```java
+@Transactional
+public TransferReceipt transfer(TransferCommand cmd, Caller caller) {
+    UUID customerId = lockCustomer(caller.subject());                          // 1
+    Optional<TransferReceipt> earlier = findEarlier(customerId, cmd);          // 2
+    if (earlier.isPresent()) return earlier.get();
+
+    UUID fromId = accounts.findOwnedId(cmd.fromAccountId(), caller.subject())  // 3
+            .orElseThrow(() -> new NotFoundException("account"));
+    UUID toId = accounts.findIdByAccountNo(cmd.toAccountNo())
+            .orElseThrow(() -> new NotFoundException("account"));
+    stepUp.check(cmd.amount(), caller);                                        // 4
+    checkDailyLimit(customerId, cmd.amount());
+
+    List<Account> locked = accounts.lockAllInIdOrder(List.of(fromId, toId));   // 5
+    pick(locked, fromId).debit(cmd.amount());
+    pick(locked, toId).credit(cmd.amount());
+
+    // 6: insertTransfer, insertEntry DEBIT, insertEntry CREDIT, audit.record, outbox.add
+}
+```
+
+**Tests that pass** (`TransferServiceTest`): 100 parallel transfers of 10.00 from 500.00 → exactly 50 succeed, balance 0.00, reconciliation clean; 60 transfers in opposite directions → all succeed; 40 customers paying one shop; the same key 10 times → one transfer; daily limit across two accounts; riel in whole units; a large amount needs a stronger login; and the whole flow as the restricted database role.
+
+## When you DON'T need this
+Moves between two accounts of the same customer can skip some steps (step-up, perhaps limits), but never the locks, the ledger or idempotency.
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "Every failure mode has a named step and a test.",
+    "One transaction keeps money, history and notification in step.",
+  ]}
+  cons={[
+    "The customer lock serialises one customer: fine for people, a limit for a busy merchant sending payouts.",
+    "A hot receiving account becomes a queue under its row lock.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'Idempotency keys', href: '/docs/banking/idempotency-keys', summary: 'Step 2 in depth.' },
+    { name: '@Transactional', href: '/docs/spring/transactional', summary: 'Why the outbox, and why no remote call inside.' },
+  ]}
+/>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "Two requests from the same customer, with different keys, would together exceed the daily limit. What stops both succeeding?",
+    options: [
+      { label: "The customer row lock: the second waits, then sees the first transfer in its limit sum", description: "Without it, both could read the same 'used today' total.", correct: true },
+      { label: "The account row lock", description: "The two requests could use different source accounts." }
+    ]
+  }
+]} />

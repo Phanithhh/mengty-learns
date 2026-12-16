@@ -1,0 +1,108 @@
+---
+title: The audit trail
+description: Record who did what, to which object, when and with what outcome - including refusals - in a log nobody can edit, without leaking secrets.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: note
+type: how-to
+level: intermediate
+tags: [banking, audit, logging, security, compliance]
+tested_with:
+  spring-boot: "4.2.0"
+  postgresql: "18 (postgres:18-alpine)"
+cards:
+  - q: "What five things does each MiniBank audit record hold?"
+    a: "When, who (actor), what (action), which object (target), and the outcome (SUCCESS or REJECTED), plus a short detail."
+  - q: "Why audit refused actions too?"
+    a: "Repeated refusals show attacks and misuse, such as someone trying other people's account ids."
+  - q: "How does MiniBank record a refusal when the transfer transaction rolled back?"
+    a: "TransferUseCase is not transactional; it catches the refusal and writes the audit record in its own transaction."
+  - q: "What must never appear in audit or application logs?"
+    a: "Passwords, tokens, OTPs, full card numbers and other secrets."
+related:
+  - banking/regulation-for-developers
+  - spring/object-level-authorization
+  - architecture/error-handling-logging
+sources:
+  - title: "OWASP Logging Cheat Sheet"
+    url: https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html
+  - title: "NBC Technology Risk Management Guidelines 2026 (mirror)"
+    url: https://data.opendevelopmentcambodia.net/en/dataset/27b09d99-2577-49e7-a47e-ce2298c0c445/resource/befeafa2-8e1a-4eab-8ff3-b2c56237d8e0/download/national_bank_of_cambodia_tcrmg_2026.pdf
+---
+
+## TL;DR
+For every important action, store **when, who, what, which object and the outcome**, including **refusals**.
+Make the store **append-only**, keep clocks in sync, send copies to a central log, and **never log secrets**.
+
+<YouWillLearn items={[
+  "What an audit record contains",
+  "How to audit a refusal after a rollback",
+  "How to make the log tamper-resistant",
+]} />
+
+## Why it matters
+Auditors, investigators and regulators ask "who changed this limit?" and "who tried to access this account?" NBC's TCRMG (January 2026) asks for log contents, protection, central collection, time sync and retention of at least three years (clauses 4.10.5–4.10.10). See [regulation for developers](/docs/banking/regulation-for-developers).
+
+## Mental model
+Application logs help engineers debug and may be sampled or rotated. The audit trail is **evidence**: complete, structured and unchangeable.
+
+## Do it
+**The table** (`V2__controls.sql`), protected by the same append-only trigger as the ledger:
+
+```sql
+CREATE TABLE audit_event (
+  id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  occurred_at timestamptz NOT NULL,
+  actor       text NOT NULL,
+  action      text NOT NULL,
+  target      text NOT NULL,
+  outcome     text NOT NULL CHECK (outcome IN ('SUCCESS', 'REJECTED')),
+  detail      text NOT NULL
+);
+```
+
+**Auditing a refusal** after the transfer transaction rolled back (`TransferUseCase`, deliberately not transactional):
+
+```java
+public TransferReceipt execute(TransferCommand cmd, Caller caller) {
+    try {
+        return transfers.transfer(cmd, caller);
+    } catch (BusinessRuleException refused) {
+        reject(cmd, caller, refused.code());        // its own transaction: commits even though the transfer rolled back
+        throw refused;
+    }
+    // same for StepUpRequiredException and NotFoundException
+}
+```
+
+Tests: `refusedTransferChangesNothingButLeavesAnAuditRecord` sees `REJECTED:insufficient-funds`; `historyCannotBeChanged` and `theAppRoleHasNoRightToChangeHistory` prove the table is append-only.
+
+## Gotchas
+- **Writing the audit record inside the failing transaction** loses it in the rollback.
+- **Logging the whole request** leaks tokens and personal data. Log ids and outcomes.
+- **Local clocks drift**; sync with NTP so events from different servers line up.
+- **The database owner can still `TRUNCATE`.** Ship audit events to a separate central store too.
+
+## Production checklist
+- [ ] Every money movement, limit change, login and admin action is audited
+- [ ] Refusals are audited, not just successes
+- [ ] Audit store is append-only and copied to a central log server
+- [ ] No secrets or full personal data in records
+- [ ] Retention meets policy (TCRMG 4.10.10: at least three years)
+
+<KeyTakeaways items={[
+  "When, who, what, which object, outcome: for successes and refusals.",
+  "Append-only, time-synced, centrally copied.",
+  "Never log secrets.",
+]} />
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "The audit insert is inside the @Transactional transfer method, and the transfer is refused. What is stored?",
+    options: [
+      { label: "Nothing: the rollback removes the audit row too", description: "Write refusals outside the failing transaction.", correct: true },
+      { label: "A REJECTED record", description: "Only if it is written in a separate transaction." }
+    ]
+  }
+]} />

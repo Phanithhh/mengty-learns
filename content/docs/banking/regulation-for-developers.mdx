@@ -1,0 +1,70 @@
+---
+title: Regulation for backend developers (Cambodia)
+description: The NBC Technology Risk Management Guidelines clauses that shape everyday backend work - access, logging, secure development, authentication and APIs - in plain words.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: cheatsheet
+type: reference
+level: beginner
+tags: [banking, regulation, compliance, cambodia, security]
+cards:
+  - q: "How long does NBC's TCRMG expect logs to be kept?"
+    a: "At least three years (clause 4.10.10)."
+  - q: "What does TCRMG 4.3.7 ask for?"
+    a: "The person who starts a critical action and the person who verifies it must be different."
+  - q: "What does TCRMG say about two-factor authentication for internet banking?"
+    a: "2FA for each internet-banking login (5.1.1), and MFA for high-value transfers whenever possible (5.2.1)."
+  - q: "Is Cambodia's personal data protection law in force?"
+    a: "At the time of writing it is still a draft. Check its current status before relying on it."
+related:
+  - banking/change-and-release
+  - banking/audit-trail
+  - banking/step-up-authentication
+sources:
+  - title: "NBC Technology Risk Management Guidelines 2026 (mirror)"
+    url: https://data.opendevelopmentcambodia.net/en/dataset/27b09d99-2577-49e7-a47e-ce2298c0c445/resource/befeafa2-8e1a-4eab-8ff3-b2c56237d8e0/download/national_bank_of_cambodia_tcrmg_2026.pdf
+  - title: "National Bank of Cambodia"
+    url: https://www.nbc.gov.kh/
+---
+
+## TL;DR
+The **National Bank of Cambodia**'s Technology Risk Management Guidelines (**TCRMG**, January 2026) turn into everyday rules: least-privilege access, two people for critical actions, protected logs kept 3+ years, secure SDLC, MFA and API controls.
+This page **paraphrases** clauses for learning. It is **not legal advice**; your bank's policies decide.
+
+## What it means for your code
+
+| Clause | Paraphrase | In your work | Where in this site |
+|---|---|---|---|
+| 3.6.3–3.6.6 | Impact analysis, documented tests with sign-off, approval, rollback plan | Change tickets, test evidence, rollback written | [Change and release](/docs/banking/change-and-release) |
+| 3.7.1–3.7.3 | Separate environments, segregation of duties, traceable code | Dev/test/prod apart; no self-approval; image ↔ commit | [Change and release](/docs/banking/change-and-release) |
+| 4.3.4 | An access control matrix | Role × endpoint table, tested | [Security filter chain](/docs/spring/security-filter-chain) |
+| 4.3.7 | Initiator and verifier are different people | Maker-checker | [Maker-checker](/docs/banking/maker-checker) |
+| 4.10.5 | Clocks synced (NTP) | Use UTC timestamps; synced hosts | [Audit trail](/docs/banking/audit-trail) |
+| 4.10.6–4.10.8 | Logs protected, with defined contents, sent to a central server | Append-only audit, structured logs | [Audit trail](/docs/banking/audit-trail) |
+| 4.10.10 | Logs kept at least three years | Retention settings | [Audit trail](/docs/banking/audit-trail) |
+| 4.11.x | Secure SDLC and testing | Reviews, scans, security tests in CI | [Testcontainers](/docs/spring/testing-with-testcontainers) |
+| 4.13.5 | Penetration test at least yearly | Fix findings; retest | — |
+| 5.1.1, 5.1.2 | 2FA for each internet-banking login; OTPs valid for a short time | Identity provider setup | [Step-up](/docs/banking/step-up-authentication) |
+| 5.1.4 | No sensitive data stored on the client | Tokens short-lived; no secrets in the app | — |
+| 5.2.1, 5.2.3 | MFA for high-value transfers whenever possible; customer-set limits | Step-up, daily limits | [Step-up](/docs/banking/step-up-authentication) |
+| 5.3.2 | Daily limits for e-wallets | Limit checks in the transfer | [Safe transfer](/docs/banking/safe-money-transfer) |
+| 6.2.x | API controls (authentication, authorization, monitoring) | Token checks, BOLA tests, rate limits | [Object-level authorization](/docs/spring/object-level-authorization) |
+
+## Other things to know
+- **Personal data**: Cambodia's personal data protection law is a **draft** at the time of writing. Treat customer data as confidential anyway, and follow the bank's policy.
+- **Payments**: KHQR and Bakong have their own NBC documents ([overview](/docs/banking/khqr-and-bakong-overview)).
+- **Support windows**: pick runtimes with support through your release plan (Spring Boot 4.2 open-source support runs to 2027-12-31).
+
+## How to talk about it in an interview
+"I build with the controls in mind: maker-checker for limits, an append-only audit trail with refusals, step-up above a threshold, and test evidence from CI. I'd check the bank's own policy for exact retention and approval rules."
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "Which design choice answers TCRMG 4.3.7 for a limit change?",
+    options: [
+      { label: "Maker-checker: a different person must approve", description: "Initiator and verifier are separate.", correct: true },
+      { label: "Logging the change", description: "Logging is needed too, but doesn't stop one person acting alone." }
+    ]
+  }
+]} />

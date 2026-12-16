@@ -1,0 +1,131 @@
+---
+title: Step-up authentication for large transfers
+description: Ask for a stronger login only when the risk is high - the API returns 401 with an RFC 9470 challenge, the app re-authenticates, and retries with the same key.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: concept
+type: explanation
+level: intermediate
+tags: [banking, security, oauth2, mfa, keycloak]
+tested_with:
+  spring-boot: "4.2.0"
+cards:
+  - q: "What is step-up authentication?"
+    a: "Asking an already logged-in user for a stronger proof (such as a second factor) before a risky action."
+  - q: "How does MiniBank tell the app that a stronger login is needed?"
+    a: "401 with WWW-Authenticate: Bearer error=\"insufficient_user_authentication\", acr_values=\"high\", as defined in RFC 9470."
+  - q: "Which token claim shows how strongly the user logged in?"
+    a: "acr (Authentication Context Class Reference). MiniBank requires acr = high above its thresholds."
+  - q: "Why should the retry after step-up reuse the idempotency key?"
+    a: "It is the same user intent. The key guarantees it is paid once, even if the first attempt is retried too."
+related:
+  - spring/security-filter-chain
+  - banking/idempotency-keys
+  - banking/regulation-for-developers
+sources:
+  - title: "RFC 9470: OAuth 2.0 Step Up Authentication Challenge Protocol"
+    url: https://www.rfc-editor.org/rfc/rfc9470
+  - title: "OpenID Connect Core 1.0"
+    url: https://openid.net/specs/openid-connect-core-1_0.html
+  - title: "NIST SP 800-63B"
+    url: https://pages.nist.gov/800-63-4/sp800-63b.html
+---
+
+## TL;DR
+Small transfers use the normal login. Above a threshold (MiniBank: **over 1,000.00 USD** or **4,000,000 KHR**), the token must show a stronger login (`acr = high`).
+If not, the API answers **401** with an **RFC 9470** challenge. The app re-authenticates and **retries with the same idempotency key**.
+
+## Intent
+<Intent>
+Make large or unusual transfers need more proof, without making every small payment painful.
+</Intent>
+
+## Problem
+A stolen session or a phone left unlocked could empty an account. Asking for an OTP on every action annoys users. Cambodia's NBC guidelines expect two-factor login for internet banking, and stronger checks for high-value transfers "whenever possible" (TCRMG 5.1.1, 5.2.1).
+
+## Solution
+1. The identity provider puts `acr` in the token: how the user logged in.
+2. The API compares the amount to typed config thresholds ([config](/docs/spring/auto-configuration-and-config)).
+3. Too weak → `401` with `WWW-Authenticate: Bearer error="insufficient_user_authentication", acr_values="high"`.
+4. The app sends the user to the identity provider asking for `acr_values=high` (for example password + OTP).
+5. The app retries with the new token and the **same** `Idempotency-Key`.
+
+## Real-world analogy
+<Analogy>
+At a branch, a teller pays small withdrawals with your card and PIN. For a large one, they ask for your ID card and a signature, then continue the same withdrawal slip.
+</Analogy>
+
+## ▶ Flow: watch it work
+<Flow
+  id="step-up-authentication"
+  title="1,000.01 USD needs a stronger login"
+  nodes={[
+    { id: 'app', label: 'Mobile app', subtitle: 'Token acr=basic', icon: 'user', category: 'client', rank: 0, order: 0 },
+    { id: 'api', label: 'Transfer API', subtitle: 'Threshold check', icon: 'service', category: 'service', rank: 1, order: 0 },
+    { id: 'idp', label: 'Identity provider', subtitle: 'Password + OTP', icon: 'gateway', category: 'edge', rank: 1, order: 1 },
+  ]}
+  steps={[
+    { edge: 'app->api', title: 'Send 1,000.01', text: 'Idempotency-Key k-9. Token shows a normal login.', label: 'POST' },
+    { edge: 'api->app', title: '401 with challenge', text: 'insufficient_user_authentication, acr_values=high. Nothing moved; refusal audited.', kind: 'error', label: '401' },
+    { edge: 'app->idp', title: 'Log in more strongly', text: 'The app asks for acr_values=high; the user enters an OTP.', label: 'acr=high' },
+    { edge: 'idp->app', title: 'New token', text: 'The token now carries acr=high.', kind: 'response', label: 'token' },
+    { edge: 'app->api', title: 'Retry, same key', text: 'Same body, same Idempotency-Key k-9, new token.', label: 'POST' },
+    { edge: 'api->app', title: '201 Created', text: 'The transfer runs once.', kind: 'response', label: '201' },
+  ]}
+/>
+
+## Code
+The check (`StepUpPolicy`) and the response (`ApiErrors`):
+
+```java
+void check(Money amount, Caller caller) {
+    Money threshold = new Money(amount.currency() == Currency.USD ? usdOver : khrOver, amount.currency());
+    if (amount.isGreaterThan(threshold) && !requiredAcr.equals(caller.acr())) {
+        throw new StepUpRequiredException(requiredAcr);
+    }
+}
+
+@ExceptionHandler
+ResponseEntity<ProblemDetail> stepUp(StepUpRequiredException e) {
+    String challenge = "Bearer error=\"insufficient_user_authentication\", acr_values=\"" + e.requiredAcr() + "\"";
+    return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+            .header(HttpHeaders.WWW_AUTHENTICATE, challenge)
+            .body(problem(HttpStatus.UNAUTHORIZED, "step-up-required", e.getMessage()));
+}
+```
+
+Tests: `largeAmountNeedsAStrongerLogin` (1,000.01 refused with a normal caller, accepted with `acr = high`) and `stepUpIs401WithAChallenge` (status and header). The lab's demo checks the 401; its Keycloak realm doesn't set up a real second factor.
+
+## When you DON'T need this
+Viewing balances, or moving money between your own accounts, usually needs only the normal login. Each bank's risk policy decides.
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "Extra friction only where the risk is.",
+    "A standard challenge any OAuth client can understand.",
+  ]}
+  cons={[
+    "The app must handle the 401 challenge and the re-login flow.",
+    "Fraudsters split amounts to stay under the threshold; daily limits must back it up.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'Security filter chain', href: '/docs/spring/security-filter-chain', summary: 'Where the token and its claims come from.' },
+    { name: 'Idempotency keys', href: '/docs/banking/idempotency-keys', summary: 'Why the retry after step-up pays only once.' },
+  ]}
+/>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "A fraudster sends ten transfers of 999.00 to avoid step-up. What stops them?",
+    options: [
+      { label: "The daily limit across all the customer's accounts", description: "Step-up and limits work together.", correct: true },
+      { label: "Step-up", description: "Each transfer is under the threshold." }
+    ]
+  }
+]} />

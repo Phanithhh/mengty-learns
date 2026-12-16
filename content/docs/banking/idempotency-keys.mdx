@@ -1,0 +1,127 @@
+---
+title: Idempotency keys
+description: Make a retried payment request safe - the client sends a key, the server stores it with the result and a request hash, and a UNIQUE constraint guards the race.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: concept
+type: explanation
+level: intermediate
+tags: [banking, api, idempotency, retries, interview]
+tested_with:
+  spring-boot: "4.2.0"
+  postgresql: "18 (postgres:18-alpine)"
+cards:
+  - q: "Why does a payment API need an idempotency key?"
+    a: "When a response is lost, the client must retry. The key lets the server recognise the retry and return the first result instead of paying again."
+  - q: "What should happen when the same key arrives with a different amount?"
+    a: "Refuse it. MiniBank stores a hash of the request and answers 'idempotency-key-reused'."
+  - q: "Who creates the key, and when?"
+    a: "The client, once per user intent (one tap of 'Send'), and reuses it for every retry of that intent."
+  - q: "What is the status of the IETF Idempotency-Key header?"
+    a: "It is an Internet-Draft from the IETF HTTP APIs working group, not yet a finished RFC."
+related:
+  - banking/safe-money-transfer
+  - banking/payment-states-and-timeouts
+  - architecture/api-design
+sources:
+  - title: "IETF draft: The Idempotency-Key HTTP header field"
+    url: https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/
+  - title: "RFC 9110: HTTP semantics (idempotent methods)"
+    url: https://www.rfc-editor.org/rfc/rfc9110
+---
+
+## TL;DR
+The client sends `Idempotency-Key: <uuid>` with each payment. The server stores the key with the result; a repeat **returns the first result** instead of paying again.
+Store a **hash of the request** to catch a key reused for something else, and let a **UNIQUE constraint** settle races.
+
+## Intent
+<Intent>
+Let clients retry after a timeout without ever paying twice.
+</Intent>
+
+## Problem
+The app sends "pay 25.00". The server pays and replies, but the reply is lost on a weak mobile network. The app can't know whether it worked. Without a key, retrying pays twice; not retrying may mean it never paid.
+`POST` is not idempotent by HTTP rules (RFC 9110), so the API must add it.
+
+## Solution
+1. Client: make one key per user intent; reuse it for every retry.
+2. Server: scope keys **per customer** (`UNIQUE (requested_by, idempotency_key)`).
+3. Store a **hash of the request** (accounts, amount, currency).
+4. Repeat with the same hash → return the stored result (MiniBank marks it `replayed`).
+5. Same key, different hash → refuse (`422 idempotency-key-reused`).
+6. Parallel repeats → serialise on the customer row; the constraint is the final guard.
+
+The IETF header is still a **draft**; the idea is widely used regardless.
+
+## Real-world analogy
+<Analogy>
+A cheque number. If the same cheque is presented twice, the bank sees the number already paid and refuses to pay again. A different amount on the same number is suspicious.
+</Analogy>
+
+## ▶ Flow: watch it work
+<Flow
+  id="idempotency-keys"
+  title="A lost reply, then a safe retry"
+  nodes={[
+    { id: 'app', label: 'Mobile app', subtitle: 'Key k-71', icon: 'user', category: 'client', rank: 0, order: 0 },
+    { id: 'api', label: 'Transfer API', subtitle: 'Checks the key', icon: 'service', category: 'service', rank: 1, order: 0 },
+    { id: 'db', label: 'transfer table', subtitle: 'UNIQUE per customer', icon: 'db', category: 'data', rank: 2, order: 0 },
+  ]}
+  steps={[
+    { edge: 'app->api', title: 'First attempt', text: 'POST with Idempotency-Key k-71, amount 25.00.', label: 'POST' },
+    { edge: 'api->db', title: 'Pay and store key', text: 'Transfer row stores the key and the request hash.', label: 'INSERT' },
+    { edge: 'api->app', title: 'Reply lost', text: 'The network drops the 201. The app times out.', kind: 'error', label: 'lost' },
+    { edge: 'app->api', title: 'Retry, same key', text: 'Same key, same body.', label: 'POST' },
+    { edge: 'api->db', title: 'Key found', text: 'Same hash: no new payment.', label: 'SELECT' },
+    { edge: 'db->api', title: 'First result', text: 'The stored transfer id and time.', kind: 'response', label: 'found' },
+    { edge: 'api->app', title: 'Same receipt', text: '201 with the same transfer id. Money moved once.', kind: 'response', label: '201' },
+  ]}
+/>
+
+## Code
+The lookup inside the transfer transaction, after the customer row is locked (`TransferService.findEarlier`):
+
+```java
+SELECT id, created_at, request_hash FROM transfer
+WHERE requested_by = ? AND idempotency_key = ?
+-- found, hash differs → BusinessRuleException("idempotency-key-reused")
+-- found, hash same    → return the stored receipt, replayed = true
+```
+
+Tested (`sameKeySentTenTimesAtOnceMovesMoneyOnce`): 10 parallel requests with one key → all get a receipt, **one distinct transfer id**, only one not marked replayed, the same timestamp, and the balance drops by 25.00 once.
+That test also found a real bug: the replay returned `postedAt` with nanoseconds while PostgreSQL stored microseconds. The fix truncates the clock to microseconds before saving.
+
+## When you DON'T need this
+`GET`, `PUT` of a full resource, and `DELETE` are already idempotent by design. Keys matter for `POST` that creates or moves something.
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "Retries become safe for clients, gateways and jobs.",
+    "The UNIQUE constraint makes it correct under races.",
+  ]}
+  cons={[
+    "Keys must be stored and eventually expired.",
+    "Clients must generate and keep the key across retries, including app restarts.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'Safe money transfer', href: '/docs/banking/safe-money-transfer', summary: 'Where the key check sits in the transaction.' },
+    { name: 'Payment states and timeouts', href: '/docs/banking/payment-states-and-timeouts', summary: 'The same problem when your bank is the client.' },
+  ]}
+/>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "The app retries with the same key but the user changed the amount from 25 to 30. What should the API do?",
+    options: [
+      { label: "Refuse: the key belongs to a different request", description: "Return the reuse error; the app needs a new key for a new intent.", correct: true },
+      { label: "Return the 25.00 receipt", description: "The user would think 30 was sent." },
+      { label: "Send 30 as a new transfer", description: "Then the key no longer protects anything." }
+    ]
+  }
+]} />
