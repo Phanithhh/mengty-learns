@@ -1,4 +1,3 @@
-import { initOpenNextCloudflareForDev } from '@opennextjs/cloudflare';
 import { createMDX } from 'fumadocs-mdx/next';
 import { securityHeaders } from './lib/security-headers.mjs';
 
@@ -6,16 +5,14 @@ const withMDX = createMDX();
 
 /** @type {import('next').NextConfig} */
 const config = {
-  // Standalone, not `export`: OpenNext transforms the standalone `next build`
-  // output into a Worker. Every route is still pre-rendered at build time
-  // (scripts/check-static-routes.mjs enforces it).
-  output: 'standalone',
+  // Deployed on Vercel from a plain `next build`. Every route is still
+  // pre-rendered at build time (scripts/check-static-routes.mjs enforces it).
   images: { unoptimized: true },
   trailingSlash: true,
   reactStrictMode: true,
   poweredByHeader: false,
-  // Security headers on every response the Worker builds (HTML, RSC, route
-  // handlers). Static assets get the same list from public/_headers.
+  // Security headers on every response. On Vercel, next.config headers also
+  // apply to static files, so this is the only place they are defined.
   async headers() {
     return [
       { source: '/:path*', headers: securityHeaders },
@@ -35,6 +32,3 @@ const config = {
 };
 
 export default withMDX(config);
-
-// Makes Cloudflare bindings available to `next dev`.
-initOpenNextCloudflareForDev();
