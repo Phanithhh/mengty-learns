@@ -9,12 +9,12 @@ RUN --mount=type=cache,target=/root/.m2 mvn -q -B package -DskipTests \
  && java -Djarmode=tools -jar target/minibank.jar extract --layers --launcher --destination /out
 
 FROM eclipse-temurin:25-jre-alpine
-RUN addgroup -S app && adduser -S app -G app
+RUN addgroup -S -g 10001 app && adduser -S -u 10001 -G app app
 WORKDIR /app
 COPY --from=build /out/dependencies/ ./
 COPY --from=build /out/spring-boot-loader/ ./
 COPY --from=build /out/snapshot-dependencies/ ./
 COPY --from=build /out/application/ ./
-USER app
+USER 10001:10001
 EXPOSE 8080
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "org.springframework.boot.loader.launch.JarLauncher"]
