@@ -35,6 +35,21 @@ sources:
 ## TL;DR
 The **Factory Method** pattern lets a base creator delegate object instantiation to subclasses or concrete factories, keeping callers coupled only to the product interface.
 
+## Remember it
+
+| Memory hook | Everyday picture |
+|---|---|
+| Factory Method: **"which class?" is somebody else's decision**. | A restaurant: you order "a drink of the day"; the kitchen decides what to make. |
+
+<Callout title="Say it in an interview (30 seconds)">
+"Factory Method moves the choice of which class to create out of the code that uses it. The caller works with an interface. In Java, `Collection.iterator()` is one: each collection returns its own iterator. In Spring, the container is the factory, so I rarely write one by hand."
+</Callout>
+
+**Follow-up questions to expect**
+- Factory Method vs static factory (`List.of`)? Static factory is a named constructor; Factory Method is overridden by subclasses.
+- Factory vs Builder? Factory picks which class; Builder assembles one complex object.
+- Factory vs Abstract Factory? Abstract Factory creates a family of matching objects.
+
 ## 1. Intent
 
 <Intent>
@@ -97,10 +112,10 @@ Think of a container runtime entrypoint script. The base pipeline always runs th
   ]}
   steps={[
     { edge: 'app->creator', title: 'Call emit(entry)', text: 'TelemetryApp calls emit() on the configured ExporterCreator' },
-    { edge: 'creator->iface', title: 'Call createExporter()', text: 'ProdCreator overrides createExporter() and returns a LogExporter' },
-    { edge: 'iface->otlp', title: 'Write to OtlpExporter', text: 'OtlpExporter batches and sends the log record to the collector' },
-    { edge: 'otlp->iface', title: 'Confirm batch sent', text: 'OtlpExporter returns delivery confirmation to LogExporter', kind: 'response' },
-    { edge: 'iface->creator', title: 'Return to creator', text: 'ExporterCreator flushes and completes emit() lifecycle', kind: 'response' },
+    { edge: 'creator->iface', title: 'Call createExporter()', text: 'On first use, ProdCreator.createExporter() returns an OtlpExporter typed as LogExporter; later calls reuse it' },
+    { edge: 'iface->otlp', title: 'write() runs in OtlpExporter', text: 'The call goes through the LogExporter interface; OtlpExporter sends the record to the collector' },
+    { edge: 'otlp->iface', title: 'Confirm batch sent', text: 'write() and flush() resolve', kind: 'response' },
+    { edge: 'iface->creator', title: 'Return to creator', text: 'ExporterCreator finishes emit()', kind: 'response' },
     { edge: 'creator->app', title: 'Emit complete', text: 'TelemetryApp finishes without importing OtlpExporter', kind: 'response' },
   ]}
 />
@@ -165,8 +180,11 @@ abstract class ExporterCreator {
   // Factory Method
   protected abstract createExporter(): LogExporter;
 
+  private exporter?: LogExporter;
+
   async emit(entry: LogEntry): Promise<void> {
-    const exporter = this.createExporter();
+    // Create once and reuse: exporters hold connections and batches.
+    const exporter = (this.exporter ??= this.createExporter());
     await exporter.write(entry);
     await exporter.flush();
   }
@@ -231,9 +249,13 @@ function createExporter(env: Env): LogExporter {
 
 Overengineering happens when you create an `AbstractCreator` and three `ConcreteCreator` subclasses just to wrap a single `switch (env)` that could have been a 5-line `createExporter(env)` function. Only reach for the full Creator hierarchy when the base Creator carries meaningful shared workflow logic or when external users subclass it.
 
-### Real-world example in this stack
+### Real-world examples in Java and Spring
 
-In `scripts/new.mjs`, the scaffolding CLI acts as a template factory: given a `kind` (`note` or `concept`), it selects the matching file in `content/_templates/` and stamps out a new MDX page with today's dates.
+- `Collection.iterator()` is a GoF Factory Method: each collection subclass decides which `Iterator` class to return.
+- `List.of(...)`, `LocalDate.of(...)` and `Integer.valueOf(...)` are **static factory methods**. They are not the GoF pattern (no subclass overrides them), but interviewers often ask about them. They have names, can cache instances and can return a subtype.
+- Spring's `BeanFactory` and `@Bean` methods create objects for you from configuration.
+
+**Say it:** "Factory Method lets a subclass decide which class to create. Static factory methods like `List.of` are a simpler idea with a similar name."
 
 ## 9. How to implement
 
@@ -289,11 +311,13 @@ In `scripts/new.mjs`, the scaffolding CLI acts as a template factory: given a `k
   ]}
 />
 
-## 12. Check yourself
+## My take
 
 <MyTake>
 In TypeScript, I almost always start with a plain `createExporter(config)` function. I only promote it to a class-based Factory Method when a base class has real orchestration logic (like connection pooling or lifecycle hooks) that subclasses should inherit.
 </MyTake>
+
+## 12. Check yourself
 
 <Quiz questions={[
   {

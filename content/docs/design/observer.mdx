@@ -35,6 +35,21 @@ sources:
 ## TL;DR
 The **Observer** pattern lets a subject notify a runtime-configurable list of subscribers when events occur, without hardcoding concrete sinks into the publisher.
 
+## Remember it
+
+| Memory hook | Everyday picture |
+|---|---|
+| Observer **announces**; others react. | SMS alerts from your bank: you subscribe once, and the bank tells you when money moves. The bank doesn't know what you do next. |
+
+<Callout title="Say it in an interview (30 seconds)">
+"Observer lets one object publish an event and many listeners react, without the publisher knowing them. In Spring I publish a `TransferCompleted` event; the SMS and audit listeners react. I use `@TransactionalEventListener` so they run only after commit."
+</Callout>
+
+**Follow-up questions to expect**
+- Observer vs Pub/Sub? Observer is in-process and direct; Pub/Sub goes through a broker such as Kafka.
+- What if a listener throws? With synchronous events it breaks the publisher's call; isolate or make it async.
+- Why not `java.util.Observer`? Deprecated since Java 9.
+
 ## 1. Intent
 
 <Intent>
@@ -225,9 +240,14 @@ unsubscribeSlack(); // clean detach when no longer needed
 
 Overengineering happens when you wire an event emitter between two modules that always have a 1:1 relationship. Replacing a direct `metrics.record(duration)` call with an event bus makes stack traces harder to follow and hides which code actually runs when a method is called.
 
-### Real-world example in this stack
+### Real-world examples in Java and Spring
 
-In this site's diagram and flow components (`components/flow/` and `components/diagram/`), the browser's `IntersectionObserver` and `ResizeObserver` APIs notify the component when a `<Flow>` scrolls into view (triggering lazy-loading of React Flow) or when its container resizes (re-running `fitView`).
+- Spring events: a service calls `ApplicationEventPublisher.publishEvent(new TransferCompleted(...))` and any `@EventListener` method reacts. The publisher doesn't know the listeners.
+- `@TransactionalEventListener(phase = AFTER_COMMIT)` runs the listener only after the database commit. Use it for SMS or email, so you never notify about a transfer that rolled back.
+- `java.util.Observer` and `Observable` exist but are deprecated since Java 9. Use your own listener interface, Spring events, or a message broker.
+- In the browser, `IntersectionObserver` notifies code when an element scrolls into view. This site's `<Flow>` player uses it to load the canvas only when needed.
+
+**Say it:** "Observer lets one object announce an event and many others react, without the announcer knowing them. In Spring I publish an application event and send notifications after commit."
 
 ## 9. How to implement
 
@@ -259,7 +279,7 @@ In this site's diagram and flow components (`components/flow/` and `components/d
     'Keeps core business logic clean of cross-cutting side effects.',
   ]}
   cons={[
-    'Notification order is not guaranteed and cascading events can be hard to debug.',
+    "Callers can't see who reacts or in what order (here: the order of subscription), and cascading events are hard to debug.",
     'Forgotten unsubscriptions cause memory leaks in long-lived processes.',
     'A synchronous throwing observer can interrupt remaining subscribers unless isolated.',
   ]}
@@ -284,11 +304,13 @@ In this site's diagram and flow components (`components/flow/` and `components/d
   ]}
 />
 
-## 12. Check yourself
+## My take
 
 <MyTake>
 Always return an `unsubscribe` function from `subscribe()`, and wrap each observer invocation in a `try/catch` if one failing telemetry sink must never crash a deployment or request path.
 </MyTake>
+
+## 12. Check yourself
 
 <Quiz questions={[
   {

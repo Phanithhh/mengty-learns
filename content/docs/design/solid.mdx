@@ -1,200 +1,541 @@
 ---
-title: SOLID Principles in TypeScript
-description: The five SOLID object-oriented design principles with concise TypeScript examples and links to Bridge and Dependency Inversion.
-updated: "2026-11-26"
-verified: "2026-11-26"
+title: "SOLID: Spot It, Fix It, Explain It"
+description: The five SOLID principles with one bank example each, how to spot a violation, Java before-and-after code, memory hooks and interview answers.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: note
 type: explanation
 level: intermediate
-tags: [solid, oop, typescript, architecture, design]
+tags: [solid, oop, java, typescript, design, interview]
 tested_with:
+  java: "25"
   typescript: "7.0.2"
 cards:
-  - q: "What does the Single Responsibility Principle (SRP) actually mean?"
-    a: "A module or class should have one reason to change — cohesive responsibility for one actor or concern, not literally one method."
-  - q: "How does the Open/Closed Principle (OCP) let you add behavior without editing existing code?"
-    a: "Depend on an abstraction (interface) and add a new implementation instead of growing a switch/if-else block."
-  - q: "What violates the Liskov Substitution Principle (LSP)?"
-    a: "A subtype that breaks expectations of the base contract, such as throwing UnexpectedError or weakening postconditions."
-  - q: "Why does Interface Segregation (ISP) matter?"
-    a: "Callers should not be forced to depend on methods they do not use; small focused interfaces prevent bloated mocks and unnecessary coupling."
-  - q: "How does Dependency Inversion (DIP) decouple business logic from infrastructure?"
-    a: "High-level policy defines and owns the interface; low-level infrastructure implements it, so source dependencies point inward."
+  - q: "SRP in one line, and how do you spot a violation?"
+    a: "A class should have one reason to change (one group of people asking for changes). Spot it when one class mixes business rules, formatting and delivery, or its name ends in Manager/Util."
+  - q: "OCP in one line?"
+    a: "Add new behaviour by adding a new class, not by editing tested code. A growing switch on a type is the usual violation."
+  - q: "What is a Liskov violation in a bank example?"
+    a: "FixedDepositAccount extends Account but throws UnsupportedOperationException in withdraw(). Code that works with Account breaks. Fix: split the contract (Account + Withdrawable)."
+  - q: "ISP in one line?"
+    a: "Don't force a class to depend on methods it doesn't use. Split a fat interface into small role interfaces such as AccountReader and AccountWriter."
+  - q: "DIP vs dependency injection?"
+    a: "DIP is a design rule: business code owns the interface, infrastructure implements it. DI is a technique: objects receive their dependencies from outside (for example, Spring constructor injection)."
 related:
-  - design/bridge
-  - architecture/dependency-inversion
   - design/oop-pillars
+  - design/dependency-injection
+  - design/strategy
+  - architecture/dependency-inversion
+  - design/patterns-interview-cheatsheet
 sources:
-  - title: "TypeScript Handbook: Classes"
-    url: https://www.typescriptlang.org/docs/handbook/2/classes.html
-  - title: "Clean Architecture — Robert C. Martin (SOLID overview)"
+  - title: "Robert C. Martin: Solid Relevance (Clean Coder Blog)"
     url: https://blog.cleancoder.com/uncle-bob/2020/10/18/Solid-Relevance.html
+  - title: "Robert C. Martin: The Single Responsibility Principle"
+    url: https://blog.cleancoder.com/uncle-bob/2014/05/08/SingleReponsibilityPrinciple.html
+  - title: "Barbara Liskov and Jeannette Wing: A Behavioral Notion of Subtyping (1994)"
+    url: https://dl.acm.org/doi/10.1145/197320.197383
+  - title: "Spring Framework Reference: Dependency Injection"
+    url: https://docs.spring.io/spring-framework/reference/core/beans/dependencies/factory-collaborators.html
 ---
 
 ## TL;DR
-**SOLID** is five principles for keeping code easy to change: **S**ingle Responsibility, **O**pen/Closed, **L**iskov Substitution, **I**nterface Segregation, and **D**ependency Inversion. Together they push you toward small, focused interfaces where high-level logic does not break when low-level details change.
+SOLID is five rules that keep code **cheap and safe to change**.
+For each rule, learn three things: **how to spot a violation, how to fix it, and one sentence to say.**
+Don't apply them everywhere. Use them when the code starts to hurt.
 
-## Why it exists
-As a codebase grows, unrelated features tangle together: editing tax rules breaks PDF formatting, adding a payment provider requires modifying five `switch` statements, and unit tests need a real database just to test order validation. SOLID gives concrete rules to prevent that coupling.
+## Remember it
 
-## Mental model
-Each principle targets a specific axis of coupling:
+| Letter | Rule in plain words | Memory hook | Smell (how you spot a violation) |
+|---|---|---|---|
+| **S** — Single Responsibility | One class, one reason to change | **One boss** | A class mixes rules, formatting and sending; names like `Manager`, `Util`, `Helper` |
+| **O** — Open/Closed | Add new code instead of editing tested code | **Add, don't edit** | A `switch` or `if` chain on a type that grows every sprint |
+| **L** — Liskov Substitution | A child must keep the parent's promises | **Keep the promise** | A subclass throws `UnsupportedOperationException` or ignores a method |
+| **I** — Interface Segregation | Small interfaces, only what each caller needs | **Small menus** | A class implements methods with empty bodies; mocks need 10 stubs |
+| **D** — Dependency Inversion | Business code owns the interface; the database implements it | **Business owns the plug** | A service does `new MySqlDao()` or imports a driver directly |
 
-| Letter | Principle | Core rule |
-|---|---|---|
-| **S** | Single Responsibility | One cohesive reason to change |
-| **O** | Open/Closed | Extend via new implementations, not edits to stable logic |
-| **L** | Liskov Substitution | Subtypes must honor the base contract |
-| **I** | Interface Segregation | Split fat interfaces into role-specific ones |
-| **D** | Dependency Inversion | Both policy and details depend on policy-owned abstractions |
+## S — Single Responsibility: one boss
 
-## Do it
+**Rule.** A class should have **one reason to change**.
+"Reason" means one group of people who ask for changes: finance, design or IT.
 
-### S — Single Responsibility Principle (SRP)
-Separate domain calculation from persistence or formatting so each changes for its own reason.
+**Spot it.** The statement service below changes when finance changes a rule, when design changes the PDF, **and** when IT changes the mail server.
 
-```ts
-interface OrderLine {
-  priceCents: number;
-  qty: number;
-}
+```java
+// ❌ Before: three bosses in one class
+import java.math.BigDecimal;
+import java.util.List;
 
-class OrderCalculator {
-  totalCents(lines: OrderLine[]): number {
-    return lines.reduce((sum, l) => sum + l.priceCents * l.qty, 0);
-  }
-}
-
-class OrderReceiptFormatter {
-  format(totalCents: number): string {
-    return `Total: $${(totalCents / 100).toFixed(2)}`;
-  }
-}
-```
-
-### O — Open/Closed Principle (OCP)
-Add new discount rules by implementing `DiscountPolicy` instead of editing `checkoutTotal`.
-
-```ts
-interface DiscountPolicy {
-  apply(cents: number): number;
-}
-
-class NoDiscount implements DiscountPolicy {
-  apply(cents: number): number {
-    return cents;
-  }
-}
-
-class PercentDiscount implements DiscountPolicy {
-  constructor(private readonly percent: number) {}
-  apply(cents: number): number {
-    return Math.round(cents * (1 - this.percent / 100));
-  }
-}
-
-function checkoutTotal(cents: number, policy: DiscountPolicy): number {
-  return policy.apply(cents);
+class StatementService {
+    BigDecimal total(List<BigDecimal> amounts) {               // finance rules
+        return amounts.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+    String toPdf(BigDecimal total) {                           // design
+        return "<pdf>Total: " + total + "</pdf>";
+    }
+    void email(String pdf, String to) {                        // IT / delivery
+        System.out.println("SMTP send to " + to);
+    }
 }
 ```
 
-### L — Liskov Substitution Principle (LSP)
-Any subtype passed where `StorageReader` is expected must return bytes or `null` — never surprise callers by throwing `UnsupportedOperation` on `read`.
+**Fix it.** One class per boss. A small service only coordinates them.
 
-```ts
-interface StorageReader {
-  read(key: string): Promise<string | null>;
+```java
+import java.math.BigDecimal;
+import java.util.List;
+
+class StatementCalculator {                                    // boss: finance
+    BigDecimal total(List<BigDecimal> amounts) {
+        return amounts.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
 }
 
-class MemoryReader implements StorageReader {
-  private readonly store = new Map<string, string>();
-  async read(key: string): Promise<string | null> {
-    return this.store.get(key) ?? null;
-  }
+class StatementPdfWriter {                                     // boss: design
+    String write(BigDecimal total) {
+        return "<pdf>Total: " + total + "</pdf>";
+    }
+}
+
+class StatementMailer {                                        // boss: IT
+    void send(String pdf, String to) {
+        System.out.println("SMTP send to " + to);
+    }
+}
+
+class MonthlyStatementJob {                                    // only coordinates
+    private final StatementCalculator calculator;
+    private final StatementPdfWriter writer;
+    private final StatementMailer mailer;
+
+    MonthlyStatementJob(StatementCalculator c, StatementPdfWriter w, StatementMailer m) {
+        this.calculator = c;
+        this.writer = w;
+        this.mailer = m;
+    }
+
+    void run(List<BigDecimal> amounts, String email) {
+        mailer.send(writer.write(calculator.total(amounts)), email);
+    }
+}
+```
+
+<Callout title="Say it in an interview">
+"SRP means one reason to change. Our statement code mixed finance rules, PDF layout and email sending, so a design change could break the totals. I split it into a calculator, a writer and a mailer. Now each change touches one class, and the total rule has its own tests."
+</Callout>
+
+**Don't over-split.** SRP is not "one method per class". Keep together the things that change **for the same reason**.
+
+## O — Open/Closed: add, don't edit
+
+**Rule.** You should be able to add behaviour **without editing code that already works**.
+
+**Spot it.** Every new transfer type means editing this method and testing all of it again.
+
+```java
+// ❌ Before: the switch grows forever
+import java.math.BigDecimal;
+
+class FeeService {
+    BigDecimal fee(String type, BigDecimal amount) {
+        switch (type) {
+            case "DOMESTIC":      return new BigDecimal("0.50");
+            case "INTERNATIONAL": return amount.multiply(new BigDecimal("0.01"));
+            default: throw new IllegalArgumentException("Unknown type " + type);
+        }
+    }
 }
 ```
 
-<Sidenote>
-  The classic LSP trap is `Square extends Rectangle`: mutating `width` on a `Square` silently changes `height`, breaking callers that expect independent dimensions.
-</Sidenote>
+**Fix it.** One class per rule behind an interface. A new rule is a new class.
 
-### I — Interface Segregation Principle (ISP)
-Split a fat `Worker` interface so read-only consumers do not implement or mock write methods they never call.
+<Tabs items={['Java', 'TypeScript']}>
+  <Tab value="Java">
+```java
+import java.math.BigDecimal;
+import java.util.List;
 
+interface FeeRule {
+    boolean supports(String transferType);
+    BigDecimal fee(BigDecimal amount);
+}
+
+class DomesticFee implements FeeRule {
+    public boolean supports(String t) { return "DOMESTIC".equals(t); }
+    public BigDecimal fee(BigDecimal amount) { return new BigDecimal("0.50"); }
+}
+
+class InternationalFee implements FeeRule {
+    public boolean supports(String t) { return "INTERNATIONAL".equals(t); }
+    public BigDecimal fee(BigDecimal amount) { return amount.multiply(new BigDecimal("0.01")); }
+}
+
+class QrFee implements FeeRule {                       // NEW rule: no existing class changed
+    public boolean supports(String t) { return "QR".equals(t); }
+    public BigDecimal fee(BigDecimal amount) { return BigDecimal.ZERO; }
+}
+
+class TransferFeeService {
+    private final List<FeeRule> rules;                 // Spring can inject every FeeRule bean here
+
+    TransferFeeService(List<FeeRule> rules) { this.rules = rules; }
+
+    BigDecimal feeFor(String type, BigDecimal amount) {
+        return rules.stream()
+                .filter(r -> r.supports(type))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("No fee rule for " + type))
+                .fee(amount);
+    }
+}
+```
+  </Tab>
+  <Tab value="TypeScript">
 ```ts
-interface ReadableRepo<T> {
-  findById(id: string): Promise<T | null>;
+interface FeeRule {
+  supports(transferType: string): boolean;
+  feeCents(amountCents: number): number;
 }
 
-interface WritableRepo<T> {
-  save(item: T): Promise<void>;
+const domesticFee: FeeRule = { supports: (t) => t === 'DOMESTIC', feeCents: () => 50 };
+const internationalFee: FeeRule = {
+  supports: (t) => t === 'INTERNATIONAL',
+  feeCents: (a) => Math.round(a * 0.01),
+};
+const qrFee: FeeRule = { supports: (t) => t === 'QR', feeCents: () => 0 }; // new rule only
+
+function feeFor(rules: FeeRule[], type: string, amountCents: number): number {
+  const rule = rules.find((r) => r.supports(type));
+  if (!rule) throw new Error(`No fee rule for ${type}`);
+  return rule.feeCents(amountCents);
 }
 
-// A reporting service only depends on ReadableRepo<Order>
-class OrderReportService {
-  constructor(private readonly orders: ReadableRepo<{ id: string }>) {}
-  getOrder(id: string) {
-    return this.orders.findById(id);
-  }
+feeFor([domesticFee, internationalFee, qrFee], 'QR', 10_000);
+```
+  </Tab>
+</Tabs>
+
+<Callout title="Say it in an interview">
+"OCP means I add new behaviour without editing tested code. Fee rules were one growing switch. I made each rule a class behind a `FeeRule` interface, and Spring injects all of them. A new QR fee was one new class and one new test. The old rules didn't change."
+</Callout>
+
+**Don't do it too early.** With one or two stable cases, a simple `if` is fine. Refactor when the third case arrives.
+
+## L — Liskov Substitution: keep the promise
+
+**Rule.** If code works with a parent type, it must still work with **any** child type.
+A child can do more, but it must never break what the parent promised.
+
+**Spot it.** A fixed deposit can't be withdrawn before maturity. Forcing it into `Account` breaks the promise.
+
+```java
+// ❌ Before: the child breaks the parent's promise
+import java.math.BigDecimal;
+
+class Account {
+    protected BigDecimal balance = BigDecimal.ZERO;
+    void withdraw(BigDecimal amount) { balance = balance.subtract(amount); }
+}
+
+class FixedDepositAccount extends Account {
+    @Override
+    void withdraw(BigDecimal amount) {
+        throw new UnsupportedOperationException("Locked until maturity");   // surprise!
+    }
+}
+
+class BillPayer {
+    void payBill(Account from, BigDecimal amount) {
+        from.withdraw(amount);   // works for Account... crashes for FixedDepositAccount
+    }
 }
 ```
 
-### D — Dependency Inversion Principle (DIP)
-High-level business logic owns the interface; infrastructure implements it. See [Dependency Inversion in Practice](/docs/architecture/dependency-inversion) for the full architectural boundary diagram and [Bridge](/docs/design/bridge) for how DIP powers the Bridge pattern.
+**Fix it.** Make the contract honest. Only accounts that **can** withdraw promise to withdraw.
 
-```ts
-// Domain owns the port
-interface Clock {
-  now(): Date;
+```java
+import java.math.BigDecimal;
+
+interface Account {
+    BigDecimal balance();
 }
 
-// Domain service depends only on Clock
-class TokenService {
-  constructor(private readonly clock: Clock) {}
-  isExpired(expiresAt: Date): boolean {
-    return this.clock.now().getTime() > expiresAt.getTime();
-  }
+interface WithdrawableAccount extends Account {
+    void withdraw(BigDecimal amount);
 }
 
-// Infrastructure implements Clock
-class SystemClock implements Clock {
-  now(): Date {
-    return new Date();
-  }
+class SavingsAccount implements WithdrawableAccount {
+    private BigDecimal balance = BigDecimal.ZERO;
+    public BigDecimal balance() { return balance; }
+    public void withdraw(BigDecimal amount) { balance = balance.subtract(amount); }
+}
+
+class FixedDepositAccount implements Account {       // no withdraw(): no broken promise
+    private final BigDecimal balance;
+    FixedDepositAccount(BigDecimal balance) { this.balance = balance; }
+    public BigDecimal balance() { return balance; }
+}
+
+class BillPayer {
+    void payBill(WithdrawableAccount from, BigDecimal amount) {   // the compiler stops a fixed deposit here
+        from.withdraw(amount);
+    }
 }
 ```
+
+<Callout title="Say it in an interview">
+"Liskov means a subclass must keep the parent's promises. A fixed deposit that throws on `withdraw` breaks any code that expects an `Account`. I split the contract into `Account` and `WithdrawableAccount`. Now the compiler stops the mistake, not a production error."
+</Callout>
+
+**Three signs of an LSP problem:** the child throws `UnsupportedOperationException`, the child leaves a method empty, or callers check `instanceof` before they call a method.
+The classic textbook example is `Square extends Rectangle`: setting the width of a square also changes its height, which surprises callers.
+
+## I — Interface Segregation: small menus
+
+**Rule.** Don't force a class to depend on methods it doesn't use.
+
+**Spot it.** A report only reads accounts, but it depends on an interface with write and delete methods.
+Its test mock must stub methods the report never calls, and it gets more power than it needs.
+
+```java
+// ❌ Before: one fat interface for everyone
+import java.util.Optional;
+
+record AccountRow(String id, String owner) {}
+
+interface AccountRepository {
+    Optional<AccountRow> findById(String id);
+    void save(AccountRow row);
+    void delete(String id);
+    byte[] exportCsv();
+}
+
+class BalanceReport {
+    private final AccountRepository repo;   // the report can now delete accounts
+    BalanceReport(AccountRepository repo) { this.repo = repo; }
+}
+```
+
+**Fix it.** Split by role. One class can still implement both.
+
+```java
+import java.util.Optional;
+
+record AccountRow(String id, String owner) {}
+
+interface AccountReader {
+    Optional<AccountRow> findById(String id);
+}
+
+interface AccountWriter {
+    void save(AccountRow row);
+}
+
+class JdbcAccountRepository implements AccountReader, AccountWriter {
+    public Optional<AccountRow> findById(String id) { return Optional.empty(); }
+    public void save(AccountRow row) { /* INSERT ... */ }
+}
+
+class BalanceReport {
+    private final AccountReader accounts;    // read-only: smaller mock, smaller risk
+    BalanceReport(AccountReader accounts) { this.accounts = accounts; }
+}
+```
+
+<Callout title="Say it in an interview">
+"ISP means each client gets a small interface with only what it uses. Our report depended on the full repository, including delete. I split it into `AccountReader` and `AccountWriter`. The report's mock got smaller, and the report can't write data by mistake. That is also least privilege."
+</Callout>
+
+## D — Dependency Inversion: business owns the plug
+
+**Rule.** Business code should not depend on technical details. **Both** depend on an interface, and the **business side owns it**.
+
+**Spot it.** The service creates its database class itself. You can't test it without MySQL, and you can't switch databases without editing business code.
+
+```java
+// ❌ Before: business code depends on a detail
+class MySqlTransferDao {
+    void insert(String fromId, String toId, long cents) { /* JDBC code */ }
+}
+
+class TransferService {
+    private final MySqlTransferDao dao = new MySqlTransferDao();   // hard-wired
+
+    void transfer(String fromId, String toId, long cents) {
+        dao.insert(fromId, toId, cents);
+    }
+}
+```
+
+**Fix it.** The business package defines the interface. The database package implements it. Spring connects them.
+
+<Diagram
+  id="solid-dip"
+  ariaLabel="TransferService depends on the TransferRepository interface. JpaTransferRepository and an in-memory fake both implement it."
+  caption="The arrow from the database class points toward the business interface. That is the inversion."
+  nodes={[
+    { id: 'svc', label: 'TransferService', subtitle: 'business package', icon: 'service', category: 'service', rank: 0, order: 0 },
+    { id: 'port', label: 'TransferRepository', subtitle: '«interface», owned by business', icon: 'interface', category: 'abstraction', rank: 1, order: 0 },
+    { id: 'jpa', label: 'JpaTransferRepository', subtitle: 'database package', icon: 'db', category: 'concrete', rank: 2, order: 0 },
+    { id: 'fake', label: 'InMemoryTransfers', subtitle: 'unit tests', icon: 'class', category: 'concrete', rank: 2, order: 1 },
+  ]}
+  edges={[
+    { from: 'svc', to: 'port', label: 'uses' },
+    { from: 'jpa', to: 'port', label: 'implements', dashed: true },
+    { from: 'fake', to: 'port', label: 'implements', dashed: true },
+  ]}
+/>
+
+<Tabs items={['Java', 'TypeScript']}>
+  <Tab value="Java">
+```java
+import java.util.ArrayList;
+import java.util.List;
+
+// package com.bank.transfer (business): owns the interface
+interface TransferRepository {
+    void save(String fromId, String toId, long cents);
+}
+
+class TransferService {
+    private final TransferRepository transfers;
+
+    TransferService(TransferRepository transfers) {   // constructor injection
+        this.transfers = transfers;
+    }
+
+    void transfer(String fromId, String toId, long cents) {
+        if (cents <= 0) throw new IllegalArgumentException("Amount must be positive");
+        transfers.save(fromId, toId, cents);
+    }
+}
+
+// package com.bank.infrastructure (detail): implements the business interface
+class JpaTransferRepository implements TransferRepository {
+    public void save(String fromId, String toId, long cents) { /* JPA code */ }
+}
+
+// in tests: a fake, no database needed
+class InMemoryTransfers implements TransferRepository {
+    final List<String> saved = new ArrayList<>();
+    public void save(String fromId, String toId, long cents) { saved.add(fromId + "->" + toId); }
+}
+```
+  </Tab>
+  <Tab value="TypeScript">
+```ts
+// business module owns the interface
+interface TransferRepository {
+  save(fromId: string, toId: string, cents: number): Promise<void>;
+}
+
+class TransferService {
+  constructor(private readonly transfers: TransferRepository) {}
+
+  async transfer(fromId: string, toId: string, cents: number): Promise<void> {
+    if (cents <= 0) throw new Error('Amount must be positive');
+    await this.transfers.save(fromId, toId, cents);
+  }
+}
+
+// test fake: no database needed
+class InMemoryTransfers implements TransferRepository {
+  saved: string[] = [];
+  async save(fromId: string, toId: string): Promise<void> {
+    this.saved.push(`${fromId}->${toId}`);
+  }
+}
+
+await new TransferService(new InMemoryTransfers()).transfer('A', 'B', 500);
+```
+  </Tab>
+</Tabs>
+
+<Callout title="Say it in an interview">
+"DIP means business code doesn't depend on the database. The transfer service depends on a `TransferRepository` interface that lives in the business package. The JPA class implements it, and Spring injects it. I can unit-test the service with an in-memory fake, and the database can change without touching the rules."
+</Callout>
+
+**DIP is not DI.** DIP is the **design rule**: who owns the interface. DI is the **technique**: objects receive their dependencies from outside, for example through Spring constructor injection. See [dependency injection](/docs/design/dependency-injection).
+
+## How the five connect
+
+- **S** gives you small classes.
+- **I** gives each one a small interface.
+- **D** makes business code depend on those interfaces.
+- **O** then lets you add a new implementation instead of editing old code.
+- **L** makes sure every new implementation is safe to plug in.
+
+Patterns are SOLID in action. [Strategy](/docs/design/strategy) is OCP, [Adapter](/docs/design/adapter) is DIP at a system border, and [Decorator](/docs/design/decorator) is OCP plus SRP.
+
+## Practice: find the violations
+
+Read this class and name the principles it breaks. Then say how you would fix it in 3 sentences.
+
+```java
+import java.math.BigDecimal;
+
+class LoanManager {
+    private final java.util.Map<String, BigDecimal> db = new java.util.HashMap<>();
+
+    BigDecimal interest(String product, BigDecimal principal) {
+        if (product.equals("HOME")) return principal.multiply(new BigDecimal("0.07"));
+        if (product.equals("CAR"))  return principal.multiply(new BigDecimal("0.09"));
+        throw new IllegalArgumentException(product);
+    }
+
+    void approve(String loanId, BigDecimal amount) { db.put(loanId, amount); }
+
+    String toHtml(String loanId) { return "<h1>" + db.get(loanId) + "</h1>"; }
+}
+```
+
+<details>
+<summary>Show a model answer</summary>
+
+- **SRP:** interest rules, storage and HTML are three bosses in one class. The name `LoanManager` is a warning sign.
+- **OCP:** a new loan product means editing the `if` chain. Use an `InterestRule` per product (Strategy).
+- **DIP:** storage is a hard-wired `HashMap`. Depend on a `LoanRepository` interface owned by the loan module.
+
+"I'd split it into an interest calculator with one rule class per product, a repository interface for storage, and a separate view for HTML. Then a new product is one new class, and the rules are testable without a database."
+
+</details>
 
 ## Gotchas
-- **Over-splitting for SRP:** Turning every single method into its own class creates indirection soup. Group things that change for the *same* business reason.
-- **Speculative OCP:** Do not invent an abstraction layer for a single implementation that has no second variant in sight; refactor to an interface when the second variant arrives.
-- **Putting the interface in the infrastructure folder:** That defeats DIP because the domain still imports from infrastructure.
-
-## Production checklist
-- [ ] Business logic classes do not import database drivers, HTTP clients, or `Date.now()` directly when testability matters.
-- [ ] Interfaces are small (1–3 methods) and named after what the caller needs.
-- [ ] New variants (gateways, formatters, policies) are added as new implementations without editing core orchestration.
+- **Over-splitting:** ten tiny classes for one simple rule make code harder to read. Group by reason to change.
+- **Speculative interfaces:** an interface with one implementation and no test fake is noise. Add it when you need a second implementation or a fake.
+- **Interface in the wrong package:** if `TransferRepository` lives in the infrastructure package, the business code still depends on infrastructure. That is not DIP.
+- **Field injection (`@Autowired` on a field)** hides dependencies. Use constructor injection with `final` fields.
 
 ## Check yourself
 
 <Quiz questions={[
   {
-    question: "A reporting module only reads orders, but its constructor takes a 10-method OrderStore interface that includes save, delete, and archive. Which principle does this violate?",
+    question: "A report class only reads accounts, but its constructor takes a repository with save, delete and exportCsv. Which principle is broken?",
     options: [
-      { label: "Interface Segregation Principle (ISP)", description: "Clients should not depend on methods they do not use; split out a smaller ReadableOrderRepo.", correct: true },
-      { label: "Liskov Substitution Principle (LSP)", description: "LSP is about behavioral compatibility of subtypes, not interface size." },
-      { label: "Single Responsibility Principle (SRP)", description: "SRP is about reasons for a module to change, whereas ISP addresses fat interfaces." }
+      { label: "Interface Segregation", description: "The client depends on methods it doesn't use. Split out an AccountReader.", correct: true },
+      { label: "Liskov Substitution", description: "LSP is about subtypes keeping the parent's promises, not interface size." },
+      { label: "Open/Closed", description: "OCP is about adding behaviour without editing existing code." }
     ]
   },
   {
-    question: "Where should the interface live under the Dependency Inversion Principle?",
+    question: "FixedDepositAccount extends Account and throws UnsupportedOperationException in withdraw(). What is the best fix?",
     options: [
-      { label: "In the high-level domain/business module that uses it", description: "So source-code imports point from infrastructure inward toward the domain.", correct: true },
-      { label: "In the low-level database adapter module", description: "If the adapter owns the interface, the domain still depends on the adapter module." },
-      { label: "In a global types file imported by nobody", description: "Both the domain and adapter must import the interface." }
+      { label: "Split the contract: Account for everyone, WithdrawableAccount only for accounts that can withdraw", description: "Callers that need withdraw() ask for WithdrawableAccount, so the compiler blocks the mistake.", correct: true },
+      { label: "Catch UnsupportedOperationException in every caller", description: "That spreads the problem to every caller and breaks easily." },
+      { label: "Add instanceof checks before calling withdraw()", description: "instanceof checks are a sign of an LSP violation, not a fix." }
+    ]
+  },
+  {
+    question: "Where should the TransferRepository interface live to follow Dependency Inversion?",
+    options: [
+      { label: "In the business (transfer) package that uses it", description: "Then the infrastructure depends on the business, not the other way around.", correct: true },
+      { label: "In the database package next to the JPA class", description: "Then business code still imports from the database package." },
+      { label: "It doesn't matter if Spring injects it", description: "Injection is DI. DIP is about which side owns the interface." }
     ]
   }
 ]} />
 
 ## Sources
-- [TypeScript Handbook: Classes](https://www.typescriptlang.org/docs/handbook/2/classes.html)
-- [Clean Coder Blog: SOLID Relevance](https://blog.cleancoder.com/uncle-bob/2020/10/18/Solid-Relevance.html)
+- [Robert C. Martin: Solid Relevance](https://blog.cleancoder.com/uncle-bob/2020/10/18/Solid-Relevance.html)
+- [Robert C. Martin: The Single Responsibility Principle](https://blog.cleancoder.com/uncle-bob/2014/05/08/SingleReponsibilityPrinciple.html)
+- [Liskov and Wing: A Behavioral Notion of Subtyping (1994)](https://dl.acm.org/doi/10.1145/197320.197383)
+- [Spring Framework Reference: Dependency Injection](https://docs.spring.io/spring-framework/reference/core/beans/dependencies/factory-collaborators.html)

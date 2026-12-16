@@ -1,58 +1,138 @@
 ---
-title: OOP Pillars in TypeScript
-description: Encapsulation, abstraction, inheritance, and polymorphism explained with practical TypeScript examples and modern composition trade-offs.
-updated: "2026-11-26"
-verified: "2026-11-26"
+title: "OOP Pillars: Understand, Remember, Explain"
+description: Encapsulation, abstraction, inheritance and polymorphism in plain English, with Java and TypeScript examples, memory hooks and interview answers.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: note
 type: explanation
 level: beginner
-tags: [oop, typescript, design]
+tags: [oop, java, typescript, design, interview]
 tested_with:
+  java: "25"
   typescript: "7.0.2"
 cards:
-  - q: "What is the difference between encapsulation and abstraction?"
-    a: "Encapsulation hides internal state and enforces invariants inside a boundary; abstraction exposes only the essential operations callers need."
-  - q: "Why does TypeScript favor interfaces and composition over deep inheritance hierarchies?"
-    a: "Deep inheritance couples subclasses to parent implementation details; composition with small interfaces keeps behavior swappable."
-  - q: "What is polymorphism in TypeScript?"
-    a: "Allowing different types that share a common interface or base contract to be used interchangeably through the same call site."
+  - q: "What are the four OOP pillars, and how do you remember them?"
+    a: "A PIE: Abstraction, Polymorphism, Inheritance, Encapsulation."
+  - q: "Encapsulation vs abstraction in one sentence each?"
+    a: "Encapsulation protects the data inside an object (private fields, safe methods). Abstraction hides how something works behind a simple contract (an interface)."
+  - q: "Overloading vs overriding?"
+    a: "Overloading: same method name, different parameters, chosen at compile time. Overriding: a subclass replaces a parent method with the same signature, chosen at runtime by the real object type."
+  - q: "Interface vs abstract class in Java?"
+    a: "An interface is a contract (what an object can do) with no instance state; a class can implement many. An abstract class shares code and state with its subclasses; a class can extend only one."
+  - q: "Why do teams prefer composition over inheritance?"
+    a: "Inheritance ties the child to the parent's internal code. Composition (has-a) lets you swap a part without changing the class, and it is easier to test."
 related:
   - design/solid
-  - design/bridge
+  - design/composition-vs-inheritance
+  - design/patterns-interview-cheatsheet
   - architecture/dependency-inversion
 sources:
+  - title: "Oracle Java Tutorials: Object-Oriented Programming Concepts"
+    url: https://docs.oracle.com/javase/tutorial/java/concepts/
+  - title: "Oracle Java Tutorials: Interfaces and Inheritance"
+    url: https://docs.oracle.com/javase/tutorial/java/IandI/index.html
   - title: "TypeScript Handbook: Classes"
     url: https://www.typescriptlang.org/docs/handbook/2/classes.html
-  - title: "TypeScript Handbook: More on Functions & Interfaces"
-    url: https://www.typescriptlang.org/docs/handbook/2/objects.html
 ---
 
 ## TL;DR
-Object-oriented design rests on four pillars: **encapsulation** (protect invariants), **abstraction** (hide details behind a contract), **inheritance** (reuse via an `is-a` hierarchy), and **polymorphism** (swap implementations behind one interface). In TypeScript, prefer interfaces and composition over deep class trees.
+OOP has four pillars. Remember them as **A PIE**: Abstraction, Polymorphism, Inheritance, Encapsulation.
+They all have one goal: **make code safe and cheap to change.**
+In interviews, explain each one with a **problem, a fix and a bank example**, not a textbook definition.
 
-## Why it exists
-Without clear boundaries around state and behavior, business rules leak across callers: any function can mutate an object's fields into an invalid state, and adding a new variant forces `if/else` chains everywhere.
+## Remember it: A PIE
 
-## Mental model
-Think of the four pillars as tools for controlling change:
+| Pillar | One line | Picture to remember | Bank example |
+|---|---|---|---|
+| **A**bstraction | Show **what** it does, hide **how** | A car pedal: you press "brake", you don't see the hydraulics | `PaymentMethod.pay()` hides QR, card or wallet details |
+| **P**olymorphism | One call, many behaviours | The "play" button works on a TV, a speaker and a phone | `account.monthlyInterest()` differs for savings and current accounts |
+| **I**nheritance | Child **is a** kind of parent and reuses its code | A savings account **is an** account | `SavingsAccount extends BankAccount` |
+| **E**ncapsulation | Keep data private; change it only through safe methods | An ATM: you can't open the safe, you use buttons that check the rules | `balance` is private; `withdraw()` checks the balance first |
 
-1. **Encapsulation** — keep mutable state private so only validated methods can change it.
-2. **Abstraction** — let callers depend on *what* an object does (`interface`) rather than *how* it does it.
-3. **Inheritance** — share structure and behavior down an `is-a` hierarchy (`extends`).
-4. **Polymorphism** — write one caller that works with any implementation matching the contract.
+<Diagram
+  id="oop-pillars-map"
+  ariaLabel="A BankAccount class in the middle, connected to the four OOP pillars"
+  caption="One bank account example uses all four pillars."
+  layout="tree"
+  nodes={[
+    { id: 'acc', label: 'BankAccount', subtitle: 'one example', icon: 'class', category: 'service', rank: 0, order: 0 },
+    { id: 'enc', label: 'Encapsulation', subtitle: 'private balance', icon: 'class', category: 'concrete', rank: 1, order: 0 },
+    { id: 'abs', label: 'Abstraction', subtitle: 'PaymentMethod', icon: 'interface', category: 'abstraction', rank: 1, order: 1 },
+    { id: 'inh', label: 'Inheritance', subtitle: 'SavingsAccount', icon: 'class', category: 'concrete', rank: 1, order: 2 },
+    { id: 'poly', label: 'Polymorphism', subtitle: 'monthlyInterest()', icon: 'interface', category: 'abstraction', rank: 1, order: 3 },
+  ]}
+  edges={[
+    { from: 'acc', to: 'enc', label: 'protects' },
+    { from: 'acc', to: 'abs', label: 'hides how' },
+    { from: 'acc', to: 'inh', label: 'is-a' },
+    { from: 'acc', to: 'poly', label: 'one call' },
+  ]}
+/>
 
-## Do it
+## 1. Encapsulation: protect the data
 
-### 1. Encapsulation
-Use `private` (or `#` private fields) to guard invariants instead of exposing raw mutable fields.
+**The problem.** If a field is public, any code can put it in a bad state.
+Nobody checks the rules, and the bug can come from anywhere.
 
+```java
+// ❌ Before: anyone can break the account
+import java.math.BigDecimal;
+
+class Account {
+    public BigDecimal balance = BigDecimal.ZERO;
+}
+// Somewhere else: account.balance = new BigDecimal("-500");  // no rule stopped this
+```
+
+**The fix.** Make the data private. Change it only through methods that check the rules.
+
+<Tabs items={['Java', 'TypeScript']}>
+  <Tab value="Java">
+```java
+import java.math.BigDecimal;
+
+class Account {
+    private BigDecimal balance = BigDecimal.ZERO;   // nobody outside can touch it
+
+    public void deposit(BigDecimal amount) {
+        requirePositive(amount);
+        balance = balance.add(amount);
+    }
+
+    public void withdraw(BigDecimal amount) {
+        requirePositive(amount);
+        if (balance.compareTo(amount) < 0) {
+            throw new IllegalStateException("Insufficient funds");
+        }
+        balance = balance.subtract(amount);
+    }
+
+    public BigDecimal getBalance() {   // read access only: there is no setBalance()
+        return balance;
+    }
+
+    private static void requirePositive(BigDecimal amount) {
+        if (amount.signum() <= 0) {
+            throw new IllegalArgumentException("Amount must be positive");
+        }
+    }
+}
+```
+  </Tab>
+  <Tab value="TypeScript">
 ```ts
-class BankAccount {
-  #balanceCents = 0;
+class Account {
+  #balanceCents = 0; // runtime-private field
 
   deposit(cents: number): void {
-    if (cents <= 0) throw new Error('Deposit must be positive');
+    if (cents <= 0) throw new Error('Amount must be positive');
     this.#balanceCents += cents;
+  }
+
+  withdraw(cents: number): void {
+    if (cents <= 0) throw new Error('Amount must be positive');
+    if (this.#balanceCents < cents) throw new Error('Insufficient funds');
+    this.#balanceCents -= cents;
   }
 
   get balanceCents(): number {
@@ -60,92 +140,367 @@ class BankAccount {
   }
 }
 ```
+  </Tab>
+</Tabs>
 
-### 2. Abstraction & 3. Polymorphism
-Define a minimal `interface`, then pass any conforming implementation to the caller.
+<Callout title="Say it in an interview">
+"Encapsulation means the object protects its own data. The balance is private, so the only way to change it is `deposit` or `withdraw`, and both check the rules. A bad state can't come from outside, so there is only one place to look for bugs."
+</Callout>
 
-```ts
-interface Notifier {
-  send(to: string, message: string): Promise<void>;
+**Common mistake:** a private field with a public `setBalance()` is **not** encapsulation. The setter lets anyone skip the rules.
+
+## 2. Abstraction: hide how it works
+
+**The problem.** The checkout code knows every detail of every payment type.
+Each new payment type means editing checkout, and each change can break it.
+
+**The fix.** Depend on a small contract (an interface) that says **what** to do.
+Each class decides **how**.
+
+<Tabs items={['Java', 'TypeScript']}>
+  <Tab value="Java">
+```java
+import java.math.BigDecimal;
+
+interface PaymentMethod {
+    void pay(BigDecimal amount);          // WHAT: pay this amount
 }
 
-class EmailNotifier implements Notifier {
-  async send(to: string, message: string): Promise<void> {
-    console.log(`Email -> ${to}: ${message}`);
-  }
-}
-
-class SlackNotifier implements Notifier {
-  async send(to: string, message: string): Promise<void> {
-    console.log(`Slack -> ${to}: ${message}`);
-  }
-}
-
-// Polymorphic caller: works with any Notifier without branching
-async function notifyUser(notifier: Notifier, user: string): Promise<void> {
-  await notifier.send(user, 'Deployment finished');
-}
-```
-
-### 4. Inheritance (use sparingly)
-`extends` models an `is-a` relationship. Keep hierarchies shallow (1–2 levels) and prefer composition when dimensions vary independently.
-
-```ts
-abstract class RetryableJob {
-  constructor(protected readonly maxAttempts: number) {}
-
-  protected abstract execute(): Promise<void>;
-
-  async run(): Promise<void> {
-    for (let attempt = 1; attempt <= this.maxAttempts; attempt++) {
-      try {
-        await this.execute();
-        return;
-      } catch (err) {
-        if (attempt === this.maxAttempts) throw err;
-      }
+class QrPayment implements PaymentMethod {
+    public void pay(BigDecimal amount) {  // HOW: one way
+        System.out.println("Show QR code for " + amount);
     }
+}
+
+class CardPayment implements PaymentMethod {
+    public void pay(BigDecimal amount) {  // HOW: another way
+        System.out.println("Charge card " + amount);
+    }
+}
+
+class Checkout {
+    void complete(PaymentMethod method, BigDecimal total) {
+        method.pay(total);                // checkout never sees the details
+    }
+}
+```
+  </Tab>
+  <Tab value="TypeScript">
+```ts
+interface PaymentMethod {
+  pay(amountCents: number): void;
+}
+
+class QrPayment implements PaymentMethod {
+  pay(amountCents: number): void {
+    console.log(`Show QR code for ${amountCents}`);
   }
 }
 
-class SyncUsersJob extends RetryableJob {
-  protected async execute(): Promise<void> {
-    // perform sync
+class CardPayment implements PaymentMethod {
+  pay(amountCents: number): void {
+    console.log(`Charge card ${amountCents}`);
   }
 }
+
+function completeCheckout(method: PaymentMethod, totalCents: number): void {
+  method.pay(totalCents);
+}
+
+completeCheckout(new QrPayment(), 2500);
+completeCheckout(new CardPayment(), 2500);
 ```
+  </Tab>
+</Tabs>
+
+<Callout title="Say it in an interview">
+"Abstraction means callers see only what an object does, not how. Checkout depends on a `PaymentMethod` interface. It doesn't know if the payment is QR or card. When we add a new payment type, checkout doesn't change."
+</Callout>
+
+## 3. Inheritance: reuse with "is-a"
+
+**The problem.** Savings and current accounts share most of their code.
+Copying that code into both classes means every fix must be made twice.
+
+**The fix.** Put the shared code in a parent class. Each child adds only what is different.
+
+```java
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+
+abstract class BankAccount {
+    protected BigDecimal balance = BigDecimal.ZERO;
+
+    abstract BigDecimal monthlyInterest();          // each child must decide
+
+    void addMonthlyInterest() {                     // shared code, written once
+        balance = balance.add(monthlyInterest());
+    }
+}
+
+class SavingsAccount extends BankAccount {          // a savings account IS A bank account
+    BigDecimal monthlyInterest() {
+        return balance.multiply(new BigDecimal("0.0025")).setScale(2, RoundingMode.HALF_EVEN);
+    }
+}
+
+class CurrentAccount extends BankAccount {
+    BigDecimal monthlyInterest() {
+        return BigDecimal.ZERO;                     // no interest on current accounts
+    }
+}
+```
+
+<Callout title="Say it in an interview">
+"Inheritance is an is-a relationship. A savings account is a bank account, so it reuses the parent's code and overrides only the interest rule. I keep hierarchies shallow, one or two levels. When the relationship is not really is-a, I use composition instead."
+</Callout>
+
+**Use the "is-a" test.** Say the sentence out loud: "A `SavingsAccount` **is a** `BankAccount`." True, so inheritance is fine.
+"An `AuditLogger` **is a** `TransferService`"? False. Give the service a logger instead (**has-a**). See [composition vs inheritance](/docs/design/composition-vs-inheritance).
+
+## 4. Polymorphism: one call, many behaviours
+
+**The problem.** Code full of `if (type == SAVINGS) ... else if (type == CURRENT) ...`.
+Every new account type means finding and editing all those `if` blocks.
+
+**The fix.** Call one method. Each object runs **its own** version.
+
+```java
+import java.util.List;
+
+class MonthEndJob {
+    void run(List<BankAccount> accounts) {
+        for (BankAccount account : accounts) {
+            account.addMonthlyInterest();   // savings and current each use their own monthlyInterest()
+        }
+    }
+}
+```
+
+Java has two kinds of polymorphism. Interviewers ask about both.
+
+| | Overloading (compile time) | Overriding (runtime) |
+|---|---|---|
+| What | Same method name, **different parameters** | Child replaces a parent method with the **same signature** |
+| Who decides | The compiler, from the argument types | The JVM, from the real object type |
+| Example | `fee(BigDecimal)` and `fee(BigDecimal, String currency)` | `SavingsAccount.monthlyInterest()` replaces the parent's |
+
+```java
+import java.math.BigDecimal;
+
+class FeeCalculator {
+    BigDecimal fee(BigDecimal amount) {                      // overload 1
+        return new BigDecimal("0.50");
+    }
+
+    BigDecimal fee(BigDecimal amount, String currency) {     // overload 2: different parameters
+        return "KHR".equals(currency) ? new BigDecimal("2000") : fee(amount);
+    }
+}
+```
+
+<Callout title="Say it in an interview">
+"Polymorphism means one call can run different code depending on the object. The month-end job calls `addMonthlyInterest()` on every account, and each account type applies its own rule. There is no `if` on the account type, so a new type needs a new class, not edits to the job."
+</Callout>
+
+## What OOP really means: the senior view
+
+The four pillars are **tools**. The real goal is simpler: **keep each rule next to the data it protects**, so a change touches one place.
+
+Before OOP, any function could change any data. A bug in one report could set a balance to minus. OOP puts the balance and the rules that guard it in one object. Nothing else can touch it.
+
+### Six ideas seniors use every day
+
+| Idea | What it means | Bank example |
+|---|---|---|
+| **High cohesion** | Things that change together live together | `Loan` holds its rate, term and repayment rules |
+| **Low coupling** | A class knows as little as possible about others | `TransferService` knows `FeeRule`, not `QrFee` |
+| **Invariants** | Rules that must **always** be true for an object | A balance is never negative; a currency code is never blank |
+| **Tell, don't ask** | Tell the object to act; don't pull its data and decide outside | `account.withdraw(x)`, not `if (getBalance()...) setBalance(...)` |
+| **Value objects** | Small immutable objects compared by value | `Money(100.00, "USD")`, never a bare `BigDecimal` |
+| **Rich, not anemic, models** | Objects have behaviour, not just getters and setters | `Invoice.cancel(reason)` checks its own status |
+
+### Tell, don't ask
+
+```java
+import java.math.BigDecimal;
+
+class AskingStyle {
+    // ❌ The rule lives outside the account. Every caller must repeat it, and one will forget.
+    static class Account {
+        private BigDecimal balance = BigDecimal.ZERO;
+        BigDecimal getBalance() { return balance; }
+        void setBalance(BigDecimal b) { balance = b; }
+    }
+
+    void pay(Account acc, BigDecimal amount) {
+        if (acc.getBalance().compareTo(amount) >= 0) {
+            acc.setBalance(acc.getBalance().subtract(amount));
+        }
+    }
+}
+
+class TellingStyle {
+    // ✅ The rule lives inside. Callers can't skip it.
+    static class Account {
+        private BigDecimal balance = BigDecimal.ZERO;
+
+        void withdraw(BigDecimal amount) {
+            if (amount.signum() <= 0) throw new IllegalArgumentException("Amount must be positive");
+            if (balance.compareTo(amount) < 0) throw new IllegalStateException("Insufficient funds");
+            balance = balance.subtract(amount);
+        }
+    }
+
+    void pay(Account acc, BigDecimal amount) {
+        acc.withdraw(amount);
+    }
+}
+```
+
+### Value objects: make wrong states impossible
+
+A bare `BigDecimal` can't stop you adding USD to KHR. A small value object can.
+
+```java
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+
+record Money(BigDecimal amount, String currency) {
+    Money {                                          // runs on every new Money
+        if (amount == null || currency == null || currency.isBlank()) {
+            throw new IllegalArgumentException("amount and currency are required");
+        }
+        amount = amount.setScale(2, RoundingMode.HALF_EVEN);
+    }
+
+    Money plus(Money other) {
+        if (!currency.equals(other.currency)) {
+            throw new IllegalArgumentException("Can't add " + other.currency + " to " + currency);
+        }
+        return new Money(amount.add(other.amount), currency);
+    }
+}
+```
+
+**Why it matters:** the rule "same currency only" is written once. A `record` is immutable and gets `equals` and `hashCode` by value for free.
+
+### Modern Java mixes OOP with data-oriented code
+
+Since Java 21, `record`, `sealed` interfaces and `switch` pattern matching let you model "one of a fixed set of results" without a class hierarchy full of methods. The compiler checks you handled every case.
+
+```java
+sealed interface PaymentResult permits Approved, Declined, NeedsOtp {}
+record Approved(String transactionId) implements PaymentResult {}
+record Declined(String reason) implements PaymentResult {}
+record NeedsOtp(String phoneMasked) implements PaymentResult {}
+
+class PaymentMessages {
+    String messageFor(PaymentResult result) {
+        return switch (result) {                     // no default: the compiler checks every case
+            case Approved a -> "Paid. Reference " + a.transactionId();
+            case Declined d -> "Payment declined: " + d.reason();
+            case NeedsOtp o -> "Enter the code sent to " + o.phoneMasked();
+        };
+    }
+}
+```
+
+**When to use which.** Use **polymorphism** (a method on each class) when new **types** keep coming: new account types, new fee rules. Use **sealed + switch** when the set of types is **fixed** but new **operations** keep coming: messages, reports, audit text.
+
+### When OOP is not the best tool
+
+- **Reports and bulk data:** a SQL query or a `Stream` pipeline is clearer than a graph of objects.
+- **Pure calculations:** a static function with inputs and outputs (interest formula) is easy to test.
+- **Data carriers (DTOs, API requests):** use a `record`. No behaviour needed.
+
+A senior engineer picks the simplest tool for each part, and uses OOP where there are **rules to protect** and **variants to swap**.
+
+### Junior answer vs senior answer
+
+| Question | Junior answer | Senior answer |
+|---|---|---|
+| What is encapsulation? | "Make fields private and add getters and setters." | "Keep data private and expose only operations that keep the object valid. Setters for everything break encapsulation." |
+| What is inheritance for? | "To reuse code." | "To model a true is-a where the child keeps the parent's promise. For reuse alone I compose." |
+| What is polymorphism? | "Overloading and overriding." | "One call, different behaviour chosen at runtime. It removes type switches, so new types don't edit old code." |
+| Why OOP? | "It has four pillars." | "It keeps each rule next to its data, so a big system can change safely in small, tested steps." |
+
+## The pair everyone mixes up: encapsulation vs abstraction
+
+| | Encapsulation | Abstraction |
+|---|---|---|
+| Question it answers | **Who can change** this data? | **What does the caller need** to know? |
+| Tool | `private` fields + checked methods | `interface` / `abstract class` |
+| Protects against | Bad state (negative balance) | Callers depending on details |
+| Bank example | Only `withdraw()` can lower the balance | Checkout only knows `PaymentMethod.pay()` |
+
+**Memory line:** encapsulation **guards the inside**. Abstraction **simplifies the outside**.
+
+## Top interview questions (short answers)
+
+| Question | Answer in 1–2 sentences |
+|---|---|
+| What is OOP? | A way to organise code as objects that keep data and behaviour together. It makes large systems easier to change and test. |
+| Interface vs abstract class? | An interface says **what** a class can do; a class can implement many. An abstract class shares **code and state**; a class can extend only one. I default to interfaces. |
+| Overloading vs overriding? | Overloading: same name, different parameters, decided at compile time. Overriding: same signature in a subclass, decided at runtime. |
+| Composition vs inheritance? | Inheritance is is-a and couples the child to the parent's code. Composition is has-a and lets me swap parts. I prefer composition unless is-a is clearly true. |
+| Can you override a `static` or `private` method? | No. A static method in a child **hides** the parent's (no runtime choice). A private method is not visible to the child. |
+| Why is OOP useful in a bank system? | Encapsulation keeps balances valid. Abstraction and polymorphism let us add payment types or account types without editing tested code. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A bank charges fees on transfers. Domestic transfers cost $0.50. International transfers cost 1% (minimum $5). Next month, QR transfers will be free.
+The current code is one method with a growing `switch` on a `type` string.
+
+1. Which pillar removes the `switch`?
+2. Sketch the classes.
+3. How would you explain your design in 30 seconds?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Polymorphism plus abstraction.** Define `interface TransferFee { BigDecimal feeFor(BigDecimal amount); }`.
+2. Write `DomesticFee`, `InternationalFee` and `QrFee`, each implementing `TransferFee`. The transfer service holds a `TransferFee` and calls `feeFor()`. It never checks the type.
+3. "Each fee rule is its own class behind one interface. The transfer service calls `feeFor()` and doesn't know which rule it has. Adding the free QR fee is one new class. Each rule has its own small unit test." (This is also the [Strategy](/docs/design/strategy) pattern and the Open/Closed principle from [SOLID](/docs/design/solid).)
+
+</details>
 
 ## Gotchas
-- **TypeScript `private` vs JS `#field`:** TypeScript's `private` is compile-time only and disappears in emitted JS. Use `#field` when you need runtime privacy.
-- **Inheritance for code reuse alone:** Subclassing just to borrow a helper method couples the child to every parent change. Extract a plain function or compose a collaborator instead (see [Bridge](/docs/design/bridge)).
-- **Structural typing surprises:** TypeScript checks shapes, not class names — two unrelated classes with identical public members are assignable to each other unless they have `private` or `#` fields.
-
-## Production checklist
-- [ ] Keep class fields private (`#` or `private readonly`) and validate state transitions in methods.
-- [ ] Depend on small `interface` contracts at module boundaries rather than concrete classes.
-- [ ] Reach for composition before `extends` whenever behavior varies along more than one axis.
+- **TypeScript `private` vs `#field`:** `private` is checked only at compile time. `#field` stays private at runtime.
+- **Java `protected` is wider than you think:** it is visible to subclasses **and** to every class in the same package.
+- **Inheritance just to reuse a helper:** if "is-a" is false, extract a helper class and compose it instead.
+- **Getters and setters for every field** remove encapsulation. Expose behaviour (`withdraw`), not raw data (`setBalance`).
 
 ## Check yourself
 
 <Quiz questions={[
   {
-    question: "What is the main difference between TypeScript's private keyword and ECMAScript #private fields?",
+    question: "A class has a private balance field and a public setBalance(BigDecimal) method with no checks. Is the balance encapsulated?",
     options: [
-      { label: "private is checked only at compile time, while #private is enforced at runtime", description: "TypeScript erases the private modifier in emitted JavaScript, whereas #fields remain private in JS.", correct: true },
-      { label: "#private fields can be accessed by subclasses", description: "Neither private nor #private can be accessed by subclasses; use protected for that." },
-      { label: "private makes a property immutable", description: "Use readonly to prevent reassignment." }
+      { label: "No. The public setter lets any caller skip the business rules.", description: "Encapsulation means state changes only through methods that keep the rules true.", correct: true },
+      { label: "Yes. The field is private.", description: "A private field with an unchecked public setter is as open as a public field." },
+      { label: "Yes, if the class also implements an interface.", description: "Interfaces are about abstraction, not about protecting state." }
     ]
   },
   {
-    question: "In the notifyUser(notifier: Notifier, user: string) example, which OOP pillar lets notifyUser work with both EmailNotifier and SlackNotifier without an if/else check?",
+    question: "fee(BigDecimal amount) and fee(BigDecimal amount, String currency) are in the same class. What is this?",
     options: [
-      { label: "Polymorphism", description: "Different implementations share the Notifier contract and can be substituted at the call site.", correct: true },
-      { label: "Inheritance", description: "Neither class extends the other; both implement the Notifier interface." },
-      { label: "Encapsulation", description: "Encapsulation hides internal state, whereas polymorphism enables interchangeable types." }
+      { label: "Overloading, chosen at compile time", description: "Same name, different parameter lists. The compiler picks the method from the argument types.", correct: true },
+      { label: "Overriding, chosen at runtime", description: "Overriding needs a subclass method with the same signature." },
+      { label: "Encapsulation", description: "Encapsulation is about protecting state, not method signatures." }
+    ]
+  },
+  {
+    question: "Which sentence passes the is-a test for inheritance?",
+    options: [
+      { label: "A SavingsAccount is a BankAccount", description: "True in the domain, so SavingsAccount extends BankAccount is reasonable.", correct: true },
+      { label: "A TransferService is an AuditLogger", description: "False. The service has a logger, so use composition." },
+      { label: "A Customer is an Address", description: "False. A customer has an address." }
     ]
   }
 ]} />
 
 ## Sources
+- [Oracle Java Tutorials: Object-Oriented Programming Concepts](https://docs.oracle.com/javase/tutorial/java/concepts/)
+- [Oracle Java Tutorials: Interfaces and Inheritance](https://docs.oracle.com/javase/tutorial/java/IandI/index.html)
 - [TypeScript Handbook: Classes](https://www.typescriptlang.org/docs/handbook/2/classes.html)
-- [TypeScript Handbook: Object Types](https://www.typescriptlang.org/docs/handbook/2/objects.html)

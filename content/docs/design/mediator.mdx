@@ -35,6 +35,21 @@ sources:
 ## TL;DR
 The **Mediator** pattern replaces a tangled web of direct component-to-component calls with a single **coordinator** that orchestrates the workflow while keeping domain rules inside each component.
 
+## Remember it
+
+| Memory hook | Everyday picture |
+|---|---|
+| Mediator **directs** traffic. | An air-traffic controller: planes talk to the tower, never to each other. |
+
+<Callout title="Say it in an interview (30 seconds)">
+"A mediator is one object that coordinates others, so they don't call each other directly. Each part only talks to the mediator. It cuts many-to-many links to one-to-many. The risk is that the mediator grows into a god class, so I keep only the coordination in it."
+</Callout>
+
+**Follow-up questions to expect**
+- Mediator vs Observer? Observer broadcasts to whoever listens; Mediator decides who does what next.
+- Mediator vs Facade? Facade is a one-way simple door; Mediator coordinates two-way talk.
+- Real example? A saga orchestrator in a transfer flow.
+
 ## 1. Intent
 
 <Intent>
@@ -85,17 +100,15 @@ Think of an **air traffic control tower**. Aircraft do not negotiate landing slo
   title="ReleaseMediator Coordinating Deployment Steps"
   nodes={[
     { id: 'cli', label: 'Deploy CLI', subtitle: 'Triggers release', icon: 'user', category: 'client', rank: 0, order: 0 },
-    { id: 'med', label: 'ReleaseMediator', subtitle: 'Orchestrator', icon: 'service', category: 'service', rank: 1, order: 0 },
-    { id: 'probe', label: 'HealthProbe', subtitle: 'Check staging', icon: 'pod', category: 'concrete', rank: 2, order: 0 },
-    { id: 'router', label: 'TrafficRouter', subtitle: 'Shift traffic', icon: 'gateway', category: 'edge', rank: 2, order: 1 },
+    { id: 'med', label: 'ReleaseMediator', subtitle: 'Decides next step', icon: 'service', category: 'service', rank: 2, order: 0 },
+    { id: 'probe', label: 'HealthProbe', subtitle: 'Check staging', icon: 'pod', category: 'concrete', rank: 1, order: 0 },
+    { id: 'router', label: 'TrafficRouter', subtitle: 'Shift traffic', icon: 'gateway', category: 'edge', rank: 3, order: 0 },
   ]}
   steps={[
-    { edge: 'cli->med', title: 'Request promotion', text: 'Deploy CLI asks ReleaseMediator to promote build v2.4.1' },
-    { edge: 'med->probe', title: 'Check staging health', text: 'Mediator asks HealthProbe whether staging pods pass readiness' },
-    { edge: 'probe->med', title: 'Staging healthy', text: 'HealthProbe reports 100% ready endpoints', kind: 'response' },
-    { edge: 'med->router', title: 'Shift production traffic', text: 'Mediator instructs TrafficRouter to route 100% to v2.4.1' },
-    { edge: 'router->med', title: 'Traffic shifted', text: 'TrafficRouter confirms route weight update', kind: 'response' },
-    { edge: 'med->cli', title: 'Report release complete', text: 'ReleaseMediator returns promotion summary to Deploy CLI', kind: 'response' },
+    { edge: 'cli->probe', title: 'Run staging check', text: 'Deploy CLI calls HealthProbe.check() for build v2.4.1' },
+    { edge: 'probe->med', title: 'Report to mediator', text: "HealthProbe calls mediator.notify('HealthProbe', 'staging_ready'). It knows no other colleague." },
+    { edge: 'med->router', title: 'Shift production traffic', text: 'ReleaseMediator decides the next step and calls TrafficRouter.shiftTo(100)' },
+    { edge: 'router->med', title: 'Traffic shifted', text: "TrafficRouter returns 'Traffic shifted to 100%'. ReleaseMediator then alerts the team through AlertNotifier.", kind: 'response' },
   ]}
 />
 
@@ -106,15 +119,15 @@ Think of an **air traffic control tower**. Aircraft do not negotiate landing slo
   ariaLabel="Mediator interface decouples concrete colleagues from each other"
   caption="Colleagues depend only on the Mediator abstraction, never on sibling colleagues."
   nodes={[
-    { id: 'iface', label: 'ReleaseMediator', subtitle: '«interface»', icon: 'interface', category: 'abstraction', rank: 0, order: 0 },
-    { id: 'impl', label: 'CanaryMediator', subtitle: 'Coordinates flow', icon: 'service', category: 'service', rank: 1, order: 0 },
-    { id: 'c1', label: 'HealthProbe', subtitle: 'Colleague A', icon: 'pod', category: 'concrete', rank: 2, order: 0 },
-    { id: 'c2', label: 'TrafficRouter', subtitle: 'Colleague B', icon: 'gateway', category: 'edge', rank: 2, order: 1 },
+    { id: 'c1', label: 'HealthProbe', subtitle: 'Colleague A', icon: 'pod', category: 'concrete', rank: 0, order: 0 },
+    { id: 'iface', label: 'Mediator', subtitle: '«interface»', icon: 'interface', category: 'abstraction', rank: 1, order: 0 },
+    { id: 'impl', label: 'ReleaseMediator', subtitle: 'Coordinates flow', icon: 'service', category: 'service', rank: 2, order: 0 },
+    { id: 'c2', label: 'TrafficRouter', subtitle: 'Colleague B', icon: 'gateway', category: 'edge', rank: 3, order: 0 },
   ]}
   edges={[
-    { from: 'impl', to: 'iface', kind: 'response', dashed: true },
-    { from: 'impl', to: 'c1', label: 'checks' },
-    { from: 'impl', to: 'c2', label: 'routes' },
+    { from: 'c1', to: 'iface', label: 'notify()' },
+    { from: 'iface', to: 'impl', label: 'implements', dashed: true },
+    { from: 'impl', to: 'c2', label: 'shiftTo()' },
   ]}
 />
 

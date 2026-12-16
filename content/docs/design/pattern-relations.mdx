@@ -33,7 +33,8 @@ sources:
 ---
 
 ## TL;DR
-**Bridge, Adapter, Strategy, Decorator, and State** all look nearly identical in a class diagram—one object delegates to an injected interface—but their **intent** differs: **Bridge** splits two hierarchies up front, **Adapter** translates an incompatible API, **Strategy** swaps an algorithm, **Decorator** stacks layers over the same interface, and **State** drives lifecycle transitions.
+Bridge, Adapter, Strategy, Decorator and State look almost the same in a class diagram: one object calls an interface.
+Tell them apart by **intent**: split, translate, swap, wrap, or change status.
 
 ## Why it exists
 When you first learn GoF patterns, every diagram seems to be "Class A holds a reference to Interface B." Without a clear mental model of *intent*, teams misname wrappers, force State machines into Strategy switches, or build speculative Bridge hierarchies where a single Adapter was needed.
@@ -103,25 +104,27 @@ class RunningState implements PipelineState {
 
 Overengineering happens when you force a pattern label onto a simple 20-line module or introduce an interface hierarchy just to "match the pattern book." If a plain function parameter replaces `Strategy`, or a `switch (status)` over three enum values is clearer than five `State` classes, keep the simpler code.
 
-### Real-world example in this stack
+### Real-world example in Java and Spring
 
-Across `components/diagram/` and `lib/`, this site uses **Strategy** for layout mode switching (`'flow'` vs `'tree'` in `components/diagram/layout.ts`), **Adapter** in `lib/source.ts` to filter and adapt Fumadocs' MDX source into Next.js `loader()` routes, and **Observer** (`IntersectionObserver` / `ResizeObserver`) to lazy-mount `<Flow>` canvases.
+One Spring Boot transfer request touches several patterns at once. A servlet **filter chain** (Chain of Responsibility) checks security. A **proxy** opens the `@Transactional` boundary. An injected `List<FeeRule>` picks the fee (**Strategy**). An **adapter** wraps the SMS vendor SDK. After commit, an application event (**Observer**) sends the SMS.
 
 ## Gotchas
 - **Confusing Adapter with Decorator:** Adapter *changes* the interface (e.g. `AwsS3Sdk.send()` -> `BlobStore.putObject()`); Decorator *keeps* the exact same interface (`HttpClient` -> `HttpClient`).
 - **Turning a 3-state enum into State classes:** A state machine with three tiny transitions is often clearer as a typed `switch` with exhaustive `never` checking in TypeScript than a set of mutually referencing State classes.
-- **Mislabeling Bridge as Strategy:** If you only have one `Context` class (no refined abstraction subclasses), you are using Strategy, not Bridge.
+- **Mixing up Bridge and Strategy:** The class shapes can look the same. The difference is intent. Bridge splits two dimensions that both grow (for example, export type and storage). Strategy swaps one algorithm, often at runtime.
 
 ## Production checklist
 - [ ] Name classes after their domain role (`S3BlobAdapter`, `CanaryStrategy`, `RetryHttpClient`)—never invent pattern boilerplate without a second variant or incompatible API.
 - [ ] Keep interfaces narrow (1–3 methods) so Adapters, Strategies, and Decorators stay easy to compose and fake in tests.
 - [ ] When choosing between Strategy and State, check who owns transitions: caller = Strategy, internal lifecycle = State.
 
-## Check yourself
+## My take
 
 <MyTake>
 Design patterns are a shared vocabulary for *intent*, not a contest to see how many interfaces you can create. When two patterns have the same TypeScript structure, pick the name that tells the next engineer *why* that boundary exists.
 </MyTake>
+
+## Check yourself
 
 <Quiz questions={[
   {

@@ -33,7 +33,8 @@ sources:
 ---
 
 ## TL;DR
-**YAGNI** keeps you from building for imaginary futures, **KISS** favors code the next engineer can read without a tour, and **DRY** means **one source of truth for a business rule**—never blindly merging two functions just because their syntax looks alike today.
+**YAGNI**: build for today's need. **KISS**: the next person can read it quickly.
+**DRY**: one place for each business rule, not merging code that only looks alike.
 
 ## Why it exists
 Duplication is visible and cheap to fix later. A **wrong abstraction** is invisible and expensive to undo because every caller has already coupled to it—forcing future requirements through boolean flags and escape-hatch maps.
@@ -45,17 +46,17 @@ Before merging two similar code blocks, ask: *"If rule A changes tomorrow, must 
   id="dry-decision-tree"
   layout="tree"
   ariaLabel="Decision flow for DRY: separate coincidental similarity, wait for three occurrences of shared knowledge"
-  caption="Deduplicate shared business knowledge on the third case; leave coincidental similarity separate."
+  caption="One business rule in two places: unify it now. Code that only looks alike: wait for a third case before you abstract."
   nodes={[
     { id: 'start', label: 'Similar Code', subtitle: 'Two blocks look alike', icon: 'class', category: 'client', rank: 0, order: 0 },
-    { id: 'same', label: 'Same Rule?', subtitle: 'Change together?', icon: 'interface', category: 'abstraction', rank: 1, order: 0 },
-    { id: 'leave', label: 'Keep Separate', subtitle: 'Coincidental shape', icon: 'service', category: 'concrete', rank: 2, order: 0 },
-    { id: 'three', label: 'Rule of Three', subtitle: 'Wait for 3rd case', icon: 'gateway', category: 'service', rank: 2, order: 1 },
+    { id: 'same', label: 'Same Rule?', subtitle: 'Must change together?', icon: 'interface', category: 'abstraction', rank: 1, order: 0 },
+    { id: 'unify', label: 'Unify Now', subtitle: 'One source of truth', icon: 'service', category: 'concrete', rank: 2, order: 0 },
+    { id: 'three', label: 'Rule of Three', subtitle: 'Shape only: wait', icon: 'gateway', category: 'service', rank: 2, order: 1 },
   ]}
   edges={[
     { from: 'start', to: 'same', label: 'check' },
-    { from: 'same', to: 'leave', label: 'No' },
-    { from: 'same', to: 'three', label: 'Yes' },
+    { from: 'same', to: 'unify', label: 'Yes' },
+    { from: 'same', to: 'three', label: 'No' },
   ]}
 />
 

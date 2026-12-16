@@ -6,6 +6,7 @@ type: explanation
 level: intermediate
 tags: [design-patterns, proxy, structural, typescript, security]
 tested_with:
+  java: "25"
   typescript: "7.0.2"
 status: stable
 updated: "2026-11-27"
@@ -34,6 +35,21 @@ sources:
 
 ## TL;DR
 The **Proxy** pattern wraps a service behind the **same interface** to control access—handling authorization, caching, lazy loading, or audit logging before forwarding allowed calls to the real object.
+
+## Remember it
+
+| Memory hook | Everyday picture |
+|---|---|
+| Proxy **guards** the door. | A security guard at a bank vault: same door, but the guard checks your card first. |
+
+<Callout title="Say it in an interview (30 seconds)">
+"A proxy has the same interface as the real object and controls access to it: lazy loading, security checks, caching or transactions. Spring's `@Transactional` is a proxy around my bean. That's why calling a `@Transactional` method from the same class skips the transaction."
+</Callout>
+
+**Follow-up questions to expect**
+- JDK dynamic proxy vs CGLIB? JDK proxies implement interfaces; CGLIB subclasses the class.
+- Why does self-invocation skip `@Transactional`? `this.method()` doesn't go through the proxy.
+- What is a Hibernate lazy proxy? A placeholder that loads the row on first access.
 
 ## 1. Intent
 
@@ -69,7 +85,7 @@ If you embed RBAC checks, audit logs, and TTL caching directly inside `ClusterSe
 Define a shared `SecretsReader` interface implemented by both `RealSecretsClient` and `ProtectedSecretsProxy`.
 
 The proxy holds a reference to `RealSecretsClient`. When a caller invokes `getSecret(key, actor)`:
-- If `actor` lacks permission, the proxy throws `ForbiddenError` immediately—the real client is never called.
+- If `actor` lacks permission, the proxy throws a `Forbidden` error immediately—the real client is never called.
 - If the key is cached and fresh, the proxy returns the cached value.
 - Otherwise, the proxy forwards the call to `RealSecretsClient`, records an audit entry, caches the result, and returns it.
 
@@ -164,6 +180,57 @@ export class ProtectedCachedSecretsProxy implements SecretsReader {
   }
 }
 ```
+
+### Proxy in Java and Spring (interview favourite)
+
+Spring's `@Transactional`, `@Cacheable`, `@Async` and `@PreAuthorize` all work through proxies. Spring puts a proxy in front of your bean. The proxy runs extra code, then calls your method.
+
+| Kind | How it works | When Spring uses it |
+|---|---|---|
+| JDK dynamic proxy | Creates a class at runtime that implements your **interfaces** | The bean implements an interface and proxying of the class is turned off |
+| CGLIB proxy | Creates a **subclass** of your class at runtime | Default in Spring Boot. Can't proxy `final` classes or `final` methods |
+
+You can write a JDK dynamic proxy yourself in a few lines:
+
+```java
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Proxy;
+
+interface AccountService {
+    String balance(String accountId);
+}
+
+class RealAccountService implements AccountService {
+    public String balance(String accountId) { return "USD 120.00"; }
+}
+
+class TimingProxyExample {
+    static AccountService withTiming(AccountService target) {
+        InvocationHandler handler = (proxy, method, args) -> {
+            long start = System.nanoTime();
+            try {
+                return method.invoke(target, args);           // call the real object
+            } finally {
+                System.out.println(method.getName() + " took " + (System.nanoTime() - start) + " ns");
+            }
+        };
+        return (AccountService) Proxy.newProxyInstance(
+                AccountService.class.getClassLoader(),
+                new Class<?>[] { AccountService.class },
+                handler);
+    }
+}
+```
+
+<Callout type="warn" title="The self-invocation trap">
+Inside a bean, `this.save()` calls the real object, not the proxy. So a `@Transactional` method called from another method **in the same class** gets no transaction. Fix: move the method to another bean, or put `@Transactional` on the outer public method.
+</Callout>
+
+Hibernate uses proxies too: a lazy `@ManyToOne` field holds a proxy that loads the row on first access. Touch it after the session closes and you get `LazyInitializationException`.
+
+<Callout title="Say it in an interview">
+"A proxy has the same interface as the real object and controls access to it. Spring's `@Transactional` is a proxy: it opens the transaction, calls my method, then commits or rolls back. That's why self-invocation skips the transaction."
+</Callout>
 
 ## 8. When to use / when to avoid
 

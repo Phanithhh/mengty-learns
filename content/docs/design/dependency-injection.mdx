@@ -1,5 +1,5 @@
 ---
-title: Dependency Injection in TypeScript
+title: Dependency Injection (TypeScript and Spring)
 description: Constructor injection by hand vs DI containers, testing with in-memory fakes, why Service Locator is an anti-pattern, and when DI is overkill.
 updated: "2026-11-26"
 verified: "2026-11-26"
@@ -8,6 +8,7 @@ type: explanation
 level: intermediate
 tags: [design-patterns, oop, typescript, architecture]
 tested_with:
+  java: "25"
   typescript: "7.0.2"
 cards:
   - q: "What is Dependency Injection (DI)?"
@@ -32,7 +33,8 @@ sources:
 ---
 
 ## TL;DR
-**Dependency Injection** means passing collaborators in from the outside instead of calling `new PostgresRepo()` inside business logic. In TypeScript, **constructor injection by hand (Pure DI)** gives you compile-time safety and fast tests with in-memory fakes—without needing a reflection-based DI container or a **Service Locator**.
+**Dependency Injection**: a class receives what it needs from outside instead of calling `new` itself.
+Use constructor injection. Tests pass in fakes; in Spring the container wires the real ones.
 
 ## Why it exists
 If `DeployService` creates its own `new PostgresAuditLog()` and `new Date()` internally, every unit test needs a running database and wall-clock hacks. Worse, you cannot swap implementations per environment without editing `DeployService`.
@@ -43,7 +45,7 @@ Compare the three ways dependencies get resolved:
 | Approach | How dependencies are obtained | Compile-time safety | Hidden dependencies? | Best for |
 |---|---|---|---|---|
 | **Pure DI (by hand)** | Passed via constructor or function args from `main.ts` | Full (`tsc` checks every arg) | No—signature lists all deps | Most TypeScript apps & libraries |
-| **DI Container** | Framework resolves graph via decorators/tokens | Partial (runtime token errors possible) | Medium | Huge enterprise apps with 100+ wired services |
+| **DI Container** | Framework resolves graph via decorators/tokens | Partial (wiring errors appear at startup) | Medium | Apps built on a framework that has one (Spring, NestJS) |
 | **Service Locator** | Class calls global `Locator.get(Key)` internally | Weak (fails at runtime) | Yes—hidden from callers & tests | Legacy codebases only (anti-pattern) |
 
 ## Do it
@@ -116,6 +118,55 @@ class BadDeployService {
 ### 4. Pure DI vs DI containers
 DI containers (using `reflect-metadata` or token registries) automate wiring when an app has dozens of scoped/transient services. In TypeScript, however, containers add runtime magic, decorator config, and startup errors when a binding is missing—whereas Pure DI in a single `buildApp()` function is 100% type-checked by `tsc`.
 
+### 5. DI in Java and Spring (interview favourite)
+
+**IoC vs DI.** Inversion of Control is the big idea: a framework calls your code and controls object creation. DI is one way to do it: the container passes dependencies in.
+
+| Way | Example | Use it? |
+|---|---|---|
+| Constructor injection | `TransferService(FeeRule rule)` | **Yes, default.** Fields can be `final`; the class is easy to test with `new`. |
+| Setter injection | `setNotifier(Notifier n)` | Only for optional dependencies. |
+| Field injection | `@Autowired private FeeRule rule;` | Avoid. Hides dependencies; needs Spring or reflection in tests. |
+
+```java
+import java.math.BigDecimal;
+
+interface FeeRule {
+    BigDecimal feeFor(BigDecimal amount);
+}
+
+class TransferService {
+    private final FeeRule feeRule;                    // final: set once, never null
+
+    // With one constructor, Spring injects it without @Autowired.
+    TransferService(FeeRule feeRule) {
+        this.feeRule = feeRule;
+    }
+
+    BigDecimal totalFor(BigDecimal amount) {
+        return amount.add(feeRule.feeFor(amount));
+    }
+}
+
+class TransferServiceTest {
+    void addsFee() {
+        FeeRule flatOneDollar = amount -> BigDecimal.ONE;         // a fake, no Spring needed
+        TransferService service = new TransferService(flatOneDollar);
+        assert service.totalFor(new BigDecimal("10")).equals(new BigDecimal("11"));
+    }
+}
+```
+
+**Follow-up questions you should expect:**
+
+| Question | Short answer |
+|---|---|
+| Two beans implement `FeeRule`. What happens? | Startup fails with "expected single matching bean". Fix with `@Qualifier("qrFee")`, `@Primary`, or inject `List<FeeRule>`. |
+| What are the bean scopes? | `singleton` (default, one per container), `prototype` (new each time), and web scopes `request` and `session`. |
+| Is a Spring singleton the same as GoF Singleton? | No. Spring makes one instance **per container** and injects it. GoF Singleton forces one per class loader through a static method. |
+| A needs B and B needs A. What happens? | With constructor injection, Spring fails at startup with a circular-reference error (Boot 2.6+ also rejects field cycles by default). Fix the design: extract the shared part into a third class, or use an event. |
+| Why constructor injection over field injection? | Dependencies are visible, fields are `final`, tests use plain `new`, and missing beans fail at startup. |
+
 ### When NOT to use it
 
 Overengineering happens when you inject pure deterministic helpers (like `Math`, `JSON`, or a stateless `formatBytes()` function) through constructor interfaces, or install a heavyweight DI container for a 10-file CLI or API. Only inject **impure boundaries** (databases, HTTP clients, clocks, queues) or behavior that genuinely varies between prod and tests.
@@ -134,11 +185,13 @@ In [Hexagonal Architecture](/docs/architecture/hexagonal), domain services accep
 - [ ] Inject impure boundaries (DB, network, clock, filesystem), not pure utility functions.
 - [ ] Prefer Pure DI (explicit TypeScript constructors/functions) until the wiring file genuinely outgrows manual maintenance.
 
-## Check yourself
+## My take
 
 <MyTake>
 In TypeScript, Pure DI is almost always enough. A 40-line `createApp(config)` function that instantiates repositories and services in plain TypeScript gives you full `tsc` checking, jump-to-definition in your editor, and zero runtime container surprises.
 </MyTake>
+
+## Check yourself
 
 <Quiz questions={[
   {

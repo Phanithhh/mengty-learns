@@ -59,16 +59,17 @@ Use cases bridge **business intent** and **code structure**:
 ## Do it
 
 ### Step 1: Write a lightweight use case
-Example: **Cancel Paid Invoice**
+Example: **Cancel Unpaid Invoice**
 - **Primary actor:** Operations Manager
 - **Preconditions:** User is authenticated and holds `invoice.cancel` permission; invoice exists.
 - **Main flow:**
   1. Manager submits invoice ID and cancellation reason.
-  2. System checks permission and verifies invoice status is `PAID`.
+  2. System checks permission and verifies invoice status is `ISSUED` (sent, not paid).
   3. System transitions invoice to `CANCELLED`, records reason + timestamp, and emits an audit event.
 - **Exception flows:**
   - *E1 (Unauthorized):* Return `403 Forbidden`; no state change.
-  - *E2 (Already cancelled or refunded):* Reject with `409 Conflict`.
+  - *E2 (Already paid):* Reject with `409 Conflict`. Money has moved, so this needs the separate **Refund Invoice** use case (`PAID → REFUNDED`).
+  - *E3 (Already cancelled or refunded):* Reject with `409 Conflict`.
 - **Postconditions:** Invoice status is `CANCELLED`; audit log entry persisted.
 
 ### Step 2: Assign behavior to the object that owns the data
@@ -78,12 +79,12 @@ Avoid putting every rule in a giant `InvoiceManager` while `Invoice` is just `{ 
 export class Invoice {
   private constructor(
     public readonly id: string,
-    private _status: 'DRAFT' | 'PAID' | 'CANCELLED',
+    private _status: 'DRAFT' | 'ISSUED' | 'PAID' | 'CANCELLED' | 'REFUNDED',
     private _cancelReason?: string,
   ) {}
 
-  static paid(id: string): Invoice {
-    return new Invoice(id, 'PAID');
+  static issued(id: string): Invoice {
+    return new Invoice(id, 'ISSUED');
   }
 
   get status() {
@@ -91,7 +92,7 @@ export class Invoice {
   }
 
   cancel(reason: string): void {
-    if (this._status !== 'PAID') {
+    if (this._status !== 'ISSUED') {
       throw new Error(`Cannot cancel invoice in status ${this._status}`);
     }
     if (reason.trim().length < 5) {

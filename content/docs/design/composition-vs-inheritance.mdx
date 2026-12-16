@@ -33,7 +33,8 @@ sources:
 ---
 
 ## TL;DR
-**Inheritance (`is-a`)** couples subclasses to a parent's internal implementation and multiplies classes when dimensions vary independently (**fragile base class**). **Composition (`has-a`)** delegates to small interfaces you can swap at runtime. Keep `extends` shallow (custom `Error` types, one-level base contracts) and reach for composition everywhere else.
+**Inheritance (`is-a`)** ties a child to its parent's inner workings, so a parent change can break it.
+**Composition (`has-a`)** holds small parts you can swap. Keep `extends` shallow; prefer composition.
 
 ## Why it exists
 Inheritance looks like the quickest way to reuse code: `class CachedS3Store extends S3Store`. Two months later, `S3Store` changes how `put()` calls `putBatch()`, and `CachedS3Store` double-counts or skips cache invalidation. Meanwhile, you also need `CachedGcsStore` and `RetryingS3Store`, and JavaScript/TypeScript only allows single inheritance.
@@ -124,11 +125,13 @@ This codebase uses **composition** everywhere: React components compose `<Flow>`
 - [ ] Use `has-a` composition whenever you want to swap behavior in tests or at runtime.
 - [ ] Never subclass just to borrow utility methods—extract a plain module function instead.
 
-## Check yourself
+## My take
 
 <MyTake>
 My rule of thumb in TypeScript: use `extends` for `Error` subclasses and almost nothing else. Everything else is either a plain function or a small class that takes its collaborators via constructor parameters.
 </MyTake>
+
+## Check yourself
 
 <Quiz questions={[
   {

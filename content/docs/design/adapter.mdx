@@ -35,6 +35,21 @@ sources:
 ## TL;DR
 The **Adapter** pattern wraps an incompatible API (such as AWS S3 vs GCS SDKs) behind an interface your app already expects, so domain code stays decoupled from vendor SDKs.
 
+## Remember it
+
+| Memory hook | Everyday picture |
+|---|---|
+| Adapter **converts**. | A travel plug adapter: your laptop plug stays the same, the wall socket stays the same; the adapter sits between them. |
+
+<Callout title="Say it in an interview (30 seconds)">
+"An adapter makes a class with the wrong interface fit the interface my code expects. When we added a new SMS vendor, I wrote one adapter class that implements our `SmsSender` interface and calls the vendor SDK. Nothing else changed. If the vendor changes, only the adapter changes."
+</Callout>
+
+**Follow-up questions to expect**
+- Adapter vs Decorator? Adapter changes the interface; Decorator keeps it.
+- Adapter vs Facade? Adapter fits one class; Facade simplifies many.
+- Class adapter or object adapter? Prefer object adapter (composition).
+
 ## 1. Intent
 
 <Intent>
@@ -90,7 +105,7 @@ Think of a travel power plug adapter. Your laptop charger expects a flat two-pro
     { edge: 'client->iface', title: 'Call putObject()', text: 'BackupService calls the unified BlobStore.putObject(key, data)' },
     { edge: 'iface->adapter', title: 'Dispatch to adapter', text: 'S3Adapter implements BlobStore and receives the request' },
     { edge: 'adapter->sdk', title: 'Translate & call SDK', text: 'S3Adapter builds a PutObjectCommand and calls AwsS3Sdk.send()' },
-    { edge: 'sdk->adapter', title: 'Return SDK response', text: 'AwsS3Sdk returns { ETag, VersionId } metadata', kind: 'response' },
+    { edge: 'sdk->adapter', title: 'Return SDK response', text: 'AwsS3Sdk returns { ETag } metadata', kind: 'response' },
     { edge: 'adapter->iface', title: 'Normalize result', text: 'S3Adapter maps the SDK metadata into a BlobReceipt', kind: 'response' },
     { edge: 'iface->client', title: 'Return BlobReceipt', text: 'BackupService receives a uniform receipt without knowing AWS details', kind: 'response' },
   ]}
@@ -242,9 +257,15 @@ await archiveSnapshot(gcsStore, 'db-2026-11-26.bin', new Uint8Array([1, 2, 3]));
 
 Overengineering happens when teams write `FooAdapter` wrappers around internal modules they control, just to follow a pattern. If you can edit the source class directly without breaking external consumers, changing its interface is cleaner than maintaining an extra translation layer.
 
-### Real-world example in this stack
+### Real-world examples in Java and Spring
 
-In `lib/source.ts`, this site adapts Fumadocs' `docs.toFumadocsSource()` output—filtering out `status: 'draft'` pages in production builds—into the `source` shape expected by Fumadocs `loader()`. Likewise, in [Hexagonal Architecture](/docs/architecture/hexagonal), every driven database or HTTP adapter translates between a domain port and an external driver.
+- `InputStreamReader` adapts a byte `InputStream` to the character `Reader` interface.
+- `Arrays.asList(array)` adapts an array to the `List` interface.
+- Spring MVC's `HandlerAdapter` lets the `DispatcherServlet` call many kinds of controllers through one interface.
+
+**Class vs object adapter.** A class adapter *extends* the old class (Java allows one parent only). An object adapter *holds* the old object and calls it. Prefer the object adapter: it is composition, and it can wrap subclasses too.
+
+Likewise, in [Hexagonal Architecture](/docs/architecture/hexagonal), every driven database or HTTP adapter translates between a domain port and an external driver.
 
 ## 9. How to implement
 
@@ -300,11 +321,13 @@ In `lib/source.ts`, this site adapts Fumadocs' `docs.toFumadocsSource()` output�
   ]}
 />
 
-## 12. Check yourself
+## My take
 
 <MyTake>
 Never let a third-party cloud SDK's types (`PutObjectCommandOutput`, vendor-specific error classes) appear in your domain service signatures. Put them inside an Adapter at the boundary so swapping clouds or writing unit tests stays painless.
 </MyTake>
+
+## 12. Check yourself
 
 <Quiz questions={[
   {

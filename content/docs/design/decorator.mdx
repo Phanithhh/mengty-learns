@@ -35,6 +35,21 @@ sources:
 ## TL;DR
 The **Decorator** pattern wraps an object in layers that implement the same interface (such as retries, caching, and logging around `HttpClient`), avoiding subclass explosion.
 
+## Remember it
+
+| Memory hook | Everyday picture |
+|---|---|
+| Decorator **adds a layer**. | Putting on a raincoat: you are still you, with one extra layer. Add a scarf on top, then a hat. |
+
+<Callout title="Say it in an interview (30 seconds)">
+"A decorator wraps an object, keeps its interface, and adds one behaviour, like logging or retry. Java I/O is the textbook case: `new BufferedInputStream(new FileInputStream(f))`. I used it to add retry and timing around a core-banking client without touching the client."
+</Callout>
+
+**Follow-up questions to expect**
+- Decorator vs Proxy? Decorator adds behaviour; Proxy controls access.
+- Decorator vs inheritance? Decorators combine at runtime; subclasses for every combination explode.
+- Does wrapping order matter? Yes: logging outside retry logs once; inside retry logs every attempt.
+
 ## 1. Intent
 
 <Intent>
@@ -94,7 +109,7 @@ Think of HTTP reverse-proxy middleware (or Russian nesting dolls). A request ent
     { edge: 'caller->log', title: 'Send GET /status', text: 'Caller invokes request(req) on the outermost LoggingWrapper' },
     { edge: 'log->cache', title: 'Log & forward', text: 'LoggingWrapper records start time and delegates to CacheWrapper' },
     { edge: 'cache->retry', title: 'Cache miss', text: 'CacheWrapper misses and delegates to RetryWrapper' },
-    { edge: 'retry->http', title: 'Execute HTTP call', text: 'RetryWrapper invokes FetchHttpClient.request(req) with backoff' },
+    { edge: 'retry->http', title: 'Execute HTTP call', text: 'RetryWrapper invokes FetchHttpClient.request(req), up to 3 attempts' },
     { edge: 'http->retry', title: 'Return 200 OK', text: 'FetchHttpClient returns the HTTP response to RetryWrapper', kind: 'response' },
     { edge: 'retry->cache', title: 'Pass response up', text: 'RetryWrapper succeeds and returns the response to CacheWrapper', kind: 'response' },
     { edge: 'cache->log', title: 'Store & return', text: 'CacheWrapper caches the response and returns to LoggingWrapper', kind: 'response' },
@@ -232,9 +247,13 @@ await client.request({ method: 'GET', url: 'https://api.example.com/health' });
 
 Overengineering occurs when you wrap a single concrete class in three decorators that are *always* used together in the exact same order. If nobody ever composes them differently, a single well-factored class (or a small helper function) is far easier to read than four constructor-chained wrappers.
 
-### Real-world example in this stack
+### Real-world examples in Java and Spring
 
-In Next.js (`next.config.mjs`) and Fumadocs (`lib/source.ts`), configuration and loader plugins wrap base config objects with additional capabilities (MDX compilation, search indexing) while preserving the underlying config contract.
+- `java.io` streams are the classic case: `new BufferedInputStream(new FileInputStream(file))`. Each wrapper is still an `InputStream` and adds one thing (buffering, decompression with `GZIPInputStream`).
+- `Collections.unmodifiableList(list)` wraps a list and blocks writes, behind the same `List` interface.
+- Spring's `TransactionAwareDataSourceProxy` and caching wrappers around a `DataSource` keep the `DataSource` interface and add behaviour.
+
+**Say it:** "A decorator has the same interface as the object it wraps and adds one behaviour. Java I/O streams are the textbook example."
 
 ## 9. How to implement
 
@@ -286,16 +305,18 @@ In Next.js (`next.config.mjs`) and Fumadocs (`lib/source.ts`), configuration and
     },
     {
       name: 'Decorator vs Chain of Responsibility',
-      summary: 'Both pass calls along a chain, but Chain handlers can short-circuit independently while Decorators enrich the same operation.',
+      summary: 'Both pass calls along a chain and both can stop early (a cache decorator can return without calling the inner object). The difference: a chain is a list of separate handlers, each deciding whether to pass the request on; decorators wrap one object to add behaviour around the same call.',
     },
   ]}
 />
 
-## 12. Check yourself
+## My take
 
 <MyTake>
 Pay close attention to wrapper order. Putting `Cache` *outside* `Retry` means cache hits skip retries entirely (good), whereas putting `Logging` *inside* `Cache` hides cache hits from your logs (usually surprising).
 </MyTake>
+
+## 12. Check yourself
 
 <Quiz questions={[
   {

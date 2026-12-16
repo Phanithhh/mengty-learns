@@ -8,6 +8,7 @@ type: explanation
 level: beginner
 tags: [design-patterns, singleton, dependency-injection, testing, anti-patterns]
 tested_with:
+  java: "25"
   typescript: "7.0.2"
 cards:
   - q: "What two responsibilities does the classic GoF Singleton pattern combine?"
@@ -32,7 +33,8 @@ sources:
 ---
 
 ## TL;DR
-The classic **Singleton** (`ClassName.getInstance()`) hides dependencies, leaks global mutable state across tests, and violates Single Responsibility. Instead of hand-rolling `getInstance()`, create one instance at your **composition root** and pass it via **dependency injection**.
+A hand-written **Singleton** (`getInstance()`) hides dependencies and leaks state between tests.
+Create one instance at startup and inject it. In Spring, beans are already one per container.
 
 ## Why it exists
 Sometimes a system genuinely needs a single shared resource—such as a PostgreSQL connection pool, a telemetry exporter, or immutable startup config. The GoF Singleton solved this in 1994 by locking the constructor and exposing a static `getInstance()` method, before dependency injection containers and ES modules were standard.
@@ -88,6 +90,61 @@ export class DeployService {
 const config: AppConfig = Object.freeze({ region: process.env.REGION ?? 'us-east-1' });
 const deployService = new DeployService(config);
 ```
+
+### Singleton in Java (the interview question)
+
+Interviewers often ask: *"Write a thread-safe Singleton."* Know three answers and say which one you prefer.
+
+**1. Enum singleton (simplest, safest).** The JVM creates it once and makes it safe against reflection and serialization tricks.
+
+```java
+enum AppClock {
+    INSTANCE;
+
+    long now() { return System.currentTimeMillis(); }
+}
+```
+
+**2. Holder idiom (lazy, no locks).** The inner class loads only on the first `getInstance()` call. Class loading is thread-safe.
+
+```java
+final class ExchangeRateCache {
+    private ExchangeRateCache() { }
+
+    private static final class Holder {
+        static final ExchangeRateCache INSTANCE = new ExchangeRateCache();
+    }
+
+    static ExchangeRateCache getInstance() { return Holder.INSTANCE; }
+}
+```
+
+**3. Double-checked locking (know it, rarely write it).** `volatile` is required: without it, another thread can see a half-built object.
+
+```java
+final class AuditLog {
+    private static volatile AuditLog instance;
+
+    private AuditLog() { }
+
+    static AuditLog getInstance() {
+        AuditLog local = instance;
+        if (local == null) {                          // first check, no lock
+            synchronized (AuditLog.class) {
+                local = instance;
+                if (local == null) {                  // second check, with lock
+                    instance = local = new AuditLog();
+                }
+            }
+        }
+        return local;
+    }
+}
+```
+
+<Callout title="Say it in an interview">
+"For a real Singleton I'd use an enum, or the holder idiom if I need lazy loading. Double-checked locking needs `volatile`. But in a Spring app I don't write Singletons: beans are singleton-scoped by default, one per container, and injected through constructors, so I can still replace them in tests."
+</Callout>
 
 ### When a single instance IS fine
 - **DI-managed singleton scope:** Frameworks like NestJS or Spring manage one bean per container by default while still injecting it through constructors.

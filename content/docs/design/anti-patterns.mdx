@@ -35,7 +35,8 @@ sources:
 ---
 
 ## TL;DR
-An **anti-pattern** is a tempting shortcut or over-engineered structure that feels productive at first but slows every future change. Spot the big ones—**God Service**, **Speculative Generality**, **Golden Hammer**, and **Distributed Monolith**—and refactor them incrementally instead of attempting a big-bang rewrite.
+An **anti-pattern** is a shortcut or extra structure that feels good now but slows every later change.
+Know four: God Service, Speculative Generality, Golden Hammer, Distributed Monolith. Fix them in small steps.
 
 ## Why it exists
 Anti-patterns rarely come from carelessness. They usually appear when teams either **skip boundaries** under deadline pressure (creating a God Service or Big Ball of Mud) or **over-apply patterns** after reading a book (creating 17 files of single-implementation interfaces to save one record).
@@ -75,7 +76,7 @@ Every design choice trades **indirection** against **coupling**. Too little stru
 You don't need a complex static analyzer to spot speculative generality. In a TypeScript or Java codebase, look for interfaces that only have one production class implementing them (excluding genuine external-port seams like payment gateways or databases).
 
 ```ts
-// Anti-pattern: 4 layers of indirection for 1 implementation
+// Anti-pattern: an interface plus a class, for exactly 1 implementation
 interface OrderIntakeStrategy {
   execute(input: CreateOrderInput): Promise<string>;
 }

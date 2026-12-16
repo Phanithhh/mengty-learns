@@ -35,6 +35,21 @@ sources:
 ## TL;DR
 The **Strategy** pattern extracts interchangeable algorithms (such as rolling, blue-green, and canary rollouts) behind one interface so the context can swap them without `if/else` chains.
 
+## Remember it
+
+| Memory hook | Everyday picture |
+|---|---|
+| Strategy: **you choose** the way. | Getting to work: car, bus or moto. Same goal, you pick the way each day. |
+
+<Callout title="Say it in an interview (30 seconds)">
+"Strategy puts each variant of an algorithm behind one interface, so I can swap them. Our fee calculation was a growing `switch`; I made one `FeeRule` class per transfer type and Spring injects them all. A new type is one new class and one test. I don't do this for two cases that never change."
+</Callout>
+
+**Follow-up questions to expect**
+- Strategy vs State? You pick the strategy; a state changes itself.
+- Strategy vs Template Method? Strategy plugs in an object; Template Method overrides a step.
+- Strategy with lambdas? A one-method strategy can be a lambda, like a `Comparator`.
+
 ## 1. Intent
 
 <Intent>
@@ -228,7 +243,7 @@ await runDeploy({ service: 'web', version: '2.0.0' }, blueGreenDeploy);
   avoid={[
     'You only have two simple variants that rarely change—a plain conditional is easier to read.',
     'Strategies are stateless one-liners; pass a plain callback function instead of creating classes.',
-    'Callers have no reason to know the difference between strategies—hide the choice inside a factory.',
+    'The choice of variant never changes and no new variants are coming—a pattern adds classes for nothing.',
   ]}
 />
 
@@ -236,9 +251,13 @@ await runDeploy({ service: 'web', version: '2.0.0' }, blueGreenDeploy);
 
 Overengineering shows up when every single `if` statement gets turned into a `Strategy` interface plus three single-method classes. If you have two branches that are three lines each and have not changed in a year, keep the `if/else`. In TypeScript, if a strategy has no configuration or internal state, a function parameter (`(input) => output`) gives you the exact same decoupling with zero class ceremony.
 
-### Real-world example in this stack
+### Real-world examples in Java and Spring
 
-In this site's diagram renderer (`components/diagram/layout.ts`), the layout engine switches between `'flow'` (dagre left-to-right or top-to-bottom) and `'tree'` (hierarchical bus layout) via `FlowLayoutMode` without duplicating the node and edge rendering components.
+- `Comparator` is a strategy: `list.sort(Comparator.comparing(Account::balance))`. The sort algorithm stays; the comparison is plugged in.
+- Spring can inject every implementation: `Map<String, FeeRule> rules` gives you each `FeeRule` bean keyed by bean name, so you pick one at runtime without an `if` chain.
+- Spring Security's `PasswordEncoder` lets you swap BCrypt for Argon2 without changing the login code.
+
+**Strategy vs Template Method:** Strategy plugs in an object (composition, can change at runtime). Template Method overrides a step in a subclass (inheritance, fixed at compile time).
 
 ## 9. How to implement
 
@@ -294,11 +313,13 @@ In this site's diagram renderer (`components/diagram/layout.ts`), the layout eng
   ]}
 />
 
-## 12. Check yourself
+## My take
 
 <MyTake>
 In TypeScript, I start with a function type `(release: Release) => Promise<DeployResult>` when a strategy is stateless, and only promote it to a class implementing `DeployStrategy` when the strategy needs its own configuration fields (like `trafficPercent` or a metrics client).
 </MyTake>
+
+## 12. Check yourself
 
 <Quiz questions={[
   {

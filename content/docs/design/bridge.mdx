@@ -30,6 +30,25 @@ sources:
     url: https://refactoring.guru/design-patterns/bridge
 ---
 
+## TL;DR
+Bridge splits one class tree into **two** trees that grow separately, joined by a field instead of `extends`.
+Without it, M modes × N backends means M×N classes. With it, M + N.
+Java example: JDBC. Your code uses `Connection`; each database vendor ships a `Driver`.
+
+## Remember it
+
+| Memory hook | Everyday picture |
+|---|---|
+| Bridge **splits** two dimensions. | A TV remote and a TV: any remote model works with any TV brand, because they agree on one signal. |
+
+<Callout title="Say it in an interview (30 seconds)">
+"Bridge splits a class tree that grows in two directions into two trees joined by a field. JDBC is the classic case: my code uses `Connection`, and each database vendor ships a driver. Two modes and three backends become five classes instead of six, and the gap grows with every new one."
+</Callout>
+
+**Follow-up questions to expect**
+- Bridge vs Strategy? Same shape, different intent: Bridge is a design split decided up front; Strategy swaps an algorithm.
+- Bridge vs Adapter? Bridge is designed up front; Adapter fixes a mismatch after the fact.
+
 ## 1. Intent
 
 <Intent>
@@ -38,9 +57,9 @@ Split a large class or tightly coupled hierarchy into two independent hierarchie
 
 ## 2. Problem
 
-Suppose you are building an order-export module. You start with an `OrderExporter` base class and subclass it per backend: `PostgresOrderExporter` and `CsvOrderExporter`. Next, you need an `AsyncOrderExporter` that batches writes and retries transient errors. Suddenly you need `AsyncPostgresOrderExporter` and `AsyncCsvOrderExporter`.
+Suppose you are building an order-export module. You start with an `OrderExporter` base class and subclass it per backend: `PostgresOrderExporter` and `CsvOrderExporter`. Next, you need an `BatchOrderExporter` that exports many orders in one call. Suddenly you need `BatchPostgresOrderExporter` and `BatchCsvOrderExporter`.
 
-Every new exporter mode or storage backend multiplies the class count (`M exporters × N drivers`). Adding a third storage driver (say S3) means writing two more exporter subclasses; adding a third exporter mode means writing three more.
+Every new export mode or storage backend multiplies the class count (`M modes × N drivers`). A third driver (say S3) means two more subclasses, one per mode. A third mode means two more, one per driver.
 
 <Diagram
   id="bridge-problem"
@@ -49,12 +68,12 @@ Every new exporter mode or storage backend multiplies the class count (`M export
   caption="Inheritance couples both dimensions: M exporters × N drivers produces M×N subclasses."
   nodes={[
     { id: 'exp', label: 'OrderExporter', icon: 'class', category: 'service', rank: 0, order: 0 },
-    { id: 'sync', label: 'SyncExporter', icon: 'class', category: 'service', rank: 1, order: 0 },
-    { id: 'async', label: 'AsyncExporter', icon: 'class', category: 'service', rank: 1, order: 1 },
-    { id: 'spg', label: 'SyncPostgresExp', icon: 'class', category: 'external', rank: 2, order: 0, variant: 'problem' },
-    { id: 'scsv', label: 'SyncCsvExp', icon: 'class', category: 'external', rank: 2, order: 1, variant: 'problem' },
-    { id: 'apg', label: 'AsyncPostgresExp', icon: 'class', category: 'external', rank: 2, order: 2, variant: 'problem' },
-    { id: 'acsv', label: 'AsyncCsvExp', icon: 'class', category: 'external', rank: 2, order: 3, variant: 'problem' },
+    { id: 'sync', label: 'SingleExporter', icon: 'class', category: 'service', rank: 1, order: 0 },
+    { id: 'async', label: 'BatchExporter', icon: 'class', category: 'service', rank: 1, order: 1 },
+    { id: 'spg', label: 'SinglePostgresExp', icon: 'class', category: 'external', rank: 2, order: 0, variant: 'problem' },
+    { id: 'scsv', label: 'SingleCsvExp', icon: 'class', category: 'external', rank: 2, order: 1, variant: 'problem' },
+    { id: 'apg', label: 'BatchPostgresExp', icon: 'class', category: 'external', rank: 2, order: 2, variant: 'problem' },
+    { id: 'acsv', label: 'BatchCsvExp', icon: 'class', category: 'external', rank: 2, order: 3, variant: 'problem' },
   ]}
   edges={[
     { from: 'exp', to: 'sync' },
@@ -70,7 +89,7 @@ Every new exporter mode or storage backend multiplies the class count (`M export
 
 Instead of inheriting from every combination, extract the **storage** operations into an interface (`StorageDriver`) and give `OrderExporter` a reference to a `StorageDriver` instance.
 
-- The **Abstraction** (`OrderExporter`, `AsyncExporter`) handles export orchestration like formatting payloads, batching, or retrying.
+- The **Abstraction** (`OrderExporter`, `BatchExporter`) handles export orchestration like formatting payloads, batching, or retrying.
 - The **Implementation** (`StorageDriver`, implemented by `PostgresDriver` and `CsvDriver`) handles low-level I/O like `connect()`, `writeRecord()`, and `close()`.
 
 The reference from `OrderExporter` to `StorageDriver` is the **bridge**. Now you can add new exporters or new storage drivers independently (`M + N` classes instead of `M × N`).
@@ -100,8 +119,8 @@ Think of a shipping-label generator and a printer. The generator's layout rules 
     { edge: 'pg->driver', title: 'Confirm row saved', text: 'PostgresDriver returns the saved record receipt', kind: 'response' },
     { edge: 'driver->exp', title: 'Return driver receipt', text: 'StorageDriver passes the receipt back to OrderExporter', kind: 'response' },
     { edge: 'exp->client', title: 'Return export result', text: 'OrderExporter returns the completed export status to Client', kind: 'response' },
-    { edge: 'client->exp', title: 'Swap to CsvDriver', text: 'Client constructs AsyncExporter(new CsvDriver()) and calls exportBatch()' },
-    { edge: 'exp->driver', title: 'Batch via CsvDriver', text: 'AsyncExporter delegates each record to CsvDriver without changing Exporter' },
+    { edge: 'client->exp', title: 'Swap to CsvDriver', text: 'Client constructs BatchExporter(new CsvDriver()) and calls exportBatch()' },
+    { edge: 'exp->driver', title: 'Batch via CsvDriver', text: 'BatchExporter delegates each record to CsvDriver without changing Exporter' },
   ]}
 />
 
@@ -113,7 +132,7 @@ Think of a shipping-label generator and a printer. The generator's layout rules 
   caption="Composition over inheritance: Abstraction delegates to the Implementor interface."
   nodes={[
     { id: 'exp', label: 'OrderExporter', subtitle: '- driver: StorageDriver', icon: 'class', category: 'service', rank: 0, order: 0 },
-    { id: 'async', label: 'AsyncExporter', subtitle: 'Refined Abstraction', icon: 'class', category: 'service', rank: 1, order: 0 },
+    { id: 'async', label: 'BatchExporter', subtitle: 'Refined Abstraction', icon: 'class', category: 'service', rank: 1, order: 0 },
     { id: 'driver', label: 'StorageDriver', subtitle: '«interface»', icon: 'interface', category: 'edge', rank: 1, order: 1 },
     { id: 'pg', label: 'PostgresDriver', subtitle: 'Concrete', icon: 'db', category: 'concrete', rank: 2, order: 0 },
     { id: 'csv', label: 'CsvDriver', subtitle: 'Concrete', icon: 'class', category: 'concrete', rank: 2, order: 1 },
@@ -170,7 +189,7 @@ class OrderExporter {
 }
 
 // Refined Abstraction
-class AsyncExporter extends OrderExporter {
+class BatchExporter extends OrderExporter {
   async exportBatch(orders: { id: string; totalCents: number }[]): Promise<string[]> {
     await this.driver.connect();
     const receipts = await Promise.all(
@@ -185,7 +204,7 @@ class AsyncExporter extends OrderExporter {
 const pgExporter = new OrderExporter(new PostgresDriver());
 await pgExporter.exportOrder({ id: 'ord_1', totalCents: 2500 });
 
-const csvBatch = new AsyncExporter(new CsvDriver());
+const csvBatch = new BatchExporter(new CsvDriver());
 await csvBatch.exportBatch([
   { id: 'ord_2', totalCents: 1200 },
   { id: 'ord_3', totalCents: 4900 },
@@ -196,7 +215,7 @@ await csvBatch.exportBatch([
 
 <LabLink
   name="bridge-pattern-ts"
-  description="Run OrderExporter and AsyncExporter against PostgresDriver and CsvDriver, and extend both hierarchies independently."
+  description="Run OrderExporter and BatchExporter against PostgresDriver and CsvDriver, and extend both hierarchies independently."
   command="cd labs/bridge-pattern-ts && npm install && npm run typecheck && npm test && npm start"
 />
 
@@ -232,7 +251,7 @@ await csvBatch.exportBatch([
   </Step>
   <Step>
     ### Extend either side independently
-    Add `AsyncExporter` without touching `PostgresDriver` or `CsvDriver`, and add `S3Driver` without touching any exporter class.
+    Add `BatchExporter` without touching `PostgresDriver` or `CsvDriver`, and add `S3Driver` without touching any exporter class.
   </Step>
 </Steps>
 
@@ -269,11 +288,13 @@ await csvBatch.exportBatch([
   ]}
 />
 
-## 12. Check yourself
+## My take
 
 <MyTake>
-In TypeScript codebases, I reach for Bridge when I catch myself naming classes like `PostgresOrderExporter` and `CsvOrderExporter` alongside `AsyncPostgresOrderExporter`. Splitting `Exporter` (sync/async) from `StorageDriver` (Postgres/CSV) immediately stops the combinatorial growth.
+In TypeScript codebases, I reach for Bridge when I catch myself naming classes like `PostgresOrderExporter` and `CsvOrderExporter` alongside `BatchPostgresOrderExporter`. Splitting `Exporter` (single/batch) from `StorageDriver` (Postgres/CSV) immediately stops the combinatorial growth.
 </MyTake>
+
+## 12. Check yourself
 
 <Quiz questions={[
   {

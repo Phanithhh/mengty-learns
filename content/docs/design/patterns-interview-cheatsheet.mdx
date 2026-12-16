@@ -1,0 +1,607 @@
+---
+title: "Design Patterns for Interviews: Cheat Sheet"
+description: Every common design pattern in one line, how to pick one from a code smell, the pairs interviewers confuse, where Java and Spring use them, and short guides for Builder, Template Method, Facade, Command, Chain of Responsibility and Composite.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: cheatsheet
+type: reference
+level: intermediate
+tags: [design-patterns, oop, java, spring, interview]
+tested_with:
+  java: "25"
+cards:
+  - q: "What are the three groups of GoF patterns? (memory hook)"
+    a: "The 3 Cs. Create (creational: how objects are made), Connect (structural: how objects fit together), Communicate (behavioral: how objects share work)."
+  - q: "How do you answer 'Which design patterns have you used?'"
+    a: "Problem → pattern → result → trade-off, with one real example. Never list pattern names without a story."
+  - q: "Strategy vs Template Method?"
+    a: "Both vary one part of an algorithm. Strategy uses composition: the caller passes an object. Template Method uses inheritance: a subclass overrides a step of a fixed skeleton."
+  - q: "Decorator vs Proxy?"
+    a: "Same shape (wraps an object with the same interface). Decorator adds behaviour (logging, retry). Proxy controls access (lazy load, security, transactions)."
+  - q: "Which pattern makes Spring's @Transactional work?"
+    a: "Proxy. Spring wraps the bean in a proxy that starts and commits the transaction around the method call."
+related:
+  - design/oop-pillars
+  - design/solid
+  - design/pattern-relations
+  - design/strategy
+  - design/proxy
+sources:
+  - title: "Refactoring.Guru: Design Patterns catalog"
+    url: https://refactoring.guru/design-patterns/catalog
+  - title: "Spring Framework Reference: Proxying Mechanisms"
+    url: https://docs.spring.io/spring-framework/reference/core/aop/proxying.html
+  - title: "Spring Framework Reference: Using JdbcTemplate"
+    url: https://docs.spring.io/spring-framework/reference/data-access/jdbc/core.html
+  - title: "Java SE 25 API: BufferedInputStream"
+    url: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/io/BufferedInputStream.html
+  - title: "SLF4J user manual (Simple Logging Facade for Java)"
+    url: https://www.slf4j.org/manual.html
+---
+
+## TL;DR
+A pattern is a **named solution to a common design problem**. The name lets a team say a lot in one word.
+In interviews, start from the **problem**, then name the pattern, the result and the cost.
+Learn about 12 patterns well. That is enough for most backend interviews.
+
+## How to answer "Which patterns have you used?"
+
+Use four steps: **problem → pattern → result → trade-off.**
+
+<Callout title="Example answer (about 30 seconds)">
+"Our fee calculation was one long `switch`, and every new transfer type meant editing it. I used the **Strategy** pattern: one `FeeRule` class per type, and Spring injects them all. Adding QR transfers was one new class with its own test. The cost is more classes, so I only do this when the cases really grow."
+</Callout>
+
+**Don't** list five pattern names. One real story beats five definitions.
+**Do** say when you would **not** use the pattern. It shows judgement.
+
+## What a pattern really is (and isn't)
+
+A pattern is **not code you copy**. It is a known answer to a known problem, with a name.
+
+- **What:** a shape of classes that solves one design problem.
+- **Why:** the name saves time. "Put a decorator on the client" says in 5 words what takes a page to explain.
+- **When:** after you see the problem in your code, not before.
+- **Cost:** every pattern adds classes and indirection. It must pay that back.
+
+### Three ideas behind almost every pattern
+
+If you forget a pattern, rebuild it from these three ideas. They come from the original *Design Patterns* book (1994).
+
+| Idea | Meaning | Patterns built on it |
+|---|---|---|
+| **Find what varies and wrap it** | Put the part that changes behind an interface | Strategy, State, Factory Method, Bridge |
+| **Program to an interface** | Callers depend on what an object does, not its class | Adapter, Proxy, Decorator, Observer |
+| **Prefer composition to inheritance** | Hold an object and call it, instead of extending a class | Decorator, Strategy, Bridge, Composite |
+
+**Memory line:** "Wrap what varies, talk to interfaces, hold, don't extend."
+
+### What varies in each pattern
+
+This one table explains most patterns. Ask "what changes here?" and the pattern follows.
+
+| Pattern | The part that varies |
+|---|---|
+| Strategy | The algorithm (fee rule, sort order) |
+| State | Behaviour that depends on the current status |
+| Factory Method | Which class gets created |
+| Builder | How a complex object is put together |
+| Adapter | The interface of a class you can't change |
+| Decorator | Extra duties added around an object |
+| Proxy | How and when you reach the real object |
+| Bridge | Two dimensions (what it does, where it stores) |
+| Observer | Who reacts to an event, and how many |
+| Template Method | One step inside fixed steps |
+| Command | When and how an action runs (now, later, retried) |
+| Chain of Responsibility | Which checks run, and in what order |
+
+## Decision matrix: what, when, why, when not
+
+| Pattern | Use it when… | Why it helps | Don't use it when… |
+|---|---|---|---|
+| Strategy | 3+ variants of one rule, and more are coming | New variant = new class; old code untouched | 2 fixed variants: an `if` is clearer |
+| State | A status with rules about allowed changes | Illegal changes are rejected in one place | Only 2–3 statuses and no rules |
+| Factory Method | Callers shouldn't know the concrete class | Swap classes without changing callers | Spring already creates the bean |
+| Builder | 5+ fields, many optional, must validate | Readable creation, one place to validate | Few fields: a `record` is enough |
+| Singleton | One shared resource must exist | One pool, one cache | In Spring: beans already are one per container |
+| Adapter | A third-party API has the wrong shape | The vendor's API stays out of your code | You own both sides: just change the interface |
+| Decorator | Logging, retry, caching around a call | Add behaviour without editing the class | Only one extra behaviour that never changes |
+| Proxy | Lazy loading, security, transactions | Control access without callers knowing | You need different method signatures (use Adapter) |
+| Facade | Callers must call many services in order | One simple entry point | It starts holding business rules (god class) |
+| Observer | Many parts must react to one event | Publisher doesn't know listeners | Order and results of reactions matter: call them directly |
+| Template Method | Same steps, one step differs | Order of steps is fixed and enforced | Steps vary a lot, or you need runtime swap (use Strategy) |
+| Command | Queue, schedule, retry, approve or undo actions | Actions become data you can store and audit | The action always runs right away |
+| Chain of Resp. | A request passes many independent checks | Add, remove or reorder checks easily | Checks depend on each other's results |
+| Composite | Tree of items and groups | Treat one item and a group the same | No tree, just a flat list |
+
+## The three groups: the 3 Cs
+
+| Group | Memory hook | Question it answers | Patterns |
+|---|---|---|---|
+| Creational | **Create** | How do I make objects? | Factory Method, Abstract Factory, Builder, Singleton, Prototype |
+| Structural | **Connect** | How do objects fit together? | Adapter, Bridge, Composite, Decorator, Facade, Proxy |
+| Behavioral | **Communicate** | How do objects share work? | Chain of Responsibility, Command, Iterator, Mediator, Observer, State, Strategy, Template Method |
+
+## Remember every pattern in one line
+
+### Create
+
+| Pattern | Problem in one line | Picture | Java / Spring example |
+|---|---|---|---|
+| [Factory Method](/docs/design/factory-method) | Code must create an object but shouldn't know the exact class | A restaurant kitchen: you order "a drink", the kitchen picks how to make it | `Collection.iterator()`; Spring `BeanFactory` |
+| Abstract Factory | Create a whole **family** of objects that must match | An IKEA style: all furniture pieces match | `DocumentBuilderFactory` (XML parsers) |
+| [Builder](#builder) | A constructor has too many parameters, many optional | Ordering a custom burger step by step | `StringBuilder`, `HttpClient.newBuilder()`, `RestClient.builder()` |
+| [Singleton](/docs/design/singleton-and-why-not) | Exactly one instance must exist | A country has one central bank | `Runtime.getRuntime()`; Spring beans are single **per container** |
+| Prototype | Copy a ready object instead of building a new one | Photocopy a filled form, then change one field | `Object.clone()`, copy constructors |
+
+### Connect
+
+| Pattern | Problem in one line | Picture | Java / Spring example |
+|---|---|---|---|
+| [Adapter](/docs/design/adapter) | A class has the **wrong interface** for your code | A travel plug adapter | `InputStreamReader`, `Arrays.asList`; Spring MVC `HandlerAdapter` |
+| [Bridge](/docs/design/bridge) | Two things vary independently; inheritance would explode | A remote control and the TV are separate parts | JDBC: your code uses `Connection`; each vendor ships a `Driver` |
+| [Composite](#composite) | Treat one item and a group of items the same way | A folder holds files and other folders | `java.awt.Container` holds components and other containers |
+| [Decorator](/docs/design/decorator) | Add behaviour **around** an object without changing it | Putting a coat on: still you, plus a layer | `new BufferedInputStream(new FileInputStream(f))` |
+| [Facade](#facade) | Callers must use many subsystems in the right order | A bank teller who deals with all back-office teams for you | SLF4J ("Simple Logging **Facade** for Java") |
+| [Proxy](/docs/design/proxy) | **Control access** to an object (lazy, security, transactions) | A security guard who checks before letting you in | Spring `@Transactional`, `@Cacheable`; Hibernate lazy loading |
+
+### Communicate
+
+| Pattern | Problem in one line | Picture | Java / Spring example |
+|---|---|---|---|
+| [Chain of Responsibility](#chain-of-responsibility) | A request passes through a series of checks; any one can stop it | Airport: check-in, security, passport, gate | Servlet filters; Spring Security filter chain |
+| [Command](#command) | Turn an action into an object, so you can queue, log, retry or undo it | A restaurant order ticket | `Runnable` / `Callable` given to an `ExecutorService` |
+| Iterator | Walk through a collection without knowing its inside | A TV remote "next channel" button | `Iterator`, the for-each loop |
+| [Mediator](/docs/design/mediator) | Many objects talk to each other; put one coordinator in the middle | An air-traffic controller | A workflow or saga orchestrator |
+| [Observer](/docs/design/observer) | When something happens, many others must react | Subscribing to SMS alerts from your bank | `ApplicationEventPublisher` + `@EventListener` |
+| [State](/docs/design/state-machines) | Behaviour depends on a status with allowed transitions | A traffic light | A payment: `PENDING → PAID → REFUNDED` |
+| [Strategy](/docs/design/strategy) | Swap one algorithm for another behind one interface | Choosing car, bus or moto to get to work | `Comparator`; a list of `FeeRule` beans |
+| [Template Method](#template-method) | Same steps every time; only one step differs | A recipe where only the sauce changes | `JdbcTemplate`, `HttpServlet.service()` → `doGet()` |
+
+## Which pattern fits? Start from the smell
+
+| You see this smell… | Think of… |
+|---|---|
+| A `switch` or `if` chain on a type that keeps growing | **Strategy** (or **State** if it is a status) |
+| A constructor with 7+ parameters, many optional | **Builder** |
+| Callers must call 5 services in the right order | **Facade** |
+| The same steps every time, one step differs per type | **Template Method** |
+| A request must pass a series of checks | **Chain of Responsibility** |
+| You must queue, schedule, log or undo an action | **Command** |
+| A tree of items and groups (accounts and sub-groups) | **Composite** |
+| A third-party SDK or legacy API has the wrong shape | **Adapter** |
+| You need logging, retry or caching around a call | **Decorator** |
+| You need lazy loading, access checks or transactions around a call | **Proxy** |
+| Many parts must react when something happens | **Observer** |
+| A status field with rules about which change is allowed | **State** |
+
+<DecisionTree
+  id="pattern-chooser"
+  title="Quick chooser for the three most-asked patterns"
+  caption="Answer from the problem you have now, not from a problem you might have later."
+  start="q1"
+  nodes={[
+    { id: 'q1', label: 'Swap HOW?', question: 'Do you need different ways to do the same job (fees, sorting, rollout)?', yes: 'strategy', no: 'q2' },
+    { id: 'strategy', label: 'Strategy', result: 'One interface, one class per way. The caller picks which one.' },
+    { id: 'q2', label: 'Add around?', question: 'Do you need to add logging, retry or caching around a call, without changing the class?', yes: 'decorator', no: 'q3' },
+    { id: 'decorator', label: 'Decorator', result: 'Wrap the object in a class with the same interface that adds the extra step.' },
+    { id: 'q3', label: 'Wrong shape?', question: 'Does an existing class or SDK have the wrong interface for your code?', yes: 'adapter', no: 'none' },
+    { id: 'adapter', label: 'Adapter', result: 'Write a small class that implements your interface and calls the SDK.' },
+    { id: 'none', label: 'No pattern yet', result: 'Keep the simple code. Add a pattern when the pain is real.' },
+  ]}
+/>
+
+## The pairs interviewers love to confuse
+
+| Pair | Same | Different | Memory line |
+|---|---|---|---|
+| Strategy vs State | Both delegate to an object behind an interface | Strategy: the **caller** picks. State: the object **changes its own** state | "You choose the strategy; the state changes itself." |
+| Strategy vs Template Method | Both vary part of an algorithm | Strategy uses **composition** (pass an object). Template Method uses **inheritance** (override a step) | "Strategy: plug in. Template: fill in." |
+| Decorator vs Proxy | Both wrap an object with the same interface | Decorator **adds** behaviour. Proxy **controls access** | "Decorator adds, Proxy guards." |
+| Adapter vs Decorator | Both wrap an object | Adapter **changes** the interface. Decorator **keeps** it | "Adapter converts, Decorator decorates." |
+| Adapter vs Facade | Both put a class in front of other code | Adapter makes **one** interface fit. Facade makes **many** classes simple | "Adapter: one plug. Facade: one front desk." |
+| Facade vs Mediator | Both sit in the middle | Facade is a **one-way** simple door for callers. Mediator **coordinates** objects that talk both ways | "Facade simplifies; Mediator coordinates." |
+| Bridge vs Strategy | Both hold an interface and delegate to it | Bridge is a **structure** decision (split two dimensions for good). Strategy is a **behaviour** choice (swap an algorithm, often at runtime) | "Bridge splits the design; Strategy swaps the algorithm." |
+| Factory Method vs Builder | Both create objects | Factory picks **which class**. Builder builds **one complex object step by step** | "Factory: which one? Builder: how to assemble?" |
+| Observer vs Mediator | Both reduce direct links | Observer: **broadcast** to anyone listening. Mediator: **directs** who does what | "Observer announces; Mediator directs." |
+
+## Patterns you already use in Spring
+
+| Spring / Java feature | Pattern | Say it like this |
+|---|---|---|
+| `@Transactional`, `@Cacheable`, `@Async` | Proxy | "Spring wraps my bean in a proxy that runs code before and after my method." |
+| Beans (default scope) | Singleton (per container) | "One instance per application context, not a static `getInstance()`." |
+| `BeanFactory`, `@Bean` methods | Factory | "Spring creates objects for me from configuration." |
+| `JdbcTemplate`, `TransactionTemplate` | Template Method (with callbacks) | "Spring runs the fixed steps; I pass only the part that changes." |
+| Servlet filters, Spring Security filter chain | Chain of Responsibility | "Each filter checks the request and decides whether to pass it on." |
+| `ApplicationEventPublisher`, `@EventListener` | Observer | "The transfer publishes an event; listeners react without the transfer knowing them." |
+| `HandlerAdapter` in Spring MVC | Adapter | "Spring calls many kinds of controllers through one interface." |
+| `RestClient.builder()`, `ResponseEntity.ok().body(...)` | Builder | "Build a complex object step by step, readably." |
+| Injecting `List<FeeRule>` | Strategy | "Spring gives me every implementation; I pick the right one at runtime." |
+
+## Short guides: patterns without their own page
+
+### Builder
+
+**Problem.** `new TransferRequest("A-1", "B-2", amount, "USD", null, null, true)` is hard to read and easy to get wrong.
+**Fix.** Set each field by name, then validate once in `build()`.
+
+```java
+import java.math.BigDecimal;
+
+final class TransferRequest {
+    private final String fromAccount;
+    private final String toAccount;
+    private final BigDecimal amount;
+    private final String currency;
+    private final String note;                       // optional
+
+    private TransferRequest(Builder b) {
+        this.fromAccount = b.fromAccount;
+        this.toAccount = b.toAccount;
+        this.amount = b.amount;
+        this.currency = b.currency;
+        this.note = b.note;
+    }
+
+    static Builder builder() { return new Builder(); }
+
+    static final class Builder {
+        private String fromAccount;
+        private String toAccount;
+        private BigDecimal amount;
+        private String currency = "USD";             // sensible default
+        private String note = "";
+
+        Builder from(String id) { this.fromAccount = id; return this; }
+        Builder to(String id) { this.toAccount = id; return this; }
+        Builder amount(BigDecimal value) { this.amount = value; return this; }
+        Builder currency(String code) { this.currency = code; return this; }
+        Builder note(String text) { this.note = text; return this; }
+
+        TransferRequest build() {                    // validate once, in one place
+            if (fromAccount == null || toAccount == null || amount == null) {
+                throw new IllegalStateException("from, to and amount are required");
+            }
+            return new TransferRequest(this);
+        }
+    }
+}
+
+class BuilderExample {
+    TransferRequest rent() {
+        return TransferRequest.builder()
+                .from("A-001").to("B-002")
+                .amount(new BigDecimal("250.00"))
+                .note("rent")
+                .build();
+    }
+}
+```
+
+**Say it:** "Builder gives me readable construction and one place to validate. For a small immutable object, a Java `record` is often enough."
+
+### Template Method
+
+**Problem.** CSV and PDF statement exports repeat the same load and footer steps. Only the format differs.
+**Fix.** The parent fixes the steps (`final`). Children fill in only the step that changes.
+
+```java
+abstract class StatementExport {
+    final String export(String accountId) {          // the template: fixed order
+        String rows = load(accountId);
+        String body = format(rows);                  // the only step that varies
+        return body + "\n-- generated by MiniBank";
+    }
+
+    private String load(String accountId) {
+        return "rows for " + accountId;
+    }
+
+    protected abstract String format(String rows);
+}
+
+class CsvExport extends StatementExport {
+    protected String format(String rows) { return "csv:" + rows; }
+}
+
+class PdfExport extends StatementExport {
+    protected String format(String rows) { return "pdf:" + rows; }
+}
+```
+
+**Say it:** "Template Method fixes the order of steps in the parent, so nobody can skip one. It uses inheritance. If the varying part could be swapped at runtime, I'd use Strategy instead."
+
+### Facade
+
+**Problem.** The mobile API must call KYC, limits, ledger and SMS in the right order. Every caller repeats that order.
+**Fix.** One class gives one simple method and hides the order.
+
+```java
+class KycService { boolean verified(String customerId) { return true; } }
+class LimitService { void check(String customerId, long cents) { } }
+class LedgerService { String post(String from, String to, long cents) { return "TX-1"; } }
+class SmsService { void send(String customerId, String text) { } }
+
+class TransferFacade {                               // one simple front door
+    private final KycService kyc;
+    private final LimitService limits;
+    private final LedgerService ledger;
+    private final SmsService sms;
+
+    TransferFacade(KycService kyc, LimitService limits, LedgerService ledger, SmsService sms) {
+        this.kyc = kyc;
+        this.limits = limits;
+        this.ledger = ledger;
+        this.sms = sms;
+    }
+
+    String transfer(String customerId, String from, String to, long cents) {
+        if (!kyc.verified(customerId)) throw new IllegalStateException("KYC not complete");
+        limits.check(customerId, cents);
+        String txId = ledger.post(from, to, cents);
+        sms.send(customerId, "Transfer " + txId + " done");
+        return txId;
+    }
+}
+```
+
+**Say it:** "A Facade is one simple door in front of many services. Callers don't need to know the order. I keep business rules out of it. It should only coordinate, or it becomes a god class."
+
+### Command
+
+**Problem.** A transfer must be created now but run later: scheduled, approved by a second person, or retried.
+**Fix.** Put the action into an object. Store it, pass it around, run it later.
+
+```java
+import java.util.ArrayDeque;
+import java.util.Deque;
+
+interface Command {
+    void execute();
+}
+
+record ScheduledTransfer(String from, String to, long cents) implements Command {
+    public void execute() {
+        System.out.println("Transfer " + cents + " from " + from + " to " + to);
+    }
+}
+
+class CommandQueue {
+    private final Deque<Command> pending = new ArrayDeque<>();
+
+    void add(Command command) { pending.add(command); }          // store now
+    void runAll() {                                              // run later
+        while (!pending.isEmpty()) pending.poll().execute();
+    }
+}
+```
+
+**Say it:** "Command turns an action into an object. In a bank, a maker creates a transfer command and a checker approves it before it runs. Commands are easy to queue, log, retry and audit."
+
+### Chain of Responsibility
+
+**Problem.** A transfer must pass amount, limit and fraud checks. The checks change often, and any one can stop the transfer.
+**Fix.** Each check is a link. It does its job, then passes the request to the next link.
+
+```java
+import java.math.BigDecimal;
+
+record Transfer(String customerId, BigDecimal amount) {}
+
+abstract class TransferCheck {
+    private TransferCheck next;
+
+    TransferCheck then(TransferCheck next) {          // link the chain
+        this.next = next;
+        return next;
+    }
+
+    void check(Transfer transfer) {
+        verify(transfer);                             // throws to stop the chain
+        if (next != null) next.check(transfer);       // or pass it on
+    }
+
+    protected abstract void verify(Transfer transfer);
+}
+
+class AmountCheck extends TransferCheck {
+    protected void verify(Transfer t) {
+        if (t.amount().signum() <= 0) throw new IllegalArgumentException("Amount must be positive");
+    }
+}
+
+class DailyLimitCheck extends TransferCheck {
+    protected void verify(Transfer t) {
+        if (t.amount().compareTo(new BigDecimal("10000")) > 0) throw new IllegalStateException("Daily limit exceeded");
+    }
+}
+
+class ChainExample {
+    void validate(Transfer transfer) {
+        TransferCheck chain = new AmountCheck();
+        chain.then(new DailyLimitCheck());
+        chain.check(transfer);
+    }
+}
+```
+
+**Say it:** "Chain of Responsibility passes a request through a series of handlers. Any handler can stop it. Spring Security works this way: each filter calls `chain.doFilter()` to pass the request on."
+
+### Composite
+
+**Problem.** A corporate customer has accounts **and** subsidiaries, and subsidiaries have their own accounts. You need the total balance.
+**Fix.** One interface for single items and groups. A group asks its children and adds up.
+
+```java
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+
+interface Holding {
+    BigDecimal balance();
+}
+
+record SingleAccount(String id, BigDecimal balance) implements Holding {}
+
+class CustomerGroup implements Holding {             // holds accounts AND other groups
+    private final List<Holding> children = new ArrayList<>();
+
+    CustomerGroup add(Holding child) {
+        children.add(child);
+        return this;
+    }
+
+    public BigDecimal balance() {
+        return children.stream().map(Holding::balance).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+}
+```
+
+**Say it:** "Composite lets me treat one item and a group the same way. The caller asks any `Holding` for its balance. It doesn't care whether it is one account or a whole company tree."
+
+## Patterns in modern Java: the language does some of the work
+
+Many GoF patterns were written for C++ and old Java. Modern Java makes some of them one line.
+
+| Pattern | Old way | Modern Java way |
+|---|---|---|
+| Strategy, Command | One class per variant | A lambda: `FeeRule qr = amount -> BigDecimal.ZERO;` |
+| Singleton | `private` constructor + `getInstance()` | `enum` singleton, or just a Spring bean |
+| Builder (small objects) | A hand-written `Builder` class | A `record` with a compact constructor |
+| Visitor | `accept()` and `visit()` on every class | `sealed` interface + `switch` pattern matching |
+| Iterator | Hand-written iterator class | `for-each`, `Stream` |
+| Observer | Hand-written listener list | Spring `ApplicationEventPublisher` |
+| Factory, Singleton | Hand-written factories | Spring's container creates and wires beans |
+
+```java
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.Map;
+
+interface FeeRule {
+    BigDecimal feeFor(BigDecimal amount);
+}
+
+class LambdaStrategies {
+    // Each strategy is one line. Use classes again when a rule needs its own fields or tests.
+    static final Map<String, FeeRule> RULES = Map.of(
+            "DOMESTIC", amount -> new BigDecimal("0.50"),
+            "QR", amount -> BigDecimal.ZERO,
+            "INTERNATIONAL", amount -> amount.multiply(new BigDecimal("0.01")).setScale(2, RoundingMode.HALF_EVEN).max(new BigDecimal("5.00")));
+
+    BigDecimal fee(String type, BigDecimal amount) {
+        FeeRule rule = RULES.get(type);
+        if (rule == null) throw new IllegalArgumentException("Unknown transfer type: " + type);
+        return rule.feeFor(amount);
+    }
+}
+```
+
+**Say it:** "The idea of Strategy stays. Java just makes it smaller: a lambda is a one-method strategy."
+
+## Senior judgement: thinking beyond the pattern name
+
+### Signs a pattern is overused
+
+- An interface with **one** implementation and no test fake. (Exception: a port to a database or vendor.)
+- Class names that only describe the pattern: `AbstractFeeStrategyFactoryImpl`.
+- You need to open five files to follow one simple request.
+- The pattern was added "for the future", and the future never came. This is YAGNI: [You Aren't Gonna Need It](/docs/design/yagni-kiss-dry).
+
+### Questions a senior asks before adding a pattern
+
+1. **What is the real pain now?** A growing `switch`, copy-paste, a test that needs a database?
+2. **What changes often, and what is stable?** Wrap only the part that changes.
+3. **Is there a simpler fix?** A function, an enum, a lambda, a Spring feature?
+4. **Who pays the cost?** The next developer must read the extra classes.
+5. **How will I test it?** A good pattern makes testing easier, not harder.
+6. **Can I undo it?** Prefer designs that are easy to simplify later.
+
+### Patterns across the whole system
+
+The same ideas appear at system level. Seniors connect them.
+
+| Class level | System level | Shared idea |
+|---|---|---|
+| Observer | Events on Kafka or RabbitMQ (publish/subscribe) | The sender doesn't know the receivers |
+| Mediator | Saga orchestrator for a multi-step transfer | One coordinator directs the steps |
+| Proxy | API gateway, sidecar | A front that controls access |
+| Adapter | Anti-corruption layer around core banking | Translate a foreign model into yours |
+| Command | A message in a queue; outbox pattern | An action stored as data, run later |
+| Decorator | Resilience4j retry and circuit breaker around calls | Add behaviour around a call |
+| State | Payment or loan workflow in the database | Allowed status changes only |
+
+### Junior answer vs senior answer
+
+| Question | Junior answer | Senior answer |
+|---|---|---|
+| "What is Strategy?" | "An interface with many implementations." | "Wrapping the part that varies so new variants don't touch old code. I used it for fee rules. For two fixed cases I'd keep an `if`." |
+| "Is Singleton bad?" | "Yes, it's an anti-pattern." | "A hidden global with `getInstance()` hurts testing. One instance is often fine: I let Spring manage it and inject it." |
+| "Which patterns do you know?" | Lists 15 names. | Tells one story: problem, pattern, result, cost, and when they wouldn't use it. |
+
+## Practice: name the pattern
+
+<details>
+<summary>1. Every API call to the core banking system must log the request, retry twice on timeout and record the time taken. You can't change the client class.</summary>
+
+**Decorator.** Wrap the client in classes with the same interface: `LoggingClient(RetryingClient(TimingClient(realClient)))`. Each one adds one thing.
+
+</details>
+
+<details>
+<summary>2. A loan application moves DRAFT → SUBMITTED → APPROVED or REJECTED. An approved loan must never go back to draft.</summary>
+
+**State** (a state machine). Define the allowed transitions in one place and reject the rest. In the database, update with `WHERE status = 'SUBMITTED'` so two approvers can't both change it.
+
+</details>
+
+<details>
+<summary>3. A new SMS vendor's SDK uses sendMessage(Msg) but your code calls send(phone, text) through an SmsSender interface.</summary>
+
+**Adapter.** Write `VendorSmsAdapter implements SmsSender` that converts the call. The rest of the code doesn't change.
+
+</details>
+
+<details>
+<summary>4. Interest is calculated differently for savings, fixed deposit and staff accounts, and marketing adds a new product every quarter.</summary>
+
+**Strategy.** One `InterestRule` per product behind one interface, picked by product code. A new product is one new class.
+
+</details>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "Spring's @Transactional does nothing when you call the method from another method in the same class. Why?",
+    options: [
+      { label: "The call doesn't go through the Spring proxy, so no transaction code runs", description: "@Transactional works through the Proxy pattern. this.method() calls the real object directly and skips the proxy.", correct: true },
+      { label: "@Transactional only works on private methods", description: "Proxy-based advice applies to public methods called through the proxy." },
+      { label: "Transactions need the Observer pattern", description: "Observer is for events, not transaction boundaries." }
+    ]
+  },
+  {
+    question: "Which pattern fits: 'Wrap an object in another object with the same interface to add retry'?",
+    options: [
+      { label: "Decorator", description: "Same interface, added behaviour.", correct: true },
+      { label: "Adapter", description: "Adapter changes the interface. Here the interface stays the same." },
+      { label: "Facade", description: "A Facade simplifies many classes behind a new, simpler interface." }
+    ]
+  },
+  {
+    question: "JdbcTemplate opens the connection, runs your SQL, maps rows with your RowMapper and always closes the connection. Which pattern is this closest to?",
+    options: [
+      { label: "Template Method (with a callback)", description: "Spring fixes the steps and you supply the part that varies.", correct: true },
+      { label: "Singleton", description: "Singleton is about having one instance, not about fixed steps." },
+      { label: "Composite", description: "Composite is about trees of items and groups." }
+    ]
+  }
+]} />
+
+## Sources
+- [Refactoring.Guru: Design Patterns catalog](https://refactoring.guru/design-patterns/catalog)
+- [Spring Framework Reference: Proxying Mechanisms](https://docs.spring.io/spring-framework/reference/core/aop/proxying.html)
+- [Spring Framework Reference: Using JdbcTemplate](https://docs.spring.io/spring-framework/reference/data-access/jdbc/core.html)
+- [Java SE 25 API: BufferedInputStream](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/io/BufferedInputStream.html)
+- [SLF4J user manual](https://www.slf4j.org/manual.html)

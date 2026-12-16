@@ -35,7 +35,22 @@ sources:
 ---
 
 ## TL;DR
-A **finite state machine** models an entity's lifecycle using mutually exclusive **states**, **events**, **guards**, and **actions**—making illegal transitions (like shipping a cancelled order) unrepresentable in code.
+A **finite state machine** models an entity's lifecycle using mutually exclusive **states**, **events**, **guards**, and **actions**—so contradictory states can't exist and illegal transitions (like shipping a cancelled order) are rejected.
+
+## Remember it
+
+| Memory hook | Everyday picture |
+|---|---|
+| State: **the status decides** what's allowed. | A traffic light: green → yellow → red → green. Green never jumps straight to red. |
+
+<Callout title="Say it in an interview (30 seconds)">
+"I model a lifecycle as a state machine: one status field, a list of allowed transitions, and everything else rejected. For a payment, `PENDING` can become `PAID` or `FAILED`, and only `PAID` can become `REFUNDED`. In the database I update with `WHERE status = 'PENDING'`, so two requests can't both change it."
+</Callout>
+
+**Follow-up questions to expect**
+- Why not booleans like `isPaid` and `isRefunded`? They allow impossible mixes.
+- How do you stop two threads changing the status? Conditional update or optimistic locking (`@Version`).
+- State pattern vs enum with a switch? An enum is enough until each state has a lot of behaviour.
 
 ## 1. Intent
 
@@ -75,7 +90,7 @@ Replace loose flags with a single **state** field and an explicit **transition f
 - **Event**: The command or external signal (`issue`, `pay`, `cancel`, `refund`).
 - **Guard**: A precondition that must hold before the transition fires (e.g., `amount > 0` or `actor.role === 'manager'`).
 - **Action**: Side effects tied to the transition (e.g., emit audit event, release reserved stock).
-- **Terminal state**: A final state (`Refunded`, `Discarded`) with no outgoing transitions.
+- **Terminal state**: A final state (`Refunded`, `Cancelled`) with no outgoing transitions.
 
 ## 4. Real-world analogy
 
