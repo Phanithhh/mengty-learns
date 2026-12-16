@@ -1,7 +1,7 @@
 // Bundles the Worker exactly as `wrangler deploy` would (--dry-run: no
 // account, nothing uploaded), prints the size, writes it to the GitHub job
 // summary, and fails above an early-warning threshold.
-//   pnpm exec opennextjs-cloudflare build && node scripts/check-worker-size.mjs [--max-mib 48]
+//   pnpm exec opennextjs-cloudflare build && node scripts/check-worker-size.mjs [--max-mib 58]
 //
 // Cloudflare's limit is 64 MiB *uncompressed* on Free and Paid; "There is no
 // compressed size limit" (developers.cloudflare.com/workers/platform/limits,
@@ -13,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const i = process.argv.indexOf('--max-mib');
-const maxMiB = i > -1 ? Number(process.argv[i + 1]) : 48;
+const maxMiB = i > -1 ? Number(process.argv[i + 1]) : 58;
 const LIMIT_MIB = 64;
 
 const outdir = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-size-'));

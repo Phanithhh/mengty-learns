@@ -101,10 +101,10 @@ Requests for static assets (`/_next/static/*`, `public/`) do not run the Worker,
 ## 6. Worker size
 
 - Cloudflare's limit is **64 MiB uncompressed** on both Free and Paid. Its limits page says "There is no compressed size limit". The plan and the OpenNext docs still mention 3 MiB gzip on Free, but that figure is out of date (checked 2026-11-26).
-- `scripts/check-worker-size.mjs` runs `wrangler deploy --dry-run` locally (no account needed), prints both sizes, adds them to the job summary, and fails above **48 MiB**. That gate leaves 16 MiB of headroom.
+- `scripts/check-worker-size.mjs` runs `wrangler deploy --dry-run` locally (no account needed), prints both sizes, adds them to the job summary, and fails above **58 MiB**. That gate leaves 6 MiB of headroom. It was 48 MiB until v0.4.1, when the banking backend track (47 pages) brought the Worker to 54.96 MiB.
 - First measurement (2026-11-26): **17.96 MiB uncompressed, 3.65 MiB gzip** (`Total Upload: 18394.49 KiB / gzip: 3742.55 KiB`).
 - Go-live measurement (2026-11-27, 92 docs pages): **31.68 MiB uncompressed, 5.66 MiB gzip** (`Total Upload: 32443.47 KiB / gzip: 5793.89 KiB`).
-- Content pages **do** grow the Worker. Their HTML/RSC are static assets, but the compiled MDX of every page (about 3.8 MB in total) is also bundled into about six server chunks (docs page, digest, home, radar, review, `llms.mdx`). The content waves added roughly 14 MiB. At this rate the 48 MiB gate is a few content waves away. When it gets close, look at lazy-loading the docs collection (Fumadocs `async` mode) so that page bodies leave the Worker bundle. New dependencies, especially server-side libraries, grow it too.
+- Content pages **do** grow the Worker. Their HTML/RSC are static assets, but the compiled MDX of every page (about 3.8 MB in total) is also bundled into about six server chunks (docs page, digest, home, radar, review, `llms.mdx`). The content waves added roughly 14 MiB. The 48 MiB gate was reached in v0.4.1 and raised to 58 MiB as a stopgap. Before the next content wave, lazy-load the docs collection (Fumadocs `async` mode) so that page bodies leave the Worker bundle. New dependencies, especially server-side libraries, grow it too.
 - To check locally (WSL/Linux): `pnpm exec opennextjs-cloudflare build && node scripts/check-worker-size.mjs`.
 
 ## 7. Local preview

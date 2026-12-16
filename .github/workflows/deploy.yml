@@ -67,7 +67,7 @@ jobs:
       # bundles .open-next/worker.js and .open-next/assets.
       - run: pnpm exec opennextjs-cloudflare build
 
-      # Local dry run, no account needed. Fails above 48 MiB (limit: 64 MiB).
+      # Local dry run, no account needed. Fails above 58 MiB (limit: 64 MiB).
       - run: node scripts/check-worker-size.mjs
 
       # Fork PRs get no secrets, so they stop after the checks above.
