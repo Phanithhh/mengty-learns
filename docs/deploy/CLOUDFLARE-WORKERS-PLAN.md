@@ -1,3 +1,5 @@
+> **Superseded (2026-12-16).** The site moved back to Vercel's Git integration and every Cloudflare Workers / OpenNext file was removed. See `docs/deploy/RUNBOOK.md`. This plan is kept as history only.
+
 # Deploy plan: Cloudflare Workers with OpenNext
 
 > Owner request (2026-11-26): deploy to **Cloudflare Workers** with **OpenNext** (`@opennextjs/cloudflare`). Repo: `https://github.com/mt-learns/mengty-learns.git`. Domain: a subdomain of **limmengty.com**.

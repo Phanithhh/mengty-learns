@@ -3,7 +3,7 @@
 > Learning DevOps, architecture and security, one note at a time.
 > **learn.limmengty.com** · a static, personal learning site by Lim Mengty
 
-A learning system, not a blog: structured notes, animated process flows, hands-on labs that CI actually runs, flashcards with spaced repetition, and a personal tech radar. Everything is pre-rendered at build time (no backend, no database) and served from a Cloudflare Worker.
+A learning system, not a blog: structured notes, animated process flows, hands-on labs that CI actually runs, flashcards with spaced repetition, and a personal tech radar. Everything is pre-rendered at build time (no backend, no database) and served by Vercel.
 
 ## What's inside
 
@@ -20,7 +20,7 @@ A learning system, not a blog: structured notes, animated process flows, hands-o
 | Layer | Choice |
 |---|---|
 | Framework | Next.js 16 App Router, every route pre-rendered (SSG), `output: 'standalone'` |
-| Hosting | Cloudflare Workers via OpenNext (`@opennextjs/cloudflare`), static assets + read-only cache, no bindings to pay for |
+| Hosting | Vercel (Git integration): `main` deploys to production, pull requests get preview URLs |
 | Docs shell | Fumadocs 16 (sidebar, TOC, static search, MDX) |
 | Styling | Tailwind CSS v4 + shadcn/ui + design tokens in `app/tokens.css` (see `DESIGN.md`) |
 | Diagrams | `<Flow>` (animated, React Flow, lazy-loaded) and `<Diagram>` (static), both following `DIAGRAM-RULES.md` |
@@ -40,8 +40,8 @@ pnpm dev            # http://localhost:3000
 |---|---|
 | `pnpm dev` | Local dev server |
 | `pnpm build` | Builds `public/cards.json`, runs `next build`, then fails if any route is not static (`scripts/check-static-routes.mjs`) |
-| `pnpm preview` | OpenNext build, then the Worker locally in wrangler dev at http://localhost:8787 (Linux/macOS/WSL; see Deploy) |
-| `pnpm start` | `next start` on the Node build (no Worker) |
+| `pnpm preview` | `next build`, then `next start` at http://localhost:8787 (what the QA scripts use) |
+| `pnpm start` | `next start` on an existing build |
 | `pnpm lint` / `pnpm typecheck` / `pnpm test` | ESLint / `tsc --noEmit` / Vitest |
 | `pnpm qa:diagrams` | Screenshots every page with a diagram at 360/768/1280 × light/dark into `qa/diagrams/` (needs `pnpm preview` running, or `--url`) |
 | `node scripts/qa-shots.mjs` / `node scripts/qa-axe.mjs` | Page screenshots + edge report / axe scan, against `pnpm preview` (or `--url <base>`) |
@@ -101,28 +101,22 @@ Pages whose `verified` date is more than 365 days old show a "May be outdated" b
 |---|---|
 | `ci.yml` | install, lint, typecheck, build |
 | `labs.yml` | lab linting and validation |
-| `quality.yml` | Lighthouse (perf ≥ 0.9, a11y/best-practices/SEO ≥ 0.95) + axe (no serious/critical violations), against the Worker in wrangler dev |
-| `deploy.yml` | lint, typecheck, test, OpenNext build, static-route and size gates, then PR preview version or production deploy |
+| `quality.yml` | Lighthouse (perf ≥ 0.9, a11y/best-practices/SEO ≥ 0.95) + axe (no serious/critical violations), against `next start` |
+| `release.yml` | on a `vX.Y.Z` tag: tag checks, lint, typecheck, test, build, then the GitHub Release (Vercel does the deploying) |
 
 ## Deploy
 
-**Cloudflare Workers with OpenNext**, deployed from GitHub Actions (`.github/workflows/deploy.yml`). Decisions: `docs/deploy/CLOUDFLARE-WORKERS-PLAN.md`. Operations (first deploy, domain check, rollback, token rotation, logs, size): `docs/deploy/RUNBOOK.md`.
+**Vercel**, through its Git integration (project `mengty199s-projects/mengty-learns`). Operations (domain, headers, rollback, releases): `docs/deploy/RUNBOOK.md`.
 
 | What | Where |
 |---|---|
-| Worker | `mengty-learns`, config in `wrangler.jsonc` |
-| Production | `https://learn.limmengty.com` (Workers custom domain; change the subdomain in `wrangler.jsonc` only) |
-| PR previews | each same-repo PR uploads a Worker *version* (not live); its preview URL is in the job summary |
-| Production deploys | only by pushing a release tag `vX.Y.Z` (= `package.json` version, on `main`): checks → deploy → GitHub Release. See AGENTS.md §8 and RUNBOOK §9 |
-| Secrets | GitHub Actions secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, never in the repo |
-| Cache | `open-next.config.ts`: read-only static-assets incremental cache (no R2/KV/D1/Queue) |
-| Headers | `lib/security-headers.mjs`, applied by `next.config.mjs` (Worker responses) and `public/_headers` (static assets) |
+| Production | `https://learn.limmengty.com`, deployed by Vercel on every push to `main` |
+| PR previews | Vercel posts a preview URL on each pull request |
+| Releases | a tag `vX.Y.Z` (= `package.json` version, on `main`) creates the GitHub Release. See AGENTS.md §8 |
+| Secrets | none in GitHub Actions: Vercel builds from the repo |
+| Headers | `lib/security-headers.mjs`, applied by `next.config.mjs` `headers()` to pages and static files |
 
-How it works: `opennextjs-cloudflare build` runs `pnpm build`, then bundles `.open-next/worker.js` plus `.open-next/assets`. Assets (`/_next/static/*`, `public/`) are served by Workers Static Assets without running the Worker; pages come from the Worker, which reads their pre-rendered HTML/RSC from the assets cache (`x-opennext-cache: HIT`).
-
-Locally on Windows, `opennextjs-cloudflare build` fails (`EPERM ... symlink`: OpenNext copies pnpm's symlinked `node_modules`, and Windows needs Developer Mode or admin for symlinks). Use WSL (clone into the Linux filesystem, not `/mnt/c`), or rely on CI. `pnpm dev`, `pnpm build`, lint, typecheck and tests work on Windows.
-
-Never run `pnpm deploy` or `pnpm upload` from a laptop: deploys go through CI so they are tested and logged.
+Never deploy from a laptop (`vercel --prod`): production is whatever is on `main`.
 
 ## Tested with
 
@@ -134,9 +128,6 @@ Never run `pnpm deploy` or `pnpm upload` from a laptop: deploys go through CI so
 | React | 19.3.x |
 | TypeScript | 7.0.x |
 | Node / pnpm | 22 / 11.6.0 |
-| @opennextjs/cloudflare | 1.20.18 |
-| Wrangler | 4.168.0 |
-| Cloudflare compatibility date | 2026-11-23 |
 
 ## License
 
