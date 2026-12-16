@@ -9,7 +9,8 @@
       ],
       "numberOfRuns": 5,
       "settings": {
-        "chromeFlags": "--no-sandbox --headless=new"
+        "chromeFlags": "--no-sandbox --headless=new",
+        "disableFullPageScreenshot": true
       }
     },
     "assert": {
