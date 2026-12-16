@@ -101,7 +101,7 @@ Pages whose `verified` date is more than 365 days old show a "May be outdated" b
 |---|---|
 | `ci.yml` | install, lint, typecheck, build |
 | `labs.yml` | lab linting and validation |
-| `quality.yml` | Lighthouse (perf ≥ 0.9, a11y/best-practices/SEO ≥ 0.95) + axe (no serious/critical violations), against `next start` |
+| `quality.yml` | axe (no serious/critical violations) + Lighthouse against `next start` (a11y/best-practices/SEO ≥ 0.95, performance warns below 0.9); on `main`, Lighthouse against Vercel production (median of 5, performance ≥ 0.85, target 0.95) |
 | `release.yml` | on a `vX.Y.Z` tag: tag checks, lint, typecheck, test, build, then the GitHub Release (Vercel does the deploying) |
 
 ## Deploy
