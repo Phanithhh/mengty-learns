@@ -1,0 +1,487 @@
+---
+title: "Java Memory Model: Visibility, volatile and Deadlock"
+description: Visibility, atomicity and ordering, happens-before, volatile, locks and atomics, deadlock, CompletableFuture and virtual threads, with tested bank examples.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: concept
+type: explanation
+level: intermediate
+tags: [java, concurrency, jmm, volatile, deadlock, virtual-threads, interview]
+tested_with:
+  java: "25"
+  temurin: "25.0.5.1"
+cards:
+  - q: "Name the three problems of shared memory between threads."
+    a: "Atomicity (a step is split), visibility (a write is not seen), ordering (writes appear in another order)."
+  - q: "Does volatile make count++ safe?"
+    a: "No. volatile gives visibility and ordering, not atomicity. count++ is still read, add, write. Use AtomicLong or LongAdder."
+  - q: "What is happens-before?"
+    a: "A JLS rule: if action A happens-before action B, then B sees A's writes. Unlock to lock, volatile write to read, start() and join() create it."
+  - q: "How do you prevent the two-account transfer deadlock?"
+    a: "Always lock the accounts in the same global order, for example by account id. Or use tryLock with a timeout and retry."
+  - q: "Since JDK 24, does synchronized pin a virtual thread?"
+    a: "No (JEP 491). A blocked virtual thread now releases its carrier. Pinning remains for native frames and class initialisation."
+related:
+  - java/concurrency-basics
+  - sql/deadlocks
+  - spring/transactional
+  - design/singleton-and-why-not
+sources:
+  - title: "JLS SE 25, Chapter 17: Threads and Locks"
+    url: https://docs.oracle.com/javase/specs/jls/se25/html/jls-17.html
+  - title: "Java SE 25 API: java.util.concurrent (Memory Consistency Properties)"
+    url: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/package-summary.html
+  - title: "Java SE 25 API: CompletableFuture"
+    url: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/CompletableFuture.html
+  - title: "JEP 444: Virtual Threads"
+    url: https://openjdk.org/jeps/444
+  - title: "JEP 491: Synchronize Virtual Threads without Pinning"
+    url: https://openjdk.org/jeps/491
+---
+
+## TL;DR
+Threads can see stale or reordered data unless a **happens-before** edge links the write and the read.
+`volatile` fixes **visibility and ordering**, not **atomicity**: use locks or atomics for `count++`.
+Deadlock needs a lock cycle; break it by **locking in a fixed order**.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Data race** | Two accesses to the same variable, at least one a write, in different threads, not ordered by happens-before | JLS §17.4.5 |
+| **Happens-before** | An ordering rule between two actions that guarantees the second action sees the first one's writes | JLS §17.4.5 |
+| **volatile field** | A field whose every read sees the last write to it, and whose write happens-before every later read | JLS §8.3.1.4, §17.4.4 |
+| **Monitor** | A lock tied to every object, taken by `synchronized`, that only one thread can hold at a time | JLS §17.1 |
+| **Deadlock** | A state where two or more threads each wait for a lock that another of them holds, so none can go on | JLS §17.1 (note on deadlock) |
+| **Virtual thread** | A thread run by the JDK on a small pool of carrier (platform) threads, so blocking is cheap | JEP 444 |
+
+## Problem: three different bugs
+
+| Bug | What goes wrong | Bank example |
+|---|---|---|
+| **Atomicity** | A "single" step is really several steps | `count++` loses fee counts |
+| **Visibility** | A thread never sees another thread's write | A stop flag that the worker never reads |
+| **Ordering** | Writes appear in a different order in another thread | Another thread sees `ready = true` before the rate is set |
+
+The CPU caches values and the JIT reorders and hoists code. That is legal while a single thread can't tell. Between threads, only happens-before edges promise anything.
+
+**A plain flag can loop forever.** In a JDK 25 test, a loop like the one below was still running 3 seconds after the flag changed. The JIT may read `running` once and keep looping.
+
+```java
+// ❌ The worker may never see running = false
+class PlainPoller implements Runnable {
+    private boolean running = true;
+    private long polls;
+
+    @Override
+    public void run() {
+        while (running) {
+            polls++;
+        }
+    }
+
+    void stop() { running = false; }
+
+    long polls() { return polls; }
+}
+```
+
+**The fix:** make the flag `volatile`. In the same test the worker stopped at once.
+
+```java
+class StatementPoller implements Runnable {
+    private volatile boolean running = true;
+
+    @Override
+    public void run() {
+        while (running) {
+            Thread.onSpinWait();
+        }
+    }
+
+    void stop() { running = false; }
+}
+```
+
+## Happens-before: the five rules you need
+
+| Rule (JLS §17.4.5) | Means |
+|---|---|
+| Program order | Inside one thread, each action happens-before the next |
+| Monitor | Unlock of a monitor happens-before every later lock of the same monitor |
+| volatile | A write to a volatile field happens-before every later read of it |
+| `Thread.start()` | Everything before `start()` happens-before the new thread's first action |
+| `Thread.join()` | Everything a thread did happens-before `join()` returns |
+
+The rules chain (transitivity). `java.util.concurrent` adds more: putting an item in a `BlockingQueue` or `ConcurrentHashMap` happens-before taking it out.
+
+<Diagram
+  id="jmm-happens-before"
+  ariaLabel="Thread A writes the rate, then a volatile ready flag. Thread B reads the flag, then reads the rate and sees the new value"
+  caption="Program order plus volatile write-to-read chain together, so Thread B sees the rate."
+  nodes={[
+    { id: 'w1', label: 'rate = 4100', subtitle: 'Thread A, plain write', icon: 'service', category: 'service', rank: 0, order: 0 },
+    { id: 'w2', label: 'ready = true', subtitle: 'Thread A, volatile', icon: 'service', category: 'service', rank: 1, order: 0 },
+    { id: 'r1', label: 'read ready', subtitle: 'Thread B, sees true', icon: 'pod', category: 'concrete', rank: 2, order: 0 },
+    { id: 'r2', label: 'read rate', subtitle: 'Thread B, sees 4100', icon: 'db', category: 'data', rank: 3, order: 0 },
+  ]}
+  edges={[
+    { from: 'w1', to: 'w2', label: 'same thread' },
+    { from: 'w2', to: 'r1', label: 'hb: volatile' },
+    { from: 'r1', to: 'r2', label: 'same thread' },
+  ]}
+/>
+
+## volatile is not atomic
+
+`count++` on a volatile field is still read, add, write. In a test, 8 threads did 100,000 increments each. The volatile counter ended at **482,748** and **569,016** in two runs; the expected value was 800,000.
+
+```java
+// ❌ volatile gives visibility, not atomicity
+class FeeCounter {
+    private volatile long count;
+
+    void add() { count++; }
+
+    long get() { return count; }
+}
+```
+
+## Pick the tool: synchronized vs ReentrantLock vs atomics
+
+| Tool | Use it when | Cost |
+|---|---|---|
+| `synchronized` | Several fields change together; short critical section | Simplest; no timeout, no fairness |
+| `ReentrantLock` | You need `tryLock` with a timeout, fairness, or several conditions | Must `unlock()` in `finally` |
+| `AtomicLong` | One counter or one reference; compare-and-set | One variable only |
+| `LongAdder` | A counter written by many threads, read rarely | `sum()` is not an exact snapshot during writes |
+
+In the same 8-thread test, `AtomicLong` and `LongAdder` both ended at exactly 800,000.
+
+```java
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.LongAdder;
+
+class TransferStats {
+    private final LongAdder transfers = new LongAdder();
+    private final AtomicLong lastTransferId = new AtomicLong();
+
+    void record(long transferId) {
+        transfers.increment();
+        lastTransferId.accumulateAndGet(transferId, Math::max);
+    }
+
+    long count() { return transfers.sum(); }
+}
+```
+
+## Safe publication and final fields
+
+An object is **safely published** when other threads see it fully built. Ways to do it: a `final` field, a `volatile` field, a lock, a concurrent collection, or a static initialiser.
+
+`final` fields have a special rule (JLS §17.5). If the constructor does not leak `this`, every thread sees the final fields' values. So **immutable objects need no lock**.
+
+```java
+import java.math.BigDecimal;
+
+record FxRate(String pair, BigDecimal rate) {}
+
+class FxRateCache {
+    private volatile FxRate current = new FxRate("USD/KHR", new BigDecimal("4100"));
+
+    void refresh(FxRate fresh) { current = fresh; }
+
+    FxRate current() { return current; }
+}
+```
+
+The writer swaps the whole immutable `FxRate`. Readers get either the old or the new rate, never half of each.
+
+## Deadlock: two accounts, two transfers
+
+Deadlock needs all four **Coffman conditions** at once. Remove one and it can't happen:
+
+| Condition | Means | How to break it |
+|---|---|---|
+| Mutual exclusion | Only one thread holds a lock | Use lock-free tools where you can |
+| Hold and wait | A thread holds one lock and waits for another | Take all locks at once, or `tryLock` |
+| No preemption | Nobody can take a lock away | `tryLock` with timeout: give up and retry |
+| Circular wait | T1 waits for T2, T2 waits for T1 | **Lock in one global order** |
+
+<Flow
+  id="jmm-transfer-deadlock"
+  title="Transfer A to B and B to A at the same time"
+  variants={[
+    {
+      id: 'deadlock',
+      label: 'Lock from, then to',
+      nodes: [
+        { id: 't1', label: 'Transfer A to B', subtitle: 'Thread 1', icon: 'pod', category: 'service', rank: 0, order: 0 },
+        { id: 't2', label: 'Transfer B to A', subtitle: 'Thread 2', icon: 'pod', category: 'service', rank: 0, order: 1 },
+        { id: 'la', label: 'Account A lock', subtitle: 'id 1', icon: 'db', category: 'data', rank: 1, order: 0 },
+        { id: 'lb', label: 'Account B lock', subtitle: 'id 2', icon: 'db', category: 'data', rank: 1, order: 1 },
+      ],
+      steps: [
+        { edge: 't1->la', title: 'Thread 1 locks A', text: 'Thread 1 locks its from account, A.', label: 'holds A' },
+        { edge: 't2->lb', title: 'Thread 2 locks B', text: 'Thread 2 locks its from account, B.', label: 'holds B' },
+        { edge: 't1->lb', title: 'Thread 1 waits for B', text: 'Thread 1 needs B, but Thread 2 holds it.', kind: 'error', label: 'waits for B' },
+        { edge: 't2->la', title: 'Thread 2 waits for A', text: 'Thread 2 needs A, but Thread 1 holds it. A cycle: both wait forever.', kind: 'error', label: 'waits for A' },
+      ],
+    },
+    {
+      id: 'ordered',
+      label: 'Lock lower id first',
+      nodes: [
+        { id: 't1', label: 'Transfer A to B', subtitle: 'Thread 1', icon: 'pod', category: 'service', rank: 0, order: 0 },
+        { id: 't2', label: 'Transfer B to A', subtitle: 'Thread 2', icon: 'pod', category: 'service', rank: 0, order: 1 },
+        { id: 'la', label: 'Account A lock', subtitle: 'id 1, always first', icon: 'db', category: 'data', rank: 1, order: 0 },
+        { id: 'lb', label: 'Account B lock', subtitle: 'id 2, always second', icon: 'db', category: 'data', rank: 1, order: 1 },
+      ],
+      steps: [
+        { edge: 't1->la', title: 'Thread 1 locks A', text: 'A has the lower id, so it is locked first.', label: 'holds A' },
+        { edge: 't2->la', title: 'Thread 2 waits for A', text: 'Thread 2 also starts with A. It waits, holding nothing.', label: 'waits for A' },
+        { edge: 't1->lb', title: 'Thread 1 locks B', text: 'Nobody holds B, so Thread 1 gets it and moves the money.', label: 'holds B' },
+        { edge: 'la->t2', title: 'Thread 2 gets A', text: 'Thread 1 releases both locks. Thread 2 locks A, then B. No cycle.', kind: 'response', label: 'gets A' },
+      ],
+    },
+  ]}
+/>
+
+**The bug.** Each transfer locks its `from` account first. Run A→B and B→A together and each holds one lock. In a test, `ThreadMXBean.findDeadlockedThreads()` reported **2 deadlocked threads**.
+
+```java
+// ❌ Deadlocks when A->B and B->A run at the same time
+import java.math.BigDecimal;
+
+class Account {
+    final long id;
+    BigDecimal balance = BigDecimal.ZERO;
+
+    Account(long id) { this.id = id; }
+}
+
+class NaiveTransfer {
+    void transfer(Account from, Account to, BigDecimal amount) {
+        synchronized (from) {
+            synchronized (to) {
+                from.balance = from.balance.subtract(amount);
+                to.balance = to.balance.add(amount);
+            }
+        }
+    }
+}
+```
+
+**Fix 1: lock in one global order.** Always lock the lower account id first. The same test found **0** deadlocked threads.
+
+**Fix 2: `tryLock` with a timeout.** If the second lock doesn't come in time, release everything and report failure. The caller retries with a small random delay.
+
+```java
+import java.math.BigDecimal;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
+
+class BankAccount {
+    final long id;
+    final ReentrantLock lock = new ReentrantLock();
+    private BigDecimal balance;
+
+    BankAccount(long id, BigDecimal balance) {
+        this.id = id;
+        this.balance = balance;
+    }
+
+    void move(BigDecimal delta) { balance = balance.add(delta); }
+}
+
+class TransferService {
+    void transfer(BankAccount from, BankAccount to, BigDecimal amount) {
+        BankAccount first = from.id < to.id ? from : to;
+        BankAccount second = first == from ? to : from;
+        synchronized (first) {
+            synchronized (second) {
+                from.move(amount.negate());
+                to.move(amount);
+            }
+        }
+    }
+
+    boolean tryTransfer(BankAccount from, BankAccount to, BigDecimal amount) throws InterruptedException {
+        if (!from.lock.tryLock(100, TimeUnit.MILLISECONDS)) {
+            return false;
+        }
+        try {
+            if (!to.lock.tryLock(100, TimeUnit.MILLISECONDS)) {
+                return false;
+            }
+            try {
+                from.move(amount.negate());
+                to.move(amount);
+                return true;
+            } finally {
+                to.lock.unlock();
+            }
+        } finally {
+            from.lock.unlock();
+        }
+    }
+}
+```
+
+In the `tryLock` test both transfers returned `false` once and no thread stayed stuck. That is why `tryLock` needs a retry with random backoff, or both sides can fail again and again (livelock).
+
+Real balances live in the database, so the same idea applies to row locks: see [SQL deadlocks](/docs/sql/deadlocks).
+
+## CompletableFuture: two calls in parallel
+
+A transfer screen needs the USD balance and the USD/KHR rate. Each call takes about 300 ms. Run them in parallel and combine:
+
+```java
+import java.math.BigDecimal;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
+
+class KhrBalanceService {
+    private final ExecutorService io;
+
+    KhrBalanceService(ExecutorService io) { this.io = io; }
+
+    BigDecimal balanceInKhr(String accountNo) {
+        CompletableFuture<BigDecimal> balance = CompletableFuture.supplyAsync(() -> fetchUsdBalance(accountNo), io);
+        CompletableFuture<BigDecimal> rate = CompletableFuture
+                .supplyAsync(this::fetchUsdKhrRate, io)
+                .orTimeout(500, TimeUnit.MILLISECONDS)
+                .exceptionally(ex -> new BigDecimal("4000"));
+        return balance.thenCombine(rate, BigDecimal::multiply).join();
+    }
+
+    private BigDecimal fetchUsdBalance(String accountNo) { return new BigDecimal("100.00"); }
+
+    private BigDecimal fetchUsdKhrRate() { return new BigDecimal("4100"); }
+}
+```
+
+| Method | Does |
+|---|---|
+| `supplyAsync(supplier, executor)` | Runs the call on your executor. Without one it uses the common `ForkJoinPool` |
+| `thenCombine(other, fn)` | Waits for both results, then combines them |
+| `orTimeout(time, unit)` | Fails the future with `TimeoutException` if it is late |
+| `exceptionally(fn)` | Turns a failure into a fallback value |
+
+**Tested** (two fake calls of 300 ms on virtual threads): the combined result came back in **422 ms**, not 600 ms. A 2-second call with `orTimeout(500 ms)` fell back after **500 ms** with a `TimeoutException`.
+
+Use a fallback rate only if the business allows it. For a real transfer, failing is often safer than using an old rate.
+
+## Virtual threads
+
+A **virtual thread** is cheap to create and to block. When it blocks on I/O, the JDK unmounts it and its carrier thread runs another one. They became final in Java 21 (JEP 444).
+
+```java
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+
+class StatementJob {
+    List<String> sendAll(List<Callable<String>> sends) throws InterruptedException, ExecutionException {
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<Future<String>> results = executor.invokeAll(sends);
+            List<String> done = new ArrayList<>();
+            for (Future<String> f : results) {
+                done.add(f.get());
+            }
+            return done;
+        }
+    }
+}
+```
+
+| Helps | Doesn't help |
+|---|---|
+| Many tasks that wait: JDBC, HTTP, files | CPU-heavy work: there are still as many cores |
+| Simple blocking code instead of callbacks | Limiting load: still cap DB calls with the pool size or a `Semaphore` |
+
+**Pinning.** Up to JDK 23, a virtual thread that blocked inside `synchronized` **pinned** its carrier. JDK 24 removed this (JEP 491). Pinning remains when the thread blocks under a native frame, in a class initialiser, or while waiting for another thread to initialise a class.
+
+**Tested** with 2 CPUs: 1,000 virtual threads each sleeping 100 ms **inside `synchronized`**. JDK 21 took **50,289 ms** (two carriers, pinned). JDK 25 took **221 ms**.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"The Java memory model says when one thread must see another thread's writes: only when a happens-before edge links them, like unlock then lock, or a volatile write then read. Without it, a stop flag can be ignored forever or a counter loses updates. In a payment service I keep shared state immutable and swap it through a volatile field, and I use atomics for counters. `volatile` is not atomic, so for several fields I use a lock, always taken in account-id order to avoid deadlock."
+</Callout>
+
+**Main question: "What does volatile do?"**
+
+| Junior answer | Senior answer |
+|---|---|
+| "It stops caching, so threads see the latest value." | "A volatile write happens-before every later read, so it gives visibility and ordering of earlier writes. It is not atomic, so `count++` still races." |
+| "Use `synchronized` everywhere to be safe." | "I share as little as possible. Immutable objects need no lock. For one counter I use `LongAdder`; for invariants across fields, a short lock." |
+| "Deadlock is when the program hangs." | "It needs all four Coffman conditions. I break circular wait with a global lock order, and use `tryLock` with timeout when the order can't be known." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Is double-checked locking safe? | Only if the field is `volatile`. Better: a holder class or a Spring singleton bean. |
+| `synchronized` or `ReentrantLock`? | `synchronized` by default. `ReentrantLock` for `tryLock`, timeouts, fairness or several conditions. |
+| `AtomicLong` or `LongAdder`? | `LongAdder` for hot counters with rare reads. `AtomicLong` for compare-and-set or an exact current value. |
+| How do you find a deadlock in production? | Take a thread dump (`jstack` or `jcmd Thread.print`). It prints "Found one Java-level deadlock". |
+| Do virtual threads replace thread pools? | For I/O tasks, yes: one virtual thread per task. Still limit the database with the connection pool. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A KHQR settlement job runs on 4 threads. It keeps `long settledCount` (a plain field, `count++`) and `boolean cutOff`, set to `true` by an admin thread at 23:00. Some nights the count is too low, and once the job kept running after cut-off. It also moves money between pairs of merchant accounts with nested `synchronized` blocks, and froze once.
+
+1. Name the three bugs.
+2. Fix each one with the smallest tool.
+3. Explain your fixes in 30 seconds.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. `settledCount++` is not atomic (lost updates). `cutOff` has no happens-before edge (visibility). The nested locks create a circular wait (deadlock).
+2. Use a `LongAdder` for the count. Make `cutOff` `volatile`. Lock the two merchant accounts in id order, or use `tryLock` with a timeout and retry.
+3. "There were three separate memory-model bugs. The counter lost updates, so I used `LongAdder`. The cut-off flag was never seen, so I made it `volatile`. The freeze was a lock cycle, so both accounts are now locked lower id first."
+
+</details>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "A worker loops on while (running). Another thread sets running = false, but the worker never stops. What is the smallest fix?",
+    options: [
+      { label: "Declare running as volatile", description: "The volatile write happens-before the worker's next read, so the worker sees false.", correct: true },
+      { label: "Call System.gc() after the write", description: "Garbage collection creates no happens-before edge between these threads." },
+      { label: "Make running a Boolean object", description: "A wrapper type gives no visibility guarantee either." }
+    ]
+  },
+  {
+    question: "Spot the bug: private volatile long fees; void add() { fees++; } runs on 8 threads.",
+    options: [
+      { label: "fees++ is still read, add, write, so updates are lost", description: "volatile gives visibility, not atomicity. Use AtomicLong or LongAdder.", correct: true },
+      { label: "There is no bug: volatile makes it atomic", description: "This is the classic mistake. In a test it ended at 60–71% of the expected value." },
+      { label: "volatile is not allowed on long", description: "It is allowed, and it even makes 64-bit reads and writes non-torn." }
+    ]
+  },
+  {
+    question: "Two transfers, A to B and B to A, freeze. Which fix removes the cause with the least change?",
+    options: [
+      { label: "Lock both accounts in the same order, by account id", description: "This removes circular wait, one of the four conditions for deadlock.", correct: true },
+      { label: "Add a third lock around every transfer", description: "It works, but it makes all transfers in the bank run one at a time." },
+      { label: "Make the balance field volatile", description: "Visibility is not the problem. The threads wait on each other's locks." }
+    ]
+  },
+  {
+    question: "A service on JDK 25 runs 10,000 virtual threads that call a JDBC driver inside synchronized methods. Is pinning a concern?",
+    options: [
+      { label: "Not for synchronized: JDK 24 removed that pinning", description: "JEP 491. Still limit concurrent DB calls with the connection pool.", correct: true },
+      { label: "Yes: synchronized always pins virtual threads", description: "That was true up to JDK 23." },
+      { label: "Virtual threads can't call JDBC", description: "They can. Blocking I/O is exactly where they help." }
+    ]
+  }
+]} />

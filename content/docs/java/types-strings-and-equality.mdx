@@ -1,19 +1,19 @@
 ---
 title: Types, strings and equality
 description: Primitives vs objects, == vs equals, the Integer cache, pass-by-value and why strings never change.
-updated: "2026-12-15"
-verified: "2026-12-15"
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: note
 type: explanation
 level: beginner
 tags: [java, equality, strings, interview]
 tested_with:
-  java: "25.0.5 (Temurin)"
+  java: "25"
 cards:
   - q: "new String(\"USD\") == new String(\"USD\"): true or false, and why?"
     a: "False. == compares references, and these are two objects. equals() compares the text and returns true."
   - q: "Why is Integer 127 == 127 true but 128 == 128 not reliable?"
-    a: "Java caches Integer objects from -128 to 127, so small values share one object. Larger values are separate objects. Always use equals."
+    a: "The JLS requires boxing to share objects for -128 to 127. Larger values may or may not be shared (the JVM can raise the limit), so always use equals."
   - q: "Is Java pass-by-value or pass-by-reference?"
     a: "Always pass-by-value. For objects the value copied is the reference, so a method can change the object but can't make the caller's variable point elsewhere."
   - q: "What does name.toUpperCase() do to name?"
@@ -25,6 +25,12 @@ related:
 sources:
   - title: "Java Language Specification SE 25, chapter 4: Types, values and variables"
     url: https://docs.oracle.com/javase/specs/jls/se25/html/jls-4.html
+  - title: "Java Language Specification SE 25, §5.1.7: Boxing conversion"
+    url: https://docs.oracle.com/javase/specs/jls/se25/html/jls-5.html#jls-5.1.7
+  - title: "Java Language Specification SE 25, §8.4.1: Formal parameters"
+    url: https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.4.1
+  - title: "Java SE 25 API: String"
+    url: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html
   - title: "Java SE 25 API: Object.equals and hashCode"
     url: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html
 ---
@@ -32,6 +38,16 @@ sources:
 ## TL;DR
 Java has **primitives** (`int`, `long`, `boolean`, `double`) and **objects**. `==` on objects compares *identity*, not content: use `equals`.
 Java is always **pass-by-value**; for objects the copied value is a reference. Strings never change.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Primitive type** | A type that the Java language predefines and names with a keyword, such as `int` or `boolean` | JLS §4.2 |
+| **Reference type** | A type whose values are references (pointers) to objects, or the special `null` | JLS §4.3 |
+| **Boxing conversion** | A conversion that wraps a primitive value in its wrapper object, such as `int` to `Integer` | JLS §5.1.7 |
+| **Pass-by-value** | A call rule where each argument's value initialises a new parameter variable in the method | JLS §8.4.1 |
+| **Immutable object** | An object whose state can't change after it is created; `String` is one | `String` Javadoc |
 
 <YouWillLearn items={[
   "When == works and when it lies",
@@ -52,29 +68,48 @@ A variable of an object type holds an **arrow** to an object. `==` asks "same ar
 | `String`, `Integer`, any object | Which object | `null` |
 
 ## Do it
-All of these assertions pass in `JavaLessonsTest` in the [MiniBank lab](https://github.com/mt-learns/mengty-learns/tree/main/labs/minibank):
 
 ```java
-String a = new String("USD");
-String b = new String("USD");
-assertThat(a == b).isFalse();          // two objects
-assertThat(a.equals(b)).isTrue();      // same text
+final class EqualityDemo {
+    private EqualityDemo() {}
 
-Integer small1 = 127, small2 = 127;
-Integer big1 = 128, big2 = 128;
-assertThat(small1 == small2).isTrue(); // shared from a cache of -128..127
-assertThat(big1.equals(big2)).isTrue(); // == here is not reliable
+    static boolean[] strings() {
+        String a = new String("USD");
+        String b = new String("USD");
+        return new boolean[] { a == b, a.equals(b) };            // false, true
+    }
+
+    static boolean[] boxedIntegers() {
+        Integer small1 = 127, small2 = 127;
+        Integer big1 = 128, big2 = 128;
+        return new boolean[] { small1 == small2, big1.equals(big2) };  // true, true
+    }
+}
 ```
+
+`small1 == small2` is `true` because JLS §5.1.7 requires boxing to return the same object for `-128` to `127`. For `128`, `==` gave `false` on a default JVM. But a JVM may cache more values (HotSpot has `-XX:AutoBoxCacheMax`), so the result is "not reliable", not "always false".
 
 **Pass-by-value.** A method gets a copy of the arrow. It can change the object the arrow points to, but it can't re-point your variable:
 
 ```java
-static void tryToReplace(StringBuilder text) { text = new StringBuilder("replaced"); }
-static void change(StringBuilder text) { text.append(" changed"); }
+final class PassByValue {
+    private PassByValue() {}
 
-StringBuilder text = new StringBuilder("original");
-tryToReplace(text);   // still "original"
-change(text);         // now "original changed"
+    static void tryToReplace(StringBuilder text) {
+        text = new StringBuilder("replaced");
+    }
+
+    static void change(StringBuilder text) {
+        text.append(" changed");
+    }
+
+    static String demo() {
+        StringBuilder text = new StringBuilder("original");
+        tryToReplace(text);   // still "original"
+        change(text);         // now "original changed"
+        return text.toString();
+    }
+}
 ```
 
 **Strings are immutable.** `name.toUpperCase();` on its own changes nothing. Write `name = name.toUpperCase();`.
@@ -90,27 +125,76 @@ change(text);         // now "original changed"
 - [ ] Enums for fixed sets such as currency and status, so `==` is safe
 - [ ] No mutable arguments changed behind the caller's back; return a new value instead
 
-<KeyTakeaways items={[
-  "== compares values for primitives and identity for objects.",
-  "Java copies the reference; the method can change the object, not your variable.",
-  "Strings never change; methods return new strings.",
-]} />
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"`==` compares values for primitives and identity for objects. `equals` compares content, as each class defines it. Both exist because sometimes you need 'same object' and usually you need 'same meaning'. In a transfer, I compare account numbers with `equals`, and currencies are an enum, so `==` is safe there. The trap is boxed numbers: `Integer` 127 compares equal with `==` because of a cache, but 128 may not."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "`==` compares references, `equals` compares values." | "`==` is identity for objects; `equals` is the class's own idea of equality. I use `Objects.equals` when either side can be `null`." |
+| "Java passes objects by reference." | "Java is always pass-by-value. For objects the value is a reference, so the method can mutate the object but not re-point my variable." |
+| "Strings are immutable." | "Immutable strings are safe to share between threads, cache, and use as map keys. Building a long string in a loop needs a `StringBuilder`." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Why does `"USD" == "USD"` return true? | Literals are interned: both point to one pooled object. |
+| What does `String.intern()` do? | Returns the pooled copy of the string. Rarely needed in application code. |
+| `String` vs `StringBuilder`? | `String` is immutable. `StringBuilder` is a mutable buffer for building text in a loop. |
+| Why is unboxing dangerous? | Unboxing `null` throws `NullPointerException`, often far from where the `null` came from. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A fraud rule blocks transfers when `tx.currency() == "KHR" && tx.amount() > limit`. `currency()` returns a `String` read from JSON, and `limit` is an `Integer` from config that may be missing. In tests the rule works. In production it never fires, and sometimes it throws `NullPointerException`.
+
+1. Why does the currency check fail in production?
+2. Where does the `NullPointerException` come from?
+3. Explain the fix in 30 seconds.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. The test used a string literal, which is interned, so `==` found the same object. Values parsed from JSON are new `String` objects, so `==` is false. Use `"KHR".equals(tx.currency())`, or better, parse the currency into an enum.
+2. `tx.amount() > limit` unboxes `limit`. When the config value is missing, `limit` is `null`, and unboxing throws. Validate config at startup, or use a primitive with a required value.
+3. "The rule compared strings with `==`, which checks identity, so it only worked for literals in tests. I parse the currency into an enum and compare amounts with a validated, non-null limit. A test now uses a currency read from JSON, not a literal."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
     question: "Account numbers read from two different requests are compared with ==. Both are \"000-001\". What is the result?",
     options: [
-      { label: "Usually false: they are two different String objects", description: "Values built at runtime are new objects. Use equals.", correct: true },
-      { label: "Always true: the text is the same", description: "== doesn't look at the text." },
-      { label: "A compile error", description: "== on objects compiles; that is why the bug is easy to write." }
+      { label: "Usually false: they are two different String objects", description: "Right. Values built at runtime are new objects. Use equals.", correct: true },
+      { label: "Always true: the text is the same", description: "Wrong. == doesn't look at the text." },
+      { label: "A compile error", description: "Wrong. == on objects compiles; that is why the bug is easy to write." }
     ]
   },
   {
     question: "A method runs list = new ArrayList<>() on its parameter. What does the caller see?",
     options: [
-      { label: "Nothing changes for the caller", description: "The method only re-pointed its own copy of the reference.", correct: true },
-      { label: "The caller's list is now empty", description: "That would need pass-by-reference, which Java doesn't have." }
+      { label: "Nothing changes for the caller", description: "Right. The method only re-pointed its own copy of the reference.", correct: true },
+      { label: "The caller's list is now empty", description: "Wrong. That would need pass-by-reference, which Java doesn't have." },
+      { label: "The caller's variable now points to the new list", description: "Wrong. The parameter is a new variable; assigning it doesn't touch the caller's variable." }
+    ]
+  },
+  {
+    question: "Spot the bug: Integer limit = config.get(\"limit\"); if (amount > limit) block(); The key is missing. What happens?",
+    options: [
+      { label: "NullPointerException when limit is unboxed", description: "Right. Comparing with > unboxes the Integer, and unboxing null throws.", correct: true },
+      { label: "The comparison is false and nothing is blocked", description: "Wrong. Java does not treat null as zero or false." },
+      { label: "A compile error", description: "Wrong. Auto-unboxing makes this compile." }
+    ]
+  },
+  {
+    question: "You represent currency as an enum instead of a String. What is the trade-off?",
+    options: [
+      { label: "Safe == and compile-time checks, but a new currency needs a code change and a deploy", description: "Right. For a small fixed set this is usually worth it.", correct: true },
+      { label: "Enums are slower to compare than strings", description: "Wrong. Enum == is a reference check, faster than String.equals." },
+      { label: "Enums can't be stored in a database", description: "Wrong. JPA maps them with @Enumerated(EnumType.STRING)." }
     ]
   }
 ]} />

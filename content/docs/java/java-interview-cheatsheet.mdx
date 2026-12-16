@@ -1,6 +1,6 @@
 ---
 title: Java interview cheatsheet
-description: Fifteen short answers to common Java backend interview questions, and what changed in Java 8, 11, 17, 21 and 25.
+description: Short answers to common Java backend interview questions, the D-W-E-T answer shape, and what changed in Java 8, 11, 17, 21 and 25.
 updated: "2026-12-16"
 verified: "2026-12-16"
 kind: cheatsheet
@@ -8,17 +8,29 @@ type: reference
 level: intermediate
 tags: [java, interview, cheatsheet]
 cards:
+  - q: "What are the four steps of the D-W-E-T answer shape?"
+    a: "Definition, Why it exists, Example from your own work, Trade-off (the cost, and when you would not use it)."
   - q: "Which Java version introduced records and which made them final?"
     a: "Records were previewed in 14 and 15 and became final in Java 16 (JEP 395)."
   - q: "Which LTS version made virtual threads final?"
     a: "Java 21 (JEP 444)."
-  - q: "Name three things added in Java 8."
-    a: "Lambdas, streams and java.time. Also Optional and default methods."
+  - q: "Name three features that became final in Java 25."
+    a: "Compact source files and instance main (JEP 512), flexible constructor bodies (JEP 513), scoped values (JEP 506). Also module imports (JEP 511) and compact object headers (JEP 519)."
 related:
   - career/interview-loop
   - java/java-for-typescript-developers
   - java/money-with-bigdecimal
+  - java/collections-and-hashmap
+  - java/equals-hashcode-records
 sources:
+  - title: "JEP 1: JDK Enhancement-Proposal and Roadmap Process"
+    url: https://openjdk.org/jeps/1
+  - title: "JEP 12: Preview Features"
+    url: https://openjdk.org/jeps/12
+  - title: "Oracle Java SE Support Roadmap"
+    url: https://www.oracle.com/java/technologies/java-se-support-roadmap.html
+  - title: "JDK 25 project page (feature list)"
+    url: https://openjdk.org/projects/jdk/25/
   - title: "JEP 395: Records"
     url: https://openjdk.org/jeps/395
   - title: "JEP 409: Sealed classes"
@@ -32,27 +44,50 @@ sources:
 ---
 
 ## TL;DR
-Answer in two sentences, then give one example from your own code. Each answer below links to the page that explains it.
+Answer with **D-W-E-T**: Definition, Why, Example, Trade-off. Keep it to about 30 seconds.
+Each short answer below links to the page that explains it in depth.
 
-## Fifteen short answers
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **JEP** | A JDK Enhancement Proposal: a document that describes one planned change to the JDK | JEP 1 |
+| **Preview feature** | A language or API feature that is fully built but not yet permanent, enabled with `--enable-preview` | JEP 12 |
+| **LTS release** | A Java release that vendors support for years (8, 11, 17, 21, 25), not just six months | Oracle Java SE Support Roadmap |
+
+## The answer shape: D-W-E-T
+
+| Step | What to say | Length |
+|---|---|---|
+| **D**efinition | The standard meaning, in one sentence | 1 sentence |
+| **W**hy | The problem it solves | 1 sentence |
+| **E**xample | A real case from your work or the [MiniBank lab](https://github.com/mt-learns/mengty-learns/tree/main/labs/minibank) | 1–2 sentences |
+| **T**rade-off | The cost, and when you would **not** use it | 1 sentence |
+
+Skipping the trade-off is the most common gap between a junior and a senior answer. Each linked page has a full model answer in its "Say it in an interview" section.
+
+## Short answers
 
 | Question | Short answer | More |
 |---|---|---|
 | `==` vs `equals`? | `==` compares identity for objects; `equals` compares content | [Equality](/docs/java/types-strings-and-equality) |
 | Pass-by-value or reference? | Always value; for objects the value is a reference | [Equality](/docs/java/types-strings-and-equality) |
 | Why is `String` immutable? | Safe to share, cache and use as a map key | [Equality](/docs/java/types-strings-and-equality) |
-| Why not `double` for money? | Binary can't hold 0.1; use `BigDecimal` with a rounding rule | [Money](/docs/java/money-with-bigdecimal) |
-| equals/hashCode contract? | Equal objects must have equal hashes | [Records](/docs/java/equals-hashcode-records) |
-| How does `HashMap` work? | hash picks a bucket, equals picks the entry; O(1) average | [HashMap](/docs/java/collections-and-hashmap) |
-| `ArrayList` vs `LinkedList`? | `ArrayList` almost always: fast index and cache-friendly | [Collections](/docs/java/collections-and-hashmap) |
-| Checked vs unchecked? | Checked must be handled or declared; unchecked need not | [Exceptions](/docs/java/exceptions) |
-| What is a record? | Immutable data class with generated equals/hashCode/toString | [Records](/docs/java/equals-hashcode-records) |
+| Why not `double` for money? | Binary can't hold 0.1; use `BigDecimal` from a String, with a rounding mode | [Money](/docs/java/money-with-bigdecimal) |
+| `BigDecimal` `equals` vs `compareTo`? | `equals` reads the scale (`2.0` ≠ `2.00`); `compareTo` reads the value only | [Money](/docs/java/money-with-bigdecimal) |
+| equals/hashCode contract? | 5 equals rules; equal objects must have equal hashes | [Records](/docs/java/equals-hashcode-records) |
+| How does `HashMap` work? | Hash picks a bucket, `equals` picks the entry; O(1) average; resizes at 0.75 | [HashMap](/docs/java/collections-and-hashmap) |
+| `ArrayList` vs `LinkedList`? | `ArrayList` almost always; for queues use `ArrayDeque` | [Collections](/docs/java/collections-and-hashmap) |
+| Checked vs unchecked? | Checked must be handled or declared; `RuntimeException` and `Error` need not | [Exceptions](/docs/java/exceptions) |
+| What is a record? | A final class that carries fixed values, with generated `equals`, `hashCode`, `toString` | [Records](/docs/java/equals-hashcode-records) |
 | Stack vs heap? | Stack: frames per thread. Heap: shared objects, cleaned by GC | [JVM](/docs/java/jvm-compile-and-run) |
-| What is a race condition? | Result depends on timing of threads sharing data | [Concurrency](/docs/java/concurrency-basics) |
-| `synchronized` vs `AtomicInteger`? | Lock for several fields; atomic for one counter | [Concurrency](/docs/java/concurrency-basics) |
+| What is a race condition? | The result depends on the timing of threads sharing data | [Concurrency](/docs/java/concurrency-basics) |
+| `synchronized` vs `AtomicInteger`? | A lock for several fields; an atomic for one counter | [Concurrency](/docs/java/concurrency-basics) |
 | Virtual threads? | Cheap threads for blocking I/O; not faster for CPU work | [Concurrency](/docs/java/concurrency-basics) |
 | `Optional` rules? | Return values only; `orElseGet` for costly defaults | [Optional](/docs/java/generics-streams-optional) |
-| Type erasure? | Generic types don't exist at runtime | [Generics](/docs/java/generics-streams-optional) |
+| Type erasure? PECS? | Generic types don't exist at runtime; read from `? extends`, write to `? super` | [Generics](/docs/java/generics-streams-optional) |
+| How do you read a stack trace? | The last `Caused by:`, then the first frame in your package | [Debugging](/docs/java/debugging-stack-traces) |
+| What do you mock in a unit test? | Outside, slow things (SMS, payment API); not domain objects | [Testing](/docs/java/unit-testing-junit) |
 
 ## What changed across LTS versions
 
@@ -62,22 +97,72 @@ Answer in two sentences, then give one example from your own code. Each answer b
 | 11 (2018) | `var` in lambdas, `HttpClient`, `String.isBlank/strip/lines`, run a single file with `java File.java` |
 | 17 (2021) | Records, sealed classes, text blocks, switch expressions, `instanceof` patterns |
 | 21 (2023) | Virtual threads, pattern matching for `switch`, record patterns, sequenced collections (`getFirst`, `getLast`) |
-| 25 (2025) | Compact source files and instance `main` (JEP 512), and the features from 22–24 |
+| 25 (2025) | Compact source files and instance `main` (JEP 512), flexible constructor bodies (JEP 513), scoped values (JEP 506), module imports (JEP 511), compact object headers (JEP 519) |
 
 Banks often run 17 or 21. Say which version your example uses.
 
-## Answer shape
-1. **Definition** in one sentence.
-2. **Why it matters** in a bank: money, concurrency or audit.
-3. **Example** from your own project, ideally the [MiniBank lab](https://github.com/mt-learns/mengty-learns/tree/main/labs/minibank).
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+Question: "Why use `BigDecimal` for money?"
+"`BigDecimal` is an exact decimal: an integer plus a scale. It exists because `double` is binary and can't store 0.1, so cents drift. In our transfer service, `Money` holds a `BigDecimal` whose scale comes from the currency, and every division names a rounding mode. The cost is slower, wordier code, so I don't use it for counters or metrics."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| Gives a definition only: "`HashMap` stores key-value pairs." | Adds why, an example and a limit: "O(1) lookups by key; I total per account with `merge`; not thread-safe, keys must be immutable." |
+| Says "we used it" and stops. | Says "I", names the project, and gives a number or a result. |
+| Never mentions a cost. | Ends with when they would **not** use it. |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| "Which Java version do you use?" | Name it (for example 21 or 25) and one feature you used from it. |
+| "What would you do differently?" | Name the trade-off you accepted and what would make you change it. |
+| "Can you show it in code?" | Write the smallest version first, then add edge cases and a test. |
+
+## Practice: solve it, then explain it
+
+**Problem.** Answer these two questions aloud in D-W-E-T, 30 seconds each. Then compare with the model answers.
+
+1. "What is the equals and hashCode contract?"
+2. "Why would you choose `ConcurrentHashMap`?"
+
+<details>
+<summary>Show a model answer</summary>
+
+1. D: "`equals` must be reflexive, symmetric, transitive, consistent, and false for `null`; equal objects must have equal hashes." W: "Hash collections pick the bucket by hash, then compare with `equals`." E: "Our `Money` and `AccountNumber` are records, so both methods come from the fields." T: "Entities are the exception: they compare by id with a constant hash, because their fields change."
+2. D: "A thread-safe hash map whose reads don't block." W: "Several threads can update one map without a global lock." E: "Our rate limiter counts requests per client with `merge(key, 1, Integer::sum)`, which is atomic per key." T: "It refuses `null` keys and values, and compound actions over several keys still need my own design."
+
+Spoken: "I give the definition, then why it exists, then where I used it. I always finish with the cost, because that shows I know when not to use it."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
     question: "An interviewer asks which LTS version first had final virtual threads. What do you say?",
     options: [
-      { label: "Java 21", description: "JEP 444 delivered them in 21.", correct: true },
-      { label: "Java 17", description: "17 had records and sealed classes, not virtual threads." }
+      { label: "Java 21", description: "Right. JEP 444 delivered them in 21.", correct: true },
+      { label: "Java 17", description: "Wrong. 17 had records and sealed classes, not virtual threads." },
+      { label: "Java 25", description: "Wrong. 25 refined them, but they were final in 21." }
+    ]
+  },
+  {
+    question: "Spot the bug: Integer limit = 1000; Integer amount = 1000; if (amount == limit) approve();",
+    options: [
+      { label: "== compares Integer objects; 1000 is outside the guaranteed cache, so it may be false", description: "Right. Use amount.equals(limit), or compare int values.", correct: true },
+      { label: "Nothing; == on Integer compares values", description: "Wrong. Only primitives compare by value with ==." },
+      { label: "A compile error", description: "Wrong. It compiles, which is why the bug is easy to miss." }
+    ]
+  },
+  {
+    question: "Your answer to 'What is a HashMap?' has a definition, a reason and an example. What is missing?",
+    options: [
+      { label: "The trade-off: no order, not thread-safe, keys must be immutable", description: "Right. D-W-E-T ends with the cost and when not to use it.", correct: true },
+      { label: "A longer definition", description: "Wrong. One sentence is enough; length is not depth." },
+      { label: "A list of every Map class", description: "Wrong. Name one alternative only when it helps the trade-off." }
     ]
   }
 ]} />

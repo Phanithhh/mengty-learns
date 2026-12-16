@@ -1,21 +1,23 @@
 ---
 title: Collections and how HashMap works
 description: Choosing List, Set, Map and Deque, and what happens inside HashMap from key to hash to bucket to equals.
-updated: "2026-12-15"
-verified: "2026-12-15"
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: concept
 type: explanation
 level: intermediate
 tags: [java, collections, hashmap, interview]
 tested_with:
-  java: "25.0.5 (Temurin)"
+  java: "25"
 cards:
   - q: "What are the steps of HashMap.get(key)?"
     a: "Call key.hashCode(), spread the bits, pick a bucket from the hash, then walk that bucket comparing keys with equals()."
-  - q: "What is the average and worst-case cost of HashMap.get?"
-    a: "O(1) on average. A bucket with many colliding keys becomes a tree, so the worst case is O(log n)."
-  - q: "Which collection keeps insertion order and allows fast lookup by key?"
-    a: "LinkedHashMap. It can also keep access order, which makes it a simple LRU cache."
+  - q: "When does a HashMap bucket turn into a tree?"
+    a: "When you add a key to a bucket that already holds 8 entries and the table has at least 64 buckets. With fewer buckets, the table resizes instead."
+  - q: "What are HashMap's default capacity and load factor, and what happens when it gets full?"
+    a: "16 buckets and 0.75. When size passes capacity × 0.75, the table doubles and every entry is rehashed into the new table."
+  - q: "What happens if you remove from an ArrayList inside a for-each loop?"
+    a: "The fail-fast iterator usually throws ConcurrentModificationException. Use removeIf or the iterator's own remove()."
   - q: "Which map is safe to update from many threads at once?"
     a: "ConcurrentHashMap. Use merge or compute for read-modify-write on one key."
 related:
@@ -25,6 +27,12 @@ related:
 sources:
   - title: "Java SE 25 API: HashMap"
     url: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/HashMap.html
+  - title: "OpenJDK source: HashMap.java (implementation notes and constants)"
+    url: https://github.com/openjdk/jdk/blob/master/src/java.base/share/classes/java/util/HashMap.java
+  - title: "Java SE 25 API: Collection (collections framework overview)"
+    url: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Collection.html
+  - title: "Java SE 25 API: ConcurrentHashMap"
+    url: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/ConcurrentHashMap.html
   - title: "Java SE 25 API: Object.hashCode contract"
     url: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html
 ---
@@ -33,10 +41,15 @@ sources:
 Pick the collection by the question you ask: **List** for order, **Set** for "seen it?", **Map** for "look up by key", **Deque** for queues.
 `HashMap` finds a key in two steps: **hash** chooses the bucket, **equals** finds the entry. Both methods must agree.
 
-## Intent
-<Intent>
-Choose the right collection quickly and explain HashMap's internals well enough to debug a "lost" entry.
-</Intent>
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Collection** | A group of objects, called elements, behind one interface such as `List`, `Set` or `Queue` | `Collection` Javadoc |
+| **Map** | An object that maps keys to values; it has no duplicate keys, and each key maps to at most one value | `Map` Javadoc |
+| **Bucket (bin)** | One slot of the hash table array that holds every entry whose hash leads to that slot | OpenJDK `HashMap` notes |
+| **Load factor** | A measure of how full the table may get before its capacity grows (default 0.75) | `HashMap` Javadoc |
+| **Fail-fast iterator** | An iterator that throws `ConcurrentModificationException` when the collection changes structurally outside it | `HashMap`, `ArrayList` Javadoc |
 
 ## Problem
 A `List` scanned for every lookup turns a batch job from seconds into hours.
@@ -47,15 +60,42 @@ A `HashMap` with a badly written key class loses entries that are still inside i
 | You need | Use | Lookup cost |
 |---|---|---|
 | Ordered items, index access | `ArrayList` | `get(i)` O(1), `contains` O(n) |
+| Insert or remove at the ends only | `ArrayDeque` (not `LinkedList`) | O(1) at both ends |
 | "Have I seen this?" | `HashSet` | O(1) average |
 | Value by key | `HashMap` | O(1) average |
 | Keys in sorted order, ranges | `TreeMap` | O(log n) |
-| Insertion order, or an LRU cache | `LinkedHashMap` | O(1) average |
-| Queue or stack | `ArrayDeque` | O(1) at both ends |
 | Shared between threads | `ConcurrentHashMap` | O(1) average |
 
-**Inside `HashMap.get(key)`:** call `hashCode()`, mix the bits, take the bucket index, then compare each key in that bucket with `equals()`.
-When too many keys collide in one bucket, it turns into a small tree, so the worst case stays O(log n).
+`LinkedList` has O(1) insert only when you already hold the node. Finding the position is O(n), and each node is a separate object. `ArrayList` or `ArrayDeque` is almost always faster.
+
+**Inside `HashMap.get(key)`:** call `hashCode()`, mix the high bits into the low bits, take the bucket index, then compare each key in that bucket with `equals()`.
+
+## Internals in numbers
+
+From the Java SE 25 `HashMap` Javadoc and the OpenJDK source comments:
+
+| Fact | Value | What it means for you |
+|---|---|---|
+| Default capacity | 16 buckets | Always a power of two, so `index = hash & (n - 1)` |
+| Default load factor | 0.75 | The table grows when size passes capacity × 0.75 (12 for 16) |
+| Resize | Capacity doubles; every entry is rehashed | Pre-size big maps: `HashMap.newHashMap(10_000)` |
+| Tree bucket | At 8+ entries, **only if** capacity ≥ 64 | With fewer buckets, the table resizes instead |
+| Back to a list | At 6 or fewer entries after a resize split | Trees cost about twice the memory of plain nodes |
+| `null` | One `null` key, many `null` values | `ConcurrentHashMap` and `TreeMap` (natural order) refuse a `null` key |
+| Iterators | Fail-fast | A change during iteration throws `ConcurrentModificationException` (best effort) |
+
+**The exact worst case.** A crowded bucket becomes a red-black tree, ordered by hash. Ties between equal hashes are broken with `compareTo`, but only when the keys are `Comparable`. So O(log n) lookups in a crowded bucket are guaranteed only when hashes differ or keys are `Comparable`. If many keys share one hash and are not `Comparable`, a lookup can still scan many entries.
+
+**Why mutable keys break lookups.** The entry is stored in the bucket for the hash at `put` time. Change a field that `hashCode` reads, and `get` looks in a different bucket. The entry is still there, but nobody can find it. See the tested example in [equals, hashCode and records](/docs/java/equals-hashcode-records).
+
+### Four maps, one row each
+
+| Map | Order | Threads | Typical bank use |
+|---|---|---|---|
+| `HashMap` | None | One thread only | Totals per account in a batch |
+| `LinkedHashMap` | Insertion (or access) order | One thread only | Keep CSV column order; small LRU cache |
+| `TreeMap` | Sorted by key | One thread only | Rates by date: `floorEntry(date)` |
+| `ConcurrentHashMap` | None | Safe; reads do not block | Request counters shared by threads |
 
 ## Real-world analogy
 <Analogy>
@@ -82,32 +122,74 @@ A cloakroom with numbered hooks. The number on your ticket (hash) sends the atte
 />
 
 ## Code
-Two written-test exercises, both passing in `JavaLessonsTest`. Total per account in one pass, and possible duplicates (same account and amount within five minutes):
+Two written-test exercises: the total per account in one pass, and possible duplicates (same account and amount within five minutes).
 
 ```java
-static Map<String, BigDecimal> totalsWithLoop(List<Tx> txs) {
-    Map<String, BigDecimal> totals = new HashMap<>();
-    for (Tx tx : txs) {
-        totals.merge(tx.account(), tx.amount(), BigDecimal::add);
-    }
-    return totals;
-}
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
-static List<Tx> possibleDuplicates(List<Tx> sortedByTime) {
-    record Key(String account, BigDecimal amount) {}           // a record: equals and hashCode for free
-    Map<Key, Instant> lastSeen = new HashMap<>();
-    List<Tx> found = new ArrayList<>();
-    for (Tx tx : sortedByTime) {
-        Instant previous = lastSeen.put(new Key(tx.account(), tx.amount().stripTrailingZeros()), tx.at());
-        if (previous != null && Duration.between(previous, tx.at()).compareTo(Duration.ofMinutes(5)) <= 0) {
-            found.add(tx);
+record Tx(String id, String account, BigDecimal amount, Instant at) {}
+
+final class TxReports {
+    private TxReports() {}
+
+    static Map<String, BigDecimal> totals(List<Tx> txs) {
+        Map<String, BigDecimal> totals = HashMap.newHashMap(txs.size());
+        for (Tx tx : txs) {
+            totals.merge(tx.account(), tx.amount(), BigDecimal::add);
         }
+        return totals;
     }
-    return found;
+
+    static List<Tx> possibleDuplicates(List<Tx> sortedByTime) {
+        record Key(String account, BigDecimal amount) {}
+        Map<Key, Instant> lastSeen = new HashMap<>();
+        List<Tx> found = new ArrayList<>();
+        for (Tx tx : sortedByTime) {
+            Key key = new Key(tx.account(), tx.amount().stripTrailingZeros());
+            Instant previous = lastSeen.put(key, tx.at());
+            if (previous != null && Duration.between(previous, tx.at()).compareTo(Duration.ofMinutes(5)) <= 0) {
+                found.add(tx);
+            }
+        }
+        return found;
+    }
 }
 ```
 
-`stripTrailingZeros()` matters: without it, `10.0` and `10.00` would be different keys.
+`stripTrailingZeros()` matters: `BigDecimal` equality reads the scale, so `10.0` and `10.00` would be different keys.
+
+**Removing while you loop.** The first version usually throws `ConcurrentModificationException`:
+
+```java
+// ❌ the for-each iterator sees a change it did not make
+import java.util.List;
+
+class RemoveInLoop {
+    static void dropClosed(List<String> accountIds) {
+        for (String id : accountIds) {
+            if (id.startsWith("CLOSED-")) {
+                accountIds.remove(id);
+            }
+        }
+    }
+}
+```
+
+```java
+final class RemoveSafely {
+    private RemoveSafely() {}
+
+    static void dropClosed(List<String> accountIds) {
+        accountIds.removeIf(id -> id.startsWith("CLOSED-"));
+    }
+}
+```
 
 ## When you DON'T need this
 For ten items, any collection is fine. Optimise lookups when a profiler or a test with real volumes says so.
@@ -134,21 +216,77 @@ For ten items, any collection is fine. Optimise lookups when a profiler or a tes
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A `HashMap` is a hash table: an array of buckets. It exists to find a value by key in constant time on average. `get` hashes the key to pick a bucket, then uses `equals` to find the entry. In a batch job I total transactions per account with `merge`, which is one pass instead of a scan per account. The cost: no order, not thread-safe, and the keys must be immutable with correct `equals` and `hashCode`. For sorted keys I use a `TreeMap`; across threads, a `ConcurrentHashMap`."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "It stores key-value pairs and it is O(1)." | "O(1) on average. A crowded bucket becomes a tree at 8 entries once the table has 64 buckets, so the worst case is O(log n) when keys are `Comparable`." |
+| "It grows when it is full." | "It doubles when size passes capacity × 0.75 and rehashes every entry. For a known big load I pre-size it with `HashMap.newHashMap(n)`." |
+| "I use `HashMap` everywhere." | "I pick by the question: `TreeMap` for ranges, `LinkedHashMap` for order, `ConcurrentHashMap` across threads." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| What if two keys have the same hash? | They share a bucket. `equals` tells them apart. That is a collision, and it is normal. |
+| Why must the capacity be a power of two? | So `hash & (n - 1)` picks the bucket, which is cheaper than `%`. |
+| Can a `HashMap` key be `null`? | Yes, one. `ConcurrentHashMap` refuses `null` keys and values. |
+| `HashMap` vs `Hashtable`? | `Hashtable` is old and locks every call. Use `HashMap` on one thread, `ConcurrentHashMap` on many. |
+| What does fail-fast mean? | The iterator throws `ConcurrentModificationException` if the map changes outside it. It is best effort, not a thread-safety guarantee. |
+
+## Practice: solve it, then explain it
+
+**Problem.** An end-of-day job loads 2 million card transactions. It must report the total per merchant, and the 10 merchants with the biggest totals. A teammate wrote: for each merchant in a `List`, scan all transactions. It takes 40 minutes.
+
+1. Which collection fixes the totals, and what is the new cost?
+2. The merchant id is a mutable `Merchant` class with an IDE-generated `hashCode`. What could go wrong?
+3. How do you explain the fix in 30 seconds?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. A `HashMap<String, BigDecimal>` keyed by merchant id, filled with `merge(id, amount, BigDecimal::add)`. That is one pass, O(n) in total, instead of O(merchants × n). Pre-size it so the table does not double many times. For the top 10, sort the map's entries by value and take 10, or keep a small `PriorityQueue`.
+2. If a field that `hashCode` reads changes after `put`, the entry stays in the old bucket and `get` misses it. The totals then split over two keys. Use the immutable id `String` or a record as the key.
+3. "The old code scanned the whole list once per merchant, which is quadratic. I switched to one pass with a `HashMap` and `merge`, keyed by an immutable id. The job went from minutes to seconds, and a test with real volumes proves it."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
     question: "You need the 10 most recent statements in memory and want the oldest evicted first. Which collection fits?",
     options: [
-      { label: "LinkedHashMap with removeEldestEntry", description: "It keeps order and can evict the eldest entry on insert.", correct: true },
-      { label: "HashSet", description: "No order and no eviction." },
-      { label: "TreeMap keyed by account number", description: "Sorted by key, not by age." }
+      { label: "LinkedHashMap with removeEldestEntry", description: "Right. It keeps insertion order and can evict the eldest entry on insert.", correct: true },
+      { label: "HashSet", description: "Wrong. It has no order and no eviction." },
+      { label: "TreeMap keyed by account number", description: "Wrong. It sorts by key, not by age." }
     ]
   },
   {
-    question: "Two keys have the same hashCode but are not equal. What does HashMap do?",
+    question: "Spot the bug: for (String id : ids) { if (id.startsWith(\"CLOSED-\")) ids.remove(id); } on an ArrayList. What usually happens?",
     options: [
-      { label: "Stores both in the same bucket and tells them apart with equals", description: "Collisions are normal and handled.", correct: true },
-      { label: "Overwrites the first one", description: "Only an equal key replaces an entry." }
+      { label: "ConcurrentModificationException from the fail-fast iterator", description: "Right. The list changed outside the iterator. Use ids.removeIf(...) instead.", correct: true },
+      { label: "All closed ids are removed correctly", description: "Wrong. The hidden iterator detects the change and throws, or skips an element." },
+      { label: "A compile error", description: "Wrong. It compiles; that is why the bug is easy to write." }
+    ]
+  },
+  {
+    question: "A HashMap with 16 buckets gets 8 keys in one bucket, and you add a 9th. What does it do?",
+    options: [
+      { label: "It resizes the table, because capacity is below 64", description: "Right. MIN_TREEIFY_CAPACITY is 64. Below it, HashMap grows the table instead of building a tree.", correct: true },
+      { label: "It turns the bucket into a red-black tree", description: "Wrong. That happens only when the table already has 64 or more buckets." },
+      { label: "It throws an exception", description: "Wrong. Collisions are normal and never throw." }
+    ]
+  },
+  {
+    question: "Four threads count requests per endpoint in one shared map. Which choice is best?",
+    options: [
+      { label: "ConcurrentHashMap with merge(key, 1, Integer::sum)", description: "Right. merge is atomic per key, and reads do not block.", correct: true },
+      { label: "HashMap with get then put", description: "Wrong. Not thread-safe, and get-then-put loses updates between threads." },
+      { label: "Collections.synchronizedMap with get then put", description: "Wrong. Each call is locked, but the two calls together are not atomic, so updates can still be lost." }
     ]
   }
 ]} />

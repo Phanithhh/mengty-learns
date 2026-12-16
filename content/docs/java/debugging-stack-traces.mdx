@@ -6,21 +6,29 @@ verified: "2026-12-16"
 kind: note
 type: how-to
 level: intermediate
-tags: [java, debugging, stack-trace, production]
+tags: [java, debugging, stack-trace, production, interview]
+tested_with:
+  java: "25"
 cards:
   - q: "Where is the real cause in a long Java stack trace?"
     a: "Usually in the last 'Caused by:' block, at the first line that belongs to your own package."
+  - q: "What does '... 42 more' mean in a stack trace?"
+    a: "Those frames are the same as the bottom frames of the exception printed above it, so Java leaves them out. Nothing is lost."
   - q: "What does 'Connection is not available, request timed out after 30000ms' mean?"
     a: "Every connection in the pool was busy for 30 seconds, usually because transactions are held too long."
   - q: "Which tool shows what every thread is doing right now?"
     a: "A thread dump: jcmd <pid> Thread.print. Take two or three a few seconds apart."
-  - q: "What causes LazyInitializationException?"
-    a: "Reading a lazy JPA relation after the transaction and persistence context have closed."
+  - q: "Why pass the original exception when you wrap it?"
+    a: "new IllegalStateException(message, e) keeps e as the cause, so the trace shows 'Caused by:' with the real error."
 related:
   - craft/debugging-method
   - java/jvm-compile-and-run
   - spring/connection-pool
 sources:
+  - title: "Java SE 25 API: Throwable (causes and printStackTrace)"
+    url: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Throwable.html
+  - title: "Java SE 25 API: StackTraceElement"
+    url: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/StackTraceElement.html
   - title: "Java SE 25 Troubleshooting Guide"
     url: https://docs.oracle.com/en/java/javase/25/troubleshoot/
   - title: "PostgreSQL docs: Error codes"
@@ -30,6 +38,16 @@ sources:
 ## TL;DR
 Read a stack trace **bottom-up**: the last `Caused by:` is the root cause, and the first line in **your package** is where to look.
 When there is no trace (a hang, slow memory growth), take a **thread dump** or a **heap dump**.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Stack trace** | A snapshot of the thread's call stack, saved in a throwable when it is created | `Throwable` Javadoc |
+| **Stack frame** | One method call on the stack; each line `at Class.method(File.java:line)` is one frame | `StackTraceElement` Javadoc |
+| **Cause** | Another throwable that made this one get thrown, printed as `Caused by:` | `Throwable` Javadoc |
+| **Thread dump** | A text report of every thread in a running JVM, with its state and stack | JDK Troubleshooting Guide |
+| **Heap dump** | A file that holds every object in the heap at one moment, for memory analysis | JDK Troubleshooting Guide |
 
 <YouWillLearn items={[
   "A three-step way to read any stack trace",
@@ -47,6 +65,48 @@ A trace lists method calls, newest at the top. Wrapped exceptions add `Caused by
 1. Jump to the **last `Caused by:`** and read its message.
 2. Find the **first line from your code** (`dev.minibank...` in the lab).
 3. Ask what input could make that line fail, then **reproduce it in a test**.
+
+**A real trace.** A small statement import wraps a parse error and keeps the cause:
+
+```java title="StatementImport.java"
+import java.math.BigDecimal;
+
+class StatementImport {
+    static BigDecimal parseAmount(String raw) {
+        return new BigDecimal(raw.strip());
+    }
+
+    static BigDecimal importLine(String line) {
+        try {
+            return parseAmount(line.split(",")[1]);
+        } catch (NumberFormatException e) {
+            throw new IllegalStateException("cannot import line: " + line, e);
+        }
+    }
+
+    public static void main(String[] args) {
+        importLine("ACC-001,12.50");
+        importLine("ACC-002,USD 12.50");
+    }
+}
+```
+
+Output of `java StatementImport.java` on JDK 25 (the source-launcher frames at the bottom are cut):
+
+```text
+Exception in thread "main" java.lang.IllegalStateException: cannot import line: ACC-002,USD 12.50
+	at StatementImport.importLine(StatementImport.java:12)
+	at StatementImport.main(StatementImport.java:18)
+Caused by: java.lang.NumberFormatException: Character U is neither a decimal digit number, decimal point, nor "e" notation exponential mark.
+	at java.base/java.math.BigDecimal.<init>(BigDecimal.java:628)
+	at java.base/java.math.BigDecimal.<init>(BigDecimal.java:517)
+	at java.base/java.math.BigDecimal.<init>(BigDecimal.java:923)
+	at StatementImport.parseAmount(StatementImport.java:5)
+	at StatementImport.importLine(StatementImport.java:10)
+	at StatementImport.main(StatementImport.java:18)
+```
+
+Read it with the three steps. The last `Caused by:` says a `U` is not a digit. The first frame from our code is `parseAmount` at line 5. The input `"USD 12.50"` has a currency in the amount column, so the test is `importLine("ACC-002,USD 12.50")`.
 
 **Errors seen while building the MiniBank lab:**
 
@@ -69,8 +129,9 @@ jcmd <pid> GC.heap_dump /tmp/h.hprof # open in a heap analyser to find what hold
 
 ## Gotchas
 - **"Works locally, can't connect in Docker"**: inside a container, `localhost` is the container itself. Use the service name (`db:5432`).
-- **Truncated traces** (`... 42 more`) repeat frames already shown above; nothing is lost.
+- **Truncated traces** (`... 42 more`): the `Throwable` Javadoc says these frames match the bottom of the trace printed above. Nothing is lost.
 - **A swallowed exception leaves no trace.** Search for empty `catch` blocks first.
+- **Wrapping without the cause** (`new IllegalStateException(e.getMessage())`) deletes the real trace. Always pass `e` as the cause.
 - **Logs without a request id** can't be joined across services. MiniBank's Nginx adds `X-Request-Id`.
 
 ## Production checklist
@@ -79,19 +140,76 @@ jcmd <pid> GC.heap_dump /tmp/h.hprof # open in a heap analyser to find what hold
 - [ ] Logs carry a request id
 - [ ] You know how to get a thread dump from a running container
 
-<KeyTakeaways items={[
-  "Last Caused by, first line of your code.",
-  "Reproduce in a test before you fix.",
-  "No trace? Use a thread dump for hangs and a heap dump for memory.",
-]} />
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A stack trace is a snapshot of the call stack when the exception was created, with wrapped causes below it. It exists to show where and why the code failed. On a statement import I read the last `Caused by:`, found the first frame in our package, and saw a currency code in the amount column. I wrote a failing test with that line, then fixed the parser. When there is no trace, like a hang, I take two or three thread dumps instead, because a trace can't show a deadlock."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I read the first line of the error." | "I go to the last `Caused by:` and the first frame in our package, then reproduce it in a test." |
+| "I add print statements." | "I use the debugger locally. In production I use logs with a request id, thread dumps for hangs and heap dumps for memory." |
+| "I catch the exception and log the message." | "I wrap with the cause, log once at the boundary with the full trace, and never send traces to clients." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do you find a deadlock in Java code? | Take a thread dump; the JVM reports "Found one Java-level deadlock" with the threads and locks. |
+| How do you debug an `OutOfMemoryError`? | Start with `-XX:+HeapDumpOnOutOfMemoryError`, open the dump, and look for the biggest retained objects. |
+| Why log an exception only once? | Logging at every layer prints the same trace many times and hides the real order of events. |
+| What if a pod restarts before you can look? | Rely on logs, metrics and the automatic heap dump; reproduce with the same input locally. |
+
+## Practice: solve it, then explain it
+
+**Problem.** After a release, the transfer API sometimes returns 500. The log shows `org.springframework.dao.DataIntegrityViolationException` with 80 lines of Spring and Hibernate frames. Near the bottom: `Caused by: org.postgresql.util.PSQLException: ERROR: duplicate key value violates unique constraint "transfer_idempotency_key_key"`.
+
+1. What is the root cause, and which frame do you look for next?
+2. What input reproduces it?
+3. Explain your steps in 30 seconds.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. The root cause is the last `Caused by:`: two inserts used the same idempotency key. Next, find the first frame in our package, likely the transfer service's save call.
+2. Two requests with the same `Idempotency-Key` sent at the same time, such as a client retry after a timeout. A test sends the same key twice in parallel.
+3. "I skipped the framework frames and read the last `Caused by:`, a unique-key violation on the idempotency key. Our code checked for the key and then inserted, so two parallel retries both passed the check. I reproduced it with two parallel requests, and now the insert itself is the check: on a duplicate key we return the first result."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
     question: "Under load, requests fail with 'Connection is not available, request timed out after 30000ms'. What is the most likely cause?",
     options: [
-      { label: "Transactions hold connections too long, for example while calling a slow outside API", description: "The pool runs dry and new requests wait.", correct: true },
-      { label: "The database password is wrong", description: "That fails immediately with an authentication error." }
+      { label: "Transactions hold connections too long, for example while calling a slow outside API", description: "Right. The pool runs dry and new requests wait.", correct: true },
+      { label: "The database password is wrong", description: "Wrong. That fails at once with an authentication error." },
+      { label: "The JVM heap is full", description: "Wrong. A full heap shows up as GC pauses or OutOfMemoryError, not a pool timeout." }
+    ]
+  },
+  {
+    question: "Spot the bug: catch (SQLException e) { throw new IllegalStateException(e.getMessage()); }",
+    options: [
+      { label: "The original exception is not passed as the cause, so its stack trace is lost", description: "Right. Use new IllegalStateException(\"save failed\", e).", correct: true },
+      { label: "IllegalStateException can't wrap a checked exception", description: "Wrong. Any exception can be a cause." },
+      { label: "Nothing; the message is enough", description: "Wrong. Without the cause, you lose where in the driver the error came from." }
+    ]
+  },
+  {
+    question: "A trace has three Caused by: blocks. Where do you start?",
+    options: [
+      { label: "The last Caused by:, at the first frame from your own package", description: "Right. The last cause is the deepest, original error.", correct: true },
+      { label: "The first line at the top", description: "Wrong. The top is usually the outermost wrapper, added by a framework." },
+      { label: "The frame with the highest line number", description: "Wrong. Line numbers say nothing about which error came first." }
+    ]
+  },
+  {
+    question: "The service hangs with no error and CPU near 0%. Which tool first?",
+    options: [
+      { label: "Two or three thread dumps a few seconds apart", description: "Right. They show threads stuck BLOCKED or WAITING, such as a deadlock or a pool wait.", correct: true },
+      { label: "A heap dump", description: "Wrong. A heap dump is for memory growth; it is large and slow to take." },
+      { label: "Restart the service and watch", description: "Wrong. A restart destroys the evidence; take dumps first." }
     ]
   }
 ]} />

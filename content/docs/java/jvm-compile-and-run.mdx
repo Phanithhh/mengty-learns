@@ -1,37 +1,59 @@
 ---
 title: How Java code runs on the JVM
-description: Source to bytecode to machine code, plus the stack, the heap and garbage collection at interview depth.
-updated: "2026-12-15"
-verified: "2026-12-15"
+description: Source to bytecode to machine code, heap generations, metaspace, thread stacks, GC roots, G1 vs ZGC, OutOfMemoryError types and container memory flags.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: concept
 type: explanation
 level: beginner
-tags: [java, jvm, gc, memory]
+tags: [java, jvm, gc, memory, containers, interview]
+tested_with:
+  java: "25"
+  temurin: "25.0.5.1"
+  docker: "29"
 cards:
   - q: "What does javac produce, and what runs it?"
     a: "javac turns .java source into .class bytecode. The JVM loads the bytecode, interprets it, and compiles hot code to machine code with the JIT compiler."
-  - q: "What lives on the stack and what lives on the heap?"
-    a: "Each thread's stack holds method frames: local variables and references. Objects live on the heap, shared by all threads."
+  - q: "Which GC does JDK 25 pick by default?"
+    a: "G1 on a server-class machine (2+ CPUs and 1792 MB+ memory visible). Otherwise Serial, which often happens in small containers."
   - q: "When can the garbage collector free an object?"
-    a: "When no live thread can reach it any more through references."
-  - q: "Why is Java code often slow for the first few seconds?"
-    a: "The JIT compiles methods only after they run often. Until then they are interpreted."
+    a: "When it is not reachable from any GC root: thread stacks, static fields, JNI references."
+  - q: "Name three kinds of OutOfMemoryError."
+    a: "Java heap space (heap full), Metaspace (too much class metadata), unable to create native thread (OS thread or memory limit)."
+  - q: "How big is the default max heap in a container?"
+    a: "25% of the container memory (MaxRAMPercentage=25). Services usually set -XX:MaxRAMPercentage=75."
 related:
   - java/java-for-typescript-developers
   - java/debugging-stack-traces
   - java/concurrency-basics
+  - kubernetes/requests-limits-oom
 sources:
   - title: "Dev.java: Getting to know the JVM"
     url: https://dev.java/learn/jvm/
-  - title: "HotSpot Virtual Machine Garbage Collection Tuning Guide (Java 25)"
+  - title: "HotSpot GC Tuning Guide (Java 25): Ergonomics"
+    url: https://docs.oracle.com/en/java/javase/25/gctuning/ergonomics.html
+  - title: "HotSpot GC Tuning Guide (Java 25)"
     url: https://docs.oracle.com/en/java/javase/25/gctuning/
+  - title: "JVM Specification SE 25: Run-time data areas (§2.5)"
+    url: https://docs.oracle.com/javase/specs/jvms/se25/html/jvms-2.html#jvms-2.5
   - title: "Java SE 25 Troubleshooting Guide"
     url: https://docs.oracle.com/en/java/javase/25/troubleshoot/
 ---
 
 ## TL;DR
-`javac` compiles source to **bytecode**. The **JVM** runs bytecode and the **JIT** compiles hot methods to machine code.
-Objects live on the shared **heap**. Each thread has its own **stack**, and the **GC** frees objects nobody can reach.
+`javac` compiles source to **bytecode**; the **JVM** runs it and the **JIT** compiles hot methods. Objects live on the shared **heap**, each thread has a **stack**.
+The **GC** frees objects no **GC root** can reach. In small containers JDK 25 picks **Serial**, not G1.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Bytecode** | The instruction set of the JVM, stored in `.class` files, that any JVM can run on any OS | JVMS §4 |
+| **Heap** | The run-time memory area, shared by all threads, where every object and array is allocated | JVMS §2.5.3 |
+| **JVM stack** | A memory area private to one thread that holds a frame (locals, partial results) for each method call | JVMS §2.5.2 |
+| **Metaspace** | Native memory (outside the heap) where HotSpot stores class metadata | GC Tuning Guide |
+| **GC root** | A reference the collector always treats as live, such as a local variable on a thread stack or a static field | GC Tuning Guide |
+| **Server-class machine** | A machine where the JVM sees 2 or more processors and 1792 MB or more memory, so ergonomics picks G1 | GC Tuning Guide, Ergonomics |
 
 ## Intent
 <Intent>
@@ -52,8 +74,6 @@ Without a model of the heap and the GC, you can't read an `OutOfMemoryError` or 
 | Stack (one per thread) | Method frames and local variables | `StackOverflowError` from endless recursion |
 | Heap (shared) | All objects | `OutOfMemoryError: Java heap space` |
 | Garbage collector | Frees unreachable objects | Pauses, high CPU when the heap is nearly full |
-
-The default collector on servers is G1. Containers matter: set the heap as a share of the container's memory, as the MiniBank `Dockerfile` does with `-XX:MaxRAMPercentage=75`.
 
 ## Real-world analogy
 <Analogy>
@@ -78,16 +98,68 @@ The heap is a shared warehouse and each thread's stack is a worker's clipboard. 
   ]}
 />
 
+## Memory areas
+
+| Area | Holds | Size control | Default on JDK 25 (tested) |
+|---|---|---|---|
+| Heap, **young** generation | New objects; most die young and are cheap to collect | `-Xmn` (rarely set) | Chosen by the GC |
+| Heap, **old** generation | Objects that survived several young collections | Part of `-Xmx` | Chosen by the GC |
+| Metaspace | Class metadata, in native memory | `-XX:MaxMetaspaceSize` | No limit |
+| Thread stack | One per platform thread | `-Xss` | 1024 KB (`ThreadStackSize`) |
+| Max heap | Young + old together | `-Xmx` or `-XX:MaxRAMPercentage` | 25% of visible memory |
+
+**Generations** exist because most objects die young. A young collection copies the few survivors and frees the rest at once.
+
+**GC roots** are where reachability starts: locals on every thread stack, static fields, and JNI references. An object reachable from a root is live, even if you "forgot" it. That is how an unbounded static cache leaks memory.
+
+## Which GC? The container trap
+
+The JDK 25 GC Tuning Guide (Ergonomics) says the default is G1 **on server-class machines** and Serial otherwise. Server-class means the JVM sees **2 or more processors and 1792 MB or more** memory.
+
+**Tested** with `docker run eclipse-temurin:25-jdk java -Xlog:gc -version`:
+
+| `--cpus` | `-m` | Collector chosen |
+|---|---|---|
+| 1 | 1g | Serial |
+| 2 | 1g | Serial |
+| 2 | 2g | G1 |
+| 4 | 1792m | G1 |
+| 4 | 1791m | Serial |
+
+A pod with a CPU limit of 1 or 1 GiB of memory gets Serial: one GC thread and stop-the-world pauses. Fix it with a CPU request/limit of 2 or more and enough memory, or choose the collector yourself with `-XX:+UseG1GC`.
+
+| Collector | One line | Pick it when |
+|---|---|---|
+| Serial | One thread, stops the app | Tiny heaps, 1 CPU, batch tools |
+| G1 | Splits the heap into regions, aims for a pause target (200 ms by default) | The normal choice for services |
+| ZGC | Does almost all work while the app runs; pauses stay under a millisecond | Large heaps, strict latency (`-XX:+UseZGC`) |
+| Parallel | Many threads, maximum throughput, longer pauses | Batch jobs where pauses don't matter |
+
+## OutOfMemoryError types
+
+| Message | Cause | First step |
+|---|---|---|
+| `Java heap space` | Live objects don't fit in `-Xmx` | Heap dump; look for a growing collection |
+| `Metaspace` | Too many classes loaded, often a class-loader leak on redeploy | Check class counts with `jcmd <pid> VM.classloader_stats` |
+| `unable to create native thread` | The OS refused a new thread: process limit or no native memory | Count threads; use a pool or virtual threads |
+
+**Tested:** `-Xmx32m` with a growing list threw `Java heap space`. In a container with `--pids-limit 100`, creating threads in a loop threw `unable to create native thread: possibly out of memory or process/resource limits reached`. The Metaspace message comes from the Troubleshooting Guide (not run here).
+
+The JVM also uses memory outside the heap: metaspace, thread stacks, code cache, direct buffers. So `-Xmx` equal to the container limit gets the pod **OOMKilled** by the kernel. See [requests, limits and OOMKilled](/docs/kubernetes/requests-limits-oom).
+
 ## Code
-See the heap limit inside a container, and take a heap dump when memory leaks (not run here; standard JDK tools):
+Set the heap as a share of the container's memory, as the MiniBank `Dockerfile` does. Then check what the JVM chose:
 
 ```bash
-java -XX:MaxRAMPercentage=75 -XX:+PrintFlagsFinal -version | grep MaxHeapSize
-jcmd <pid> GC.heap_dump /tmp/heap.hprof    # open it in a profiler such as Eclipse MAT
+java -XX:MaxRAMPercentage=75 -XX:+PrintCommandLineFlags -version   # shows MaxHeapSize and UseG1GC or UseSerialGC
+java -Xlog:gc -version                                              # prints "Using G1" or "Using Serial"
+jcmd <pid> GC.heap_dump /tmp/heap.hprof                             # open it in a profiler such as Eclipse MAT
 ```
 
+The first two commands ran in the containers above; `jcmd` is a standard JDK tool (not run here).
+
 ## When you DON'T need this
-Day to day you rarely tune the JVM. Leave GC settings at their defaults until a measurement says otherwise.
+Day to day you rarely tune the JVM. Leave GC settings at their defaults until a measurement says otherwise, but check which defaults a small container gave you.
 
 ## Pros / Cons
 <ProsCons
@@ -99,7 +171,7 @@ Day to day you rarely tune the JVM. Leave GC settings at their defaults until a 
   cons={[
     "Warm-up: the first requests are slower.",
     "Memory leaks still happen when something keeps a reference, such as an unbounded cache.",
-    "GC pauses can add latency under memory pressure.",
+    "Defaults depend on the CPUs and memory the JVM sees, so containers can change them.",
   ]}
 />
 
@@ -108,8 +180,49 @@ Day to day you rarely tune the JVM. Leave GC settings at their defaults until a 
   items={[
     { name: 'Reading stack traces', href: '/docs/java/debugging-stack-traces', summary: 'Use thread and heap dumps when this model meets a real incident.' },
     { name: 'Concurrency basics', href: '/docs/java/concurrency-basics', summary: 'Threads share the heap, which is where races come from.' },
+    { name: 'Requests, limits and OOMKilled', href: '/docs/kubernetes/requests-limits-oom', summary: 'What the kernel does when the whole JVM process passes the limit.' },
   ]}
 />
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"The garbage collector frees heap objects that no GC root can reach; roots are thread stacks, static fields and JNI references. It means we never free memory by hand. In our bank API on Kubernetes, a pod with one CPU silently got the Serial collector, so I raised the CPU request to 2 and set `MaxRAMPercentage=75`. GC doesn't stop leaks: an object still referenced, like an unbounded cache, is never freed."
+</Callout>
+
+**Main question: "How does memory work in the JVM?"**
+
+| Junior answer | Senior answer |
+|---|---|
+| "Objects on the heap, primitives on the stack." | "Objects on the shared heap, split into young and old generations. Each thread has a stack of frames with locals and references. Class metadata is in metaspace, outside the heap." |
+| "The default GC is G1." | "G1 only if the JVM sees 2+ CPUs and 1792 MB+. A small pod gets Serial, so I set CPU requests or `-XX:+UseG1GC`." |
+| "Give the JVM more memory." | "Max heap defaults to 25% of the container. I use `MaxRAMPercentage=75` and leave room for metaspace, stacks and buffers." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| G1 or ZGC? | G1 by default. ZGC when the heap is large and pause time matters more than a little throughput. |
+| What causes `StackOverflowError`? | Too-deep recursion fills one thread's stack. It is not a heap problem. |
+| Why can a pod be OOMKilled with no `OutOfMemoryError`? | The whole process (heap plus native memory) passed the container limit, so the kernel killed it. |
+| How do you find a memory leak? | Take a heap dump and look at the largest retained objects and what keeps them alive. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A KHQR payment API runs in pods with `limits: cpu 1, memory 1Gi` and `-Xmx1g`. Under load, p99 latency jumps during GC, and some pods restart with `OOMKilled` but no Java error in the log.
+
+1. Which GC is running, and why?
+2. Why the `OOMKilled`?
+3. What do you change, and how do you explain it?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Serial. With 1 CPU and 1 GiB the JVM doesn't see a server-class machine, so ergonomics picks Serial, with long single-threaded pauses.
+2. `-Xmx1g` gives the whole limit to the heap. Metaspace, thread stacks and buffers come on top, so the process passes 1 GiB and the kernel kills it.
+3. Give the pod 2 CPUs and 2 GiB (or set `-XX:+UseG1GC`), and replace `-Xmx1g` with `-XX:MaxRAMPercentage=75`. "The pod was too small to count as a server, so the JVM chose Serial. The heap also used the whole memory limit. With 2 CPUs and a 75% heap, we get G1 and room for native memory."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
@@ -119,6 +232,30 @@ Day to day you rarely tune the JVM. Leave GC settings at their defaults until a 
       { label: "An unbounded cache keeps references, so the GC can't free them", description: "Reachable objects are never collected.", correct: true },
       { label: "The GC is switched off", description: "The JVM always runs a collector." },
       { label: "A StackOverflowError", description: "That comes from deep recursion, not from heap growth." }
+    ]
+  },
+  {
+    question: "A JDK 25 pod has a limit of 1 CPU and 1 GiB, with no GC flags. Which collector runs?",
+    options: [
+      { label: "Serial", description: "Not server-class (needs 2+ CPUs and 1792 MB+), so ergonomics picks Serial. Tested.", correct: true },
+      { label: "G1, always", description: "G1 is the default only on server-class machines." },
+      { label: "ZGC", description: "ZGC runs only when you ask for it with -XX:+UseZGC." }
+    ]
+  },
+  {
+    question: "A container has a 2 GiB limit. Which heap setting is the better trade-off?",
+    options: [
+      { label: "-XX:MaxRAMPercentage=75", description: "About 1.5 GiB of heap, leaving room for metaspace, stacks and buffers.", correct: true },
+      { label: "-Xmx2g", description: "Native memory comes on top, so the kernel can OOMKill the pod." },
+      { label: "No flag: the default uses all memory", description: "The default is only 25% (512 MiB here), which wastes memory." }
+    ]
+  },
+  {
+    question: "Spot the cause: OutOfMemoryError: unable to create native thread, while the heap is half empty.",
+    options: [
+      { label: "The OS refused another thread: a process limit or native memory", description: "Use a bounded pool or virtual threads instead of a thread per task.", correct: true },
+      { label: "The heap is too small", description: "The heap is half empty. Threads need OS resources, not heap." },
+      { label: "Metaspace is full", description: "That gives a different message: Metaspace." }
     ]
   }
 ]} />

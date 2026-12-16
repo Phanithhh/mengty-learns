@@ -11,6 +11,7 @@
     "exceptions",
     "generics-streams-optional",
     "concurrency-basics",
+    "memory-model-and-threads",
     "unit-testing-junit",
     "debugging-stack-traces",
     "java-interview-cheatsheet"

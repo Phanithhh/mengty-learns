@@ -1,95 +1,209 @@
 ---
 title: equals, hashCode and records
-description: The equals/hashCode contract, the mutable-key bug that loses HashMap entries, and how records keep the contract for you.
-updated: "2026-12-15"
-verified: "2026-12-15"
+description: The five rules of equals, the hashCode contract, the mutable-key bug that loses HashMap entries, and how records keep the contract for you.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: note
 type: explanation
 level: intermediate
 tags: [java, equals, hashcode, records, interview]
 tested_with:
-  java: "25.0.5 (Temurin)"
+  java: "25"
 cards:
-  - q: "What is the core rule of the equals/hashCode contract?"
+  - q: "What are the five rules of the Object.equals contract?"
+    a: "Reflexive, symmetric, transitive, consistent, and x.equals(null) is false for any non-null x."
+  - q: "What is the core rule of the hashCode contract?"
     a: "If a.equals(b) is true, a.hashCode() must equal b.hashCode(). Equal hashes don't have to mean equal objects."
-  - q: "What happens if you override equals but not hashCode?"
-    a: "Two equal objects get different hashes, so HashSet keeps both and HashMap can't find entries by an equal key."
+  - q: "When does instanceof in equals break symmetry?"
+    a: "When a subclass adds a field and its own equals. The parent says equal, the child says not equal. Use getClass() there, or make the class final."
   - q: "Why does changing a field of a HashMap key lose the entry?"
     a: "The entry sits in the bucket for the old hash. Looking it up with the new value goes to a different bucket."
-  - q: "What does a Java record generate for you?"
-    a: "A constructor, accessors, and equals, hashCode and toString based on all components. Fields are final."
+  - q: "How should a JPA entity implement equals and hashCode?"
+    a: "Equal when both have the same non-null id; hashCode returns a constant per class, so it doesn't change when the id is assigned."
 related:
   - java/collections-and-hashmap
   - java/types-strings-and-equality
   - java/money-with-bigdecimal
+  - spring/jpa-persistence-context
 sources:
   - title: "Java SE 25 API: Object.equals and hashCode"
     url: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html
+  - title: "Java SE 25 API: Record"
+    url: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Record.html
   - title: "JEP 395: Records"
     url: https://openjdk.org/jeps/395
-  - title: "Java Language Specification SE 25, chapter 8: Classes (records)"
-    url: https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html
+  - title: "Java Language Specification SE 25, §8.10: Record classes"
+    url: https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.10
 ---
 
 ## TL;DR
 **Equal objects must have equal hash codes.** Break that and hash collections lose or duplicate entries.
 Use a **record** for values: it writes `equals` and `hashCode` from all fields and can't change after creation.
 
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **`equals`** | A method that says whether another object is "equal to" this one; by default, only the same object is | `Object.equals` Javadoc |
+| **Equivalence relation** | A relation that is reflexive, symmetric and transitive; `equals` must be one for non-null references | `Object.equals` Javadoc |
+| **`hashCode`** | A method that returns an `int` for the object, used by hash tables such as `HashMap` | `Object.hashCode` Javadoc |
+| **Record class** | A class that is a transparent carrier for a fixed set of values, its components | JLS §8.10 |
+| **Record component** | A variable named in the record header; the record gets a private final field and an accessor for each | JLS §8.10.1 |
+
 <YouWillLearn items={[
-  "The contract in one sentence",
-  "Two tested bugs: missing hashCode and a mutable key",
-  "When a record is right and when a class is",
+  "The five equals rules and the hashCode rule",
+  "Two bugs: missing hashCode and a mutable key",
+  "instanceof or getClass(), and the JPA entity case",
 ]} />
 
 ## Why it matters
 A key that changes after `put` makes an entry unreachable but still in memory. The program doesn't fail; the data just goes missing.
+
+## The contract
+
+`Object.equals` must be, for non-null `x`, `y`, `z`:
+
+| Rule | Meaning |
+|---|---|
+| Reflexive | `x.equals(x)` is true |
+| Symmetric | `x.equals(y)` is true exactly when `y.equals(x)` is true |
+| Transitive | If `x` equals `y` and `y` equals `z`, then `x` equals `z` |
+| Consistent | Many calls give the same answer while the fields used don't change |
+| Non-null | `x.equals(null)` is false |
+
+`Object.hashCode` adds three rules: the same object returns the same hash while its fields don't change; **equal objects return equal hashes**; and unequal objects *may* share a hash.
 
 ## Mental model
 `hashCode` chooses the bucket and `equals` picks the entry ([how HashMap works](/docs/java/collections-and-hashmap)).
 Both must read the same fields, and those fields must not change while the object is a key.
 
 ## Do it
-**Bug 1: `equals` without `hashCode`.** Tested in `JavaLessonsTest`:
+**Bug 1: `equals` without `hashCode`.** `javac -Xlint` warns about it, so the demo silences that warning on purpose:
 
 ```java
-static final class OnlyEquals {
-    final String number;
-    OnlyEquals(String number) { this.number = number; }
-    @Override public boolean equals(Object o) { return o instanceof OnlyEquals k && k.number.equals(number); }
-    // no hashCode(): breaks the contract
-}
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
-assertThat(new OnlyEquals("1")).isEqualTo(new OnlyEquals("1"));
-assertThat(new OnlyEquals("1").hashCode()).isNotEqualTo(new OnlyEquals("1").hashCode());
+@SuppressWarnings("overrides")
+final class OnlyEquals {
+    final String number;
+
+    OnlyEquals(String number) { this.number = number; }
+
+    @Override
+    public boolean equals(Object o) {
+        return o instanceof OnlyEquals other && other.number.equals(number);
+    }
+}
 ```
+
+`new OnlyEquals("1").equals(new OnlyEquals("1"))` is true, but the two hash codes differ. A `HashSet` usually keeps both.
 
 **Bug 2: a key that changes.** The entry stays in the map, but nobody can find it:
 
 ```java
-Map<MutableKey, String> owners = new HashMap<>();
-MutableKey key = new MutableKey("001");
-owners.put(key, "dara");
-key.number = "002";
+final class MutableKey {
+    String number;
 
-assertThat(owners.get(key)).isNull();                    // looks in the bucket for "002"
-assertThat(owners.get(new MutableKey("001"))).isNull();  // right bucket, but equals now fails
-assertThat(owners).hasSize(1);                           // still inside
+    MutableKey(String number) { this.number = number; }
+
+    @Override
+    public boolean equals(Object o) {
+        return o instanceof MutableKey other && other.number.equals(number);
+    }
+
+    @Override
+    public int hashCode() { return Objects.hash(number); }
+}
+
+final class LostEntry {
+    private LostEntry() {}
+
+    static boolean entryIsLost() {
+        Map<MutableKey, String> owners = new HashMap<>();
+        MutableKey key = new MutableKey("001");
+        owners.put(key, "dara");
+        key.number = "002";
+        return owners.get(key) == null                    // looks in the bucket for "002"
+                && owners.get(new MutableKey("001")) == null
+                && owners.size() == 1;                    // still inside
+    }
+}
 ```
+
+`entryIsLost()` returns `true`.
 
 **The fix: a record**, with validation in the compact constructor:
 
 ```java
 record AccountNumber(String value) {
     AccountNumber {
-        if (!value.matches("\\d{3}-\\d{3}")) throw new IllegalArgumentException("bad account number");
+        if (!value.matches("\\d{3}-\\d{3}")) {
+            throw new IllegalArgumentException("bad account number");
+        }
     }
 }
 
-Set<AccountNumber> set = new HashSet<>();
-set.add(new AccountNumber("000-001"));
-set.add(new AccountNumber("000-001"));
-assertThat(set).hasSize(1);
+final class RecordDemo {
+    private RecordDemo() {}
+
+    static int distinctCount() {
+        Set<AccountNumber> set = new HashSet<>();
+        set.add(new AccountNumber("000-001"));
+        set.add(new AccountNumber("000-001"));
+        return set.size();  // 1
+    }
+}
 ```
+
+## `instanceof` or `getClass()`?
+
+`instanceof` accepts subclasses. That is fine when no subclass can add state: a `final` class or a record. It breaks **symmetry** when a subclass adds a field:
+
+```java
+// ❌ the parent says "equal", the child says "not equal"
+import java.util.Objects;
+
+class AccountRef {
+    final String number;
+    AccountRef(String number) { this.number = number; }
+
+    @Override public boolean equals(Object o) {
+        return o instanceof AccountRef other && other.number.equals(number);
+    }
+    @Override public int hashCode() { return number.hashCode(); }
+}
+
+class BranchAccountRef extends AccountRef {
+    final String branch;
+    BranchAccountRef(String number, String branch) { super(number); this.branch = branch; }
+
+    @Override public boolean equals(Object o) {
+        return o instanceof BranchAccountRef other && other.number.equals(number) && other.branch.equals(branch);
+    }
+    @Override public int hashCode() { return Objects.hash(number, branch); }
+}
+```
+
+`new AccountRef("001").equals(new BranchAccountRef("001", "PP"))` is `true`, but the reverse call is `false`. With `getClass() != o.getClass()` in both classes, both calls are `false`, and the contract holds.
+
+| Use | When |
+|---|---|
+| `instanceof` | The class is `final`, or it is a record (records are always final) |
+| `getClass()` | The class is open, and subclasses may add fields to equality |
+
+## JPA entities
+
+An entity has an identity that outlives its field values, and its id is often `null` until it is saved. A common, safe shape:
+
+- `equals`: the same class, and both ids are **not null and equal**. A new entity equals only itself.
+- `hashCode`: a **constant per class** (for example `getClass().hashCode()`). It must not change when the id is assigned, or the entity is lost from a `HashSet` after `persist`.
+- Hibernate may hand you a proxy subclass, so compare classes with `Hibernate.getClass(o)`, not `o.getClass()`.
+
+Never base an entity's `equals` on fields that change, such as `balance`.
 
 ## Record or class?
 
@@ -99,41 +213,90 @@ assertThat(set).hasSize(1);
 | It never changes | Its state changes through methods with rules (`debit`, `credit`) |
 | Equality means "same values" | Equality means "same id", or isn't needed |
 
-In MiniBank, `Money` is a record and `Account` is a JPA entity class. Entities should not base `equals` on fields that change.
+In MiniBank, `Money` is a record and `Account` is a JPA entity class.
 
 ## Gotchas
 - **Records are shallowly immutable.** A record holding a `List` can still have its list changed; copy it with `List.copyOf` in the constructor.
 - **`BigDecimal` fields compare scale.** Normalise in the constructor, as `Money` does, or `10.0` and `10.00` differ.
-- **Use `instanceof` with a pattern in `equals`**, not `getClass()`, unless subclasses must never be equal.
 - **IDE-generated methods drift.** Add a field and forget to regenerate. Records can't drift.
 
 ## Production checklist
 - [ ] Every class used as a map key or set member is a record or has both methods
 - [ ] Keys are immutable
-- [ ] Value types validate themselves in the constructor
+- [ ] Open classes use `getClass()` in `equals`; final classes and records may use `instanceof`
+- [ ] Entities compare by non-null id with a constant `hashCode`
 - [ ] A test puts two equal values in a `HashSet` and expects size 1
 
-<KeyTakeaways items={[
-  "equals and hashCode must agree and read the same fields.",
-  "Never change a key while it is inside a hash collection.",
-  "Records give correct, immutable value types for free.",
-]} />
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"`equals` says when two objects mean the same thing. It must be reflexive, symmetric, transitive, consistent, and false for `null`. `hashCode` must agree: equal objects, equal hashes. That exists because hash collections pick the bucket by hash and only then call `equals`. In our bank code, `Money` and `AccountNumber` are records, so both methods come from the components. The trade-off is entities: they get id-based `equals` and a constant `hashCode`, because their fields change."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "If you override `equals`, override `hashCode`." | "Equal objects need equal hashes, and the fields both read must not change while the object is a key, or the entry is lost." |
+| "Use `instanceof` in `equals`." | "`instanceof` for final classes and records. `getClass()` for open classes, or a subclass that adds a field breaks symmetry." |
+| "Records are immutable." | "Records are shallowly immutable. I copy lists with `List.copyOf` and normalise `BigDecimal` scale in the compact constructor." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Can two unequal objects have the same hash? | Yes. That is a collision. It is allowed, but many collisions slow a map. |
+| What happens if `hashCode` returns a constant? | Correct but slow: every key lands in one bucket. Fine for entities in small sets. |
+| Can a record have extra fields? | No instance fields beyond its components. It may have static fields and methods. |
+| Why not use Lombok `@Data` on an entity? | It bases `equals` on every field, including mutable ones and lazy relations. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A payment service keeps `Set<Beneficiary>` for each customer. `Beneficiary` is a JPA entity with an IDE-generated `equals` and `hashCode` over `id`, `name` and `accountNumber`. Users report: "I added a beneficiary, renamed it, and now I can't delete it."
+
+1. Why can't the service find the beneficiary to delete?
+2. What `equals` and `hashCode` should the entity have?
+3. Explain the fix in 30 seconds.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. The beneficiary went into the `HashSet` with a hash built from its old name. The rename changed the hash, so `remove` looks in a different bucket. Also, `id` was `null` before saving, so the hash changed again after `persist`.
+2. `equals`: same class and the same non-null `id`. `hashCode`: a constant per class, such as `getClass().hashCode()`. Neither depends on `name`.
+3. "The entity's hash read fields that change, so the set put it in one bucket and later looked in another. For entities I compare by non-null id and return a constant hash per class. The hash never changes, and two rows with the same id are equal."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
     question: "A class overrides equals but not hashCode. You add two equal instances to a HashSet. What is its size?",
     options: [
-      { label: "Usually 2", description: "Different hashes put them in different buckets, so equals is never called.", correct: true },
-      { label: "Always 1", description: "That needs matching hash codes." },
-      { label: "It throws an exception", description: "Nothing checks the contract at runtime." }
+      { label: "Usually 2", description: "Right. Different hashes put them in different buckets, so equals is never called.", correct: true },
+      { label: "Always 1", description: "Wrong. That needs matching hash codes." },
+      { label: "It throws an exception", description: "Wrong. Nothing checks the contract at runtime; only javac -Xlint warns." }
+    ]
+  },
+  {
+    question: "Spot the bug: class AccountRef uses o instanceof AccountRef in equals, and BranchAccountRef extends it and adds branch to its own equals. Which rule breaks?",
+    options: [
+      { label: "Symmetry", description: "Right. ref.equals(branchRef) is true, but branchRef.equals(ref) is false. Use getClass() in both.", correct: true },
+      { label: "Reflexivity", description: "Wrong. Each object still equals itself." },
+      { label: "None, instanceof is always correct", description: "Wrong. It is safe only when no subclass can add state." }
     ]
   },
   {
     question: "Which type should be a record in a banking app?",
     options: [
-      { label: "Money(amount, currency)", description: "A value: equal amounts in the same currency are interchangeable.", correct: true },
-      { label: "Account with a changing balance", description: "It has identity and changing state with rules." }
+      { label: "Money(amount, currency)", description: "Right. A value: equal amounts in the same currency are interchangeable.", correct: true },
+      { label: "Account with a changing balance", description: "Wrong. It has identity and changing state with rules." },
+      { label: "A JPA entity with a generated id", description: "Wrong. JPA entities need a no-arg constructor and mutable state; records can't be entities." }
+    ]
+  },
+  {
+    question: "Why might a JPA entity return a constant hashCode per class, even though it is slower in a big HashSet?",
+    options: [
+      { label: "The id is null before persist, and the hash must not change after it is assigned", description: "Right. A hash that changes loses the entity from the set. Entity sets are usually small, so the cost is low.", correct: true },
+      { label: "Hibernate requires it at startup", description: "Wrong. Hibernate does not check equals or hashCode." },
+      { label: "So that all entities of one class are equal", description: "Wrong. Equal hashes don't make objects equal; equals still compares ids." }
     ]
   }
 ]} />

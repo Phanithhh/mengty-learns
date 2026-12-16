@@ -298,7 +298,15 @@ public @interface Audited {
 }
 ```
 
-**2. The aspect: pointcut + around advice:**
+**2. Where audit rows go** (a database table in production, a list in tests):
+
+```java title="AuditTrail.java"
+public interface AuditTrail {
+    void record(String action, String outcome);
+}
+```
+
+**3. The aspect: pointcut + around advice:**
 
 ```java title="AuditAspect.java"
 import org.aspectj.lang.ProceedingJoinPoint;
@@ -331,7 +339,7 @@ public class AuditAspect {
 }
 ```
 
-**3. Use it on a bean method:**
+**4. Use it on a bean method:**
 
 ```java title="TransferService.java"
 import java.math.BigDecimal;
@@ -392,7 +400,7 @@ Spring AOP uses AspectJ's **annotations** (`@Aspect`, `@Around`) and **pointcut 
 ## Code from MiniBank
 From `SpringLessonsTest`, both assertions pass:
 
-```java
+```java title="labs/minibank/.../SpringLessonsTest.java (excerpt)"
 static class Demo {
     public boolean callsItself() { return hasTransaction(); }
 

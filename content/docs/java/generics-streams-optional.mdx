@@ -1,17 +1,19 @@
 ---
 title: Generics, streams and Optional
-description: Type erasure, when a stream beats a loop and when it doesn't, and where Optional belongs.
-updated: "2026-12-15"
-verified: "2026-12-15"
+description: Type erasure, wildcards and PECS, when a stream beats a loop and when it doesn't, and where Optional belongs.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: note
 type: explanation
 level: intermediate
-tags: [java, generics, streams, optional]
+tags: [java, generics, streams, optional, interview]
 tested_with:
-  java: "25.0.5 (Temurin)"
+  java: "25"
 cards:
   - q: "What is type erasure?"
     a: "Generic types exist only at compile time. At runtime List<String> and List<Integer> are the same class, so you can't check instanceof List<String>."
+  - q: "What does PECS mean?"
+    a: "Producer extends, consumer super. Read from a List<? extends T>; write into a List<? super T>."
   - q: "When does a stream do its work?"
     a: "Only when a terminal operation such as toList() or findFirst() runs. Intermediate steps are lazy, and a stream can be used once."
   - q: "What is the difference between orElse and orElseGet?"
@@ -25,16 +27,31 @@ related:
 sources:
   - title: "Java SE 25 API: Optional"
     url: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html
-  - title: "Java Language Specification SE 25, chapter 4: Types, values and variables"
+  - title: "Java SE 25 API: java.util.stream package summary"
+    url: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/stream/package-summary.html
+  - title: "Java Language Specification SE 25, chapter 4: Types (§4.5.1 wildcards, §4.6 erasure)"
     url: https://docs.oracle.com/javase/specs/jls/se25/html/jls-4.html
+  - title: "Java Language Specification SE 25, §8.1.2: Generic classes"
+    url: https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.1.2
 ---
 
 ## TL;DR
 Generics check types at compile time and are **erased** at runtime. Streams are **lazy** and single use: nothing happens until a terminal step.
 Use `Optional` only as a **return type**, and prefer `orElseGet` when the default is expensive.
 
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Generic class** | A class that declares one or more type variables, such as `T` in `Box<T>` | JLS §8.1.2 |
+| **Type erasure** | A mapping from generic types to plain types that the compiler applies, so type arguments are gone at runtime | JLS §4.6 |
+| **Wildcard** | A type argument written `?`, optionally bounded (`? extends T`, `? super T`), used when only part of the type is known | JLS §4.5.1 |
+| **Stream** | A sequence of elements that supports aggregate operations such as `filter`, `map` and `collect` | `Stream` Javadoc |
+| **Terminal operation** | A stream operation, such as `toList()` or `findFirst()`, that runs the pipeline and ends the stream | `java.util.stream` package summary |
+| **`Optional`** | A container object that may or may not hold a non-null value | `Optional` Javadoc |
+
 <YouWillLearn items={[
-  "What erasure means for your code",
+  "What erasure means for your code, and PECS",
   "When a stream is clearer than a loop, and when it isn't",
   "Three Optional habits that avoid bugs",
 ]} />
@@ -46,43 +63,115 @@ Written tests often ask for "the stream version and the loop version". Interview
 A stream is a recipe. `filter` and `map` add steps; `toList()` or `findFirst()` cooks it. Cooking stops as soon as the answer is known.
 
 ## Do it
-All tested in `JavaLessonsTest`.
 
 **Erasure:** one runtime class for every type argument.
 
 ```java
-assertThat(new ArrayList<String>().getClass()).isSameAs(new ArrayList<Integer>().getClass());
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Collectors;
+
+final class Erasure {
+    private Erasure() {}
+
+    static boolean sameClass() {
+        return new ArrayList<String>().getClass() == new ArrayList<Integer>().getClass();  // true
+    }
+}
 ```
 
-**Same result, loop or stream.** Both pass the same test:
+**Same result, loop or stream.**
 
 ```java
-// loop
-Map<String, BigDecimal> totals = new HashMap<>();
-for (Tx tx : txs) totals.merge(tx.account(), tx.amount(), BigDecimal::add);
+record Payment(String id, String account, BigDecimal amount) {}
 
-// stream
-Map<String, BigDecimal> totals = txs.stream().collect(Collectors.groupingBy(Tx::account,
-        Collectors.reducing(BigDecimal.ZERO, Tx::amount, BigDecimal::add)));
+final class Totals {
+    private Totals() {}
+
+    static Map<String, BigDecimal> withLoop(List<Payment> payments) {
+        Map<String, BigDecimal> totals = new HashMap<>();
+        for (Payment p : payments) {
+            totals.merge(p.account(), p.amount(), BigDecimal::add);
+        }
+        return totals;
+    }
+
+    static Map<String, BigDecimal> withStream(List<Payment> payments) {
+        return payments.stream().collect(Collectors.groupingBy(Payment::account,
+                Collectors.reducing(BigDecimal.ZERO, Payment::amount, BigDecimal::add)));
+    }
+}
 ```
 
-**Lazy and single use.** `findFirst` stops after the second element, and a used stream can't be reused:
+**Lazy and single use.** For payments `p1` (account A), `p2` (B), `p3` (A), `findFirst` stops after `p2`:
 
 ```java
-List<String> looked = new ArrayList<>();
-TXS.stream().peek(t -> looked.add(t.id())).filter(t -> t.account().equals("B")).findFirst();
-assertThat(looked).containsExactly("t1", "t2");
+final class Laziness {
+    private Laziness() {}
 
-var stream = TXS.stream();
-stream.toList();
-assertThatThrownBy(stream::toList).isInstanceOf(IllegalStateException.class);
+    static List<String> idsLookedAt(List<Payment> payments) {
+        List<String> looked = new ArrayList<>();
+        Optional<Payment> firstB = payments.stream()
+                .peek(p -> looked.add(p.id()))      // peek exists for debugging, as here
+                .filter(p -> p.account().equals("B"))
+                .findFirst();
+        return firstB.isPresent() ? looked : List.of();  // ["p1", "p2"]
+    }
+}
 ```
+
+Calling a second terminal operation on the same stream throws `IllegalStateException`.
+
+**Wildcards and PECS** ("producer extends, consumer super"):
+
+```java
+interface HasAmount {
+    BigDecimal amount();
+}
+
+record CardTx(String id, BigDecimal amount) implements HasAmount {}
+
+final class Wildcards {
+    private Wildcards() {}
+
+    static BigDecimal total(List<? extends HasAmount> items) {   // producer: we only read
+        BigDecimal sum = BigDecimal.ZERO;
+        for (HasAmount item : items) {
+            sum = sum.add(item.amount());
+        }
+        return sum;
+    }
+
+    static void addFeeLine(List<? super CardTx> out) {           // consumer: we only write
+        out.add(new CardTx("fee", new BigDecimal("0.50")));
+    }
+}
+```
+
+`total` accepts a `List<CardTx>` or a `List<HasAmount>`. `addFeeLine` accepts a `List<CardTx>`, `List<HasAmount>` or `List<Object>`. Without the wildcards, `total(List<CardTx>)` would not compile, because `List<CardTx>` is not a `List<HasAmount>`.
 
 **`orElse` always runs its argument:**
 
 ```java
-Optional.of("found").orElse(expensive());          // expensive() runs anyway
-Optional.of("found").orElseGet(() -> expensive()); // expensive() doesn't run
+final class Defaults {
+    private Defaults() {}
+
+    static String expensiveLookup() {
+        return "default";
+    }
+
+    static String eager(Optional<String> name) {
+        return name.orElse(expensiveLookup());           // runs even when name is present
+    }
+
+    static String lazy(Optional<String> name) {
+        return name.orElseGet(Defaults::expensiveLookup); // runs only when name is empty
+    }
+}
 ```
 
 ## Loop or stream?
@@ -104,26 +193,76 @@ Optional.of("found").orElseGet(() -> expensive()); // expensive() doesn't run
 - [ ] Streams without side effects inside `map` or `filter`
 - [ ] A loop where the logic has early exits or checked exceptions
 
-<KeyTakeaways items={[
-  "Generic types disappear at runtime.",
-  "Streams are lazy recipes that run once.",
-  "Optional is for 'maybe no result' return values; orElseGet for costly defaults.",
-]} />
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Generics let the compiler check types, then erase them, so at runtime a `List<String>` is just a `List`. They exist to catch type errors at compile time without casts. In a statement job I total payments per account with `groupingBy`, and repository methods return `Optional` when a row may not exist. The trade-off: streams are great for filter-map-collect, but I use a loop when I need `break`, checked exceptions, or a running balance."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Generics are for type safety." | "Compile-time checks, erased at runtime. So no `new T()`, no `instanceof List<String>`, and wildcards decide what a method can read or write." |
+| "Streams are faster than loops." | "Streams are not faster by default. They are clearer for pipelines; loops are clearer for early exits and state." |
+| "Use `Optional` to avoid `null`." | "`Optional` is a return type for 'maybe no result'. Not for fields or parameters, and `orElseGet` when the default is costly." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Why can't you write `new T()`? | Erasure: at runtime the JVM doesn't know what `T` is. Pass a `Supplier<T>` instead. |
+| Is `List<CardTx>` a `List<HasAmount>`? | No. Generics are invariant. Use `List<? extends HasAmount>` to read. |
+| `map` vs `flatMap`? | `map` turns each element into one value; `flatMap` turns each into a stream and joins them. |
+| What does `Collectors.toMap` do on a duplicate key? | Throws `IllegalStateException`, unless you pass a merge function. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A report method is `BigDecimal sumFees(List<HasAmount> items)`. A caller has a `List<CardTx>` and gets a compile error. Another developer writes `items.stream().map(HasAmount::amount).reduce(BigDecimal.ZERO, BigDecimal::add)` but also calls `.peek(i -> auditLog.add(i))` to record each item.
+
+1. Why doesn't the call compile, and how do you fix the signature?
+2. What is wrong with the `peek` for audit?
+3. Explain both fixes in 30 seconds.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Generics are invariant: a `List<CardTx>` is not a `List<HasAmount>`. The method only reads, so it is a producer. Change it to `List<? extends HasAmount>`.
+2. `peek` is meant for debugging. A pipeline may skip elements (for example after `findFirst` or with a known size), so the audit could miss items. Do the audit in a loop, or as its own terminal step.
+3. "The method only reads items, so I made it `List<? extends HasAmount>`, which follows PECS and accepts any subtype list. I moved the audit out of `peek`, because stream side effects are not guaranteed to run for every element."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
     question: "A stream has filter and map but no terminal operation. How many elements are processed?",
     options: [
-      { label: "None", description: "Intermediate operations are lazy.", correct: true },
-      { label: "All of them", description: "Only a terminal operation starts the work." }
+      { label: "None", description: "Right. Intermediate operations are lazy.", correct: true },
+      { label: "All of them", description: "Wrong. Only a terminal operation starts the work." },
+      { label: "Only the first one", description: "Wrong. Without a terminal operation, nothing runs at all." }
     ]
   },
   {
-    question: "accountRepository.findById(id).orElse(createDefaultAccount()) runs when the account exists. What happens?",
+    question: "Spot the bug: accountRepository.findById(id).orElse(createDefaultAccount()) when the account exists. What happens?",
     options: [
-      { label: "createDefaultAccount() still runs", description: "orElse evaluates its argument first. Use orElseGet.", correct: true },
-      { label: "createDefaultAccount() is skipped", description: "That is orElseGet's behaviour." }
+      { label: "createDefaultAccount() still runs, and may insert an extra row", description: "Right. orElse evaluates its argument first. Use orElseGet.", correct: true },
+      { label: "createDefaultAccount() is skipped", description: "Wrong. That is orElseGet's behaviour." },
+      { label: "It throws NoSuchElementException", description: "Wrong. orElse never throws; get() on an empty Optional does." }
+    ]
+  },
+  {
+    question: "A method copies items into a list: void addAll(List<? super CardTx> out). Which argument does not compile?",
+    options: [
+      { label: "A List<String>", description: "Right. String is not a supertype of CardTx.", correct: true },
+      { label: "A List<HasAmount>", description: "Wrong. HasAmount is a supertype of CardTx, so it is allowed." },
+      { label: "A List<Object>", description: "Wrong. Object is a supertype of every class, so it is allowed." }
+    ]
+  },
+  {
+    question: "You compute a running balance that must stop at the first negative value. Stream or loop?",
+    options: [
+      { label: "A loop: each step depends on the last, and you need to stop early", description: "Right. A loop shows the state and the break clearly.", correct: true },
+      { label: "A parallel stream, for speed", description: "Wrong. The order matters, and parallel streams can't share a running total safely." },
+      { label: "A stream with reduce", description: "Wrong. reduce can't stop early, and a stateful accumulator breaks its rules." }
     ]
   }
 ]} />

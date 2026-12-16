@@ -1,46 +1,58 @@
 ---
 title: Exceptions in Java
-description: Checked vs unchecked exceptions, try-with-resources, and domain errors that roll back a transfer and become a clear API response.
-updated: "2026-12-15"
-verified: "2026-12-15"
+description: Checked vs unchecked exceptions and Error, try-with-resources, exception translation, and bank errors that roll back a transfer and become a 422 response.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: note
 type: explanation
 level: intermediate
 tags: [java, exceptions, errors, interview]
 tested_with:
-  java: "25.0.5 (Temurin)"
+  java: "25"
+  temurin: "25.0.5"
   spring-boot: "4.2.0"
 cards:
   - q: "What is the difference between a checked and an unchecked exception?"
-    a: "Checked exceptions (subclasses of Exception but not RuntimeException) must be caught or declared. Unchecked ones (RuntimeException) don't have to be."
+    a: "Checked exceptions (Exception but not RuntimeException) must be caught or declared. Unchecked ones are RuntimeException and Error and their subclasses; the compiler doesn't force you."
   - q: "What does try-with-resources do if both the work and close() throw?"
-    a: "It always calls close(). The first exception is thrown, and the close() failure is attached as a suppressed exception."
-  - q: "Why does MiniBank's BusinessRuleException extend RuntimeException?"
-    a: "Spring rolls back a transaction for unchecked exceptions by default. A checked exception would commit unless you add rollbackFor."
-  - q: "What is wrong with catch (Exception e) { }?"
-    a: "It hides the failure. The caller continues as if the work succeeded, and nobody learns why data is wrong."
+    a: "It always calls close(). The work's exception is thrown, and the close() failure is attached to it as a suppressed exception."
+  - q: "By default, which exceptions roll back a Spring @Transactional method?"
+    a: "RuntimeException and Error. A checked exception commits unless you add rollbackFor."
+  - q: "What is exception translation?"
+    a: "Catching a low-level exception (IOException, SQLException) and throwing one that fits your layer, with the original kept as the cause."
+  - q: "400 or 422 for a refused transfer with valid JSON?"
+    a: "422 (RFC 9110 §15.5.21): the request is well-formed but can't be processed. 400 is for malformed requests (§15.5.1)."
 related:
   - craft/error-handling-patterns
   - spring/transactional
   - spring/validation-and-problem-details
+  - java/debugging-stack-traces
 sources:
-  - title: "The Java Tutorials: Unchecked exceptions, the controversy"
-    url: https://docs.oracle.com/javase/tutorial/essential/exceptions/runtime.html
+  - title: "JLS SE 25, Chapter 11: Exceptions"
+    url: https://docs.oracle.com/javase/specs/jls/se25/html/jls-11.html
+  - title: "JLS SE 25, §14.20.3: try-with-resources"
+    url: https://docs.oracle.com/javase/specs/jls/se25/html/jls-14.html#jls-14.20.3
   - title: "Spring Framework: Rolling back a declarative transaction"
     url: https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/rolling-back.html
+  - title: "RFC 9110: HTTP Semantics (400 and 422)"
+    url: https://www.rfc-editor.org/rfc/rfc9110#name-client-error-4xx
   - title: "RFC 9457: Problem details for HTTP APIs"
     url: https://www.rfc-editor.org/rfc/rfc9457
 ---
 
 ## TL;DR
-**Checked** exceptions must be caught or declared; **unchecked** ones (`RuntimeException`) don't. Use unchecked exceptions for refused business rules, so Spring rolls the transaction back.
-Close resources with **try-with-resources**, never swallow an exception, and turn errors into responses in one place.
+**Checked** exceptions must be caught or declared; **unchecked** ones (`RuntimeException` and `Error`) don't. Refused business rules are unchecked, so Spring rolls back.
+Close resources with **try-with-resources**, translate low-level errors, never swallow, and map errors to HTTP in one place.
 
-<YouWillLearn items={[
-  "Which kind of exception to throw for which problem",
-  "What try-with-resources guarantees (tested)",
-  "How MiniBank turns a refused transfer into a 422 response",
-]} />
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Exception** | An object of a `Throwable` subclass that the JVM throws to leave normal flow when something goes wrong | JLS §11 |
+| **Checked exception** | An exception class that the compiler forces you to catch or declare: `Exception` and its subclasses, except `RuntimeException` | JLS §11.1.1 |
+| **Unchecked exception** | An exception class the compiler does not check: `RuntimeException`, `Error` and their subclasses | JLS §11.1.1 |
+| **Error** | A `Throwable` subclass for serious problems a normal program should not try to catch, such as `OutOfMemoryError` | `java.lang.Error` Javadoc |
+| **Suppressed exception** | An extra exception attached to the main one, so a failure in `close()` doesn't hide the first failure | `Throwable.addSuppressed` Javadoc |
 
 ## Why it matters
 An exception decides whether a transfer commits or rolls back. Throw the wrong kind and half a transfer can be saved.
@@ -50,61 +62,213 @@ The general patterns are in [error handling patterns](/docs/craft/error-handling
 
 | Kind | Examples | Use it for |
 |---|---|---|
-| Unchecked (`RuntimeException`) | `IllegalArgumentException`, `BusinessRuleException` | Bugs, and business rules the caller can't fix by retrying |
+| Unchecked (`RuntimeException`) | `IllegalArgumentException`, `InsufficientFundsException` | Bugs, and business rules the caller can't fix by retrying |
 | Checked (`Exception`) | `IOException`, `SQLException` | Outside failures a caller may handle: files, networks |
-| `Error` | `OutOfMemoryError` | The JVM is in trouble. Don't catch it |
+| `Error` (also unchecked) | `OutOfMemoryError`, `StackOverflowError` | The JVM is in trouble. Don't catch it |
 
-## Do it
-**Domain errors carry a code.** The API maps the code to a status; the message is safe to show:
+## Custom bank exceptions
+
+A base class carries a stable **code**. The API maps the code to a status; the message is safe to show. Exceptions are `Serializable`, so give them a `serialVersionUID`.
 
 ```java
-public class BusinessRuleException extends RuntimeException {
+import java.math.BigDecimal;
+
+class BusinessRuleException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
     private final String code;
-    public BusinessRuleException(String code, String message) {
+
+    BusinessRuleException(String code, String message) {
         super(message);
         this.code = code;
     }
-    public String code() { return code; }
+
+    String code() { return code; }
 }
 
-// in Account.debit(...)
-if (kind == Kind.CUSTOMER && amount.isGreaterThan(balance())) {
-    throw new BusinessRuleException("insufficient-funds", "Insufficient funds");
+class InsufficientFundsException extends BusinessRuleException {
+    private static final long serialVersionUID = 1L;
+
+    InsufficientFundsException(String accountNo, BigDecimal requested) {
+        super("insufficient-funds", "Insufficient funds for a transfer of " + requested);
+    }
 }
 ```
 
-One `@RestControllerAdvice` turns it into an [RFC 9457 problem response](/docs/spring/validation-and-problem-details) with status 422.
+Leave the account number out of the message: messages end up in logs and responses.
 
-**try-with-resources closes even on failure** and keeps the first error. Tested:
+## One place turns errors into HTTP
+
+RFC 9110 gives two different meanings:
+- **400 Bad Request** (§15.5.1): the server can't process the request because of a client error, such as **malformed syntax**.
+- **422 Unprocessable Content** (§15.5.21): the syntax is fine, but the server **can't process the instructions**.
+
+So invalid JSON is 400, and a well-formed transfer refused for insufficient funds is 422. One `@RestControllerAdvice` returns an [RFC 9457 problem response](/docs/spring/validation-and-problem-details):
 
 ```java
-assertThatThrownBy(() -> {
-    try (var connection = new Connection(log)) {     // close() also throws
-        log.add("work");
-        throw new IllegalArgumentException("work failed");
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ProblemDetail;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+@RestControllerAdvice
+class ApiErrorHandler {
+    @ExceptionHandler(BusinessRuleException.class)
+    ProblemDetail businessRule(BusinessRuleException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatusCode.valueOf(422), ex.getMessage());
+        problem.setProperty("code", ex.code());
+        return problem;
     }
-}).hasMessage("work failed")
-  .hasSuppressedException(new IllegalStateException("close failed"));
-// log: open, work, close
+}
 ```
 
-**Wrap, don't lose, the cause.** `throw new InvalidAmountException("...", tooPrecise)` keeps the original exception as "Caused by" in the [stack trace](/docs/java/debugging-stack-traces).
+## Exception translation
+
+A low-level exception means nothing to the caller. **Translate** it: catch it at the edge and throw one that fits your layer, with the original as the **cause**.
+
+```java
+import java.io.IOException;
+
+class CoreBankingUnavailableException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+
+    CoreBankingUnavailableException(String message, Throwable cause) {
+        super(message, cause);
+    }
+}
+
+interface CoreBankingApi {
+    String balanceJson(String accountNo) throws IOException;
+}
+
+class CoreBankingClient {
+    private final CoreBankingApi api;
+
+    CoreBankingClient(CoreBankingApi api) { this.api = api; }
+
+    String balance(String accountNo) {
+        try {
+            return api.balanceJson(accountNo);
+        } catch (IOException e) {
+            throw new CoreBankingUnavailableException("Core banking did not answer", e);
+        }
+    }
+}
+```
+
+The cause shows as "Caused by" in the [stack trace](/docs/java/debugging-stack-traces). Spring does the same for JDBC: `JdbcTemplate` turns `SQLException` into its unchecked `DataAccessException` family, such as `DuplicateKeyException`.
+
+## try-with-resources
+
+It closes every resource, even on failure, in reverse order. If the work and `close()` both throw, the work's exception wins and the close failure is **suppressed**:
+
+```java
+import java.util.List;
+
+class AuditFile implements AutoCloseable {
+    private final List<String> log;
+
+    AuditFile(List<String> log) {
+        this.log = log;
+        log.add("open");
+    }
+
+    void write(String line) { log.add(line); }
+
+    @Override
+    public void close() {
+        log.add("close");
+        throw new IllegalStateException("close failed");
+    }
+}
+
+class AuditDemo {
+    static IllegalArgumentException run(List<String> log) {
+        try (var file = new AuditFile(log)) {
+            file.write("work");
+            throw new IllegalArgumentException("work failed");
+        } catch (IllegalArgumentException e) {
+            return e;
+        }
+    }
+}
+```
+
+**Tested** on JDK 25: the message was `work failed`, `getSuppressed()` held `IllegalStateException: close failed`, and the log was `[open, work, close]`.
+
+## Never swallow
+
+```java
+// ❌ The caller thinks the fee was charged
+class FeeJob {
+    void chargeFee(Runnable charge) {
+        try {
+            charge.run();
+        } catch (Exception e) {
+        }
+    }
+}
+```
+
+Each `catch` must **handle**, **wrap** or **rethrow**. If you truly ignore one, write why in one line and log it.
+
+## Transactions: unchecked rolls back
+
+By default Spring rolls back a `@Transactional` method on `RuntimeException` and `Error`, and **commits** on a checked exception. Tested in `SpringLessonsTest`: a method that throws `IOException` keeps its insert. Use unchecked business exceptions, or `@Transactional(rollbackFor = Exception.class)`. Details: [@Transactional](/docs/spring/transactional).
 
 ## Gotchas
-- **A checked exception commits a Spring transaction by default.** Tested in `SpringLessonsTest`: a method that throws `IOException` keeps its insert. Use unchecked exceptions, or `@Transactional(rollbackFor = Exception.class)`.
 - **Don't use exceptions for normal flow** in hot loops. Return `Optional` or a result type instead.
 - **Never log and rethrow at every layer.** One error then appears five times in the logs. Log once, where you handle it.
 - **Never put secrets or full card numbers in exception messages.** They end up in logs.
+- **Catching `Exception` also catches `InterruptedException`.** Restore the flag with `Thread.currentThread().interrupt()`.
 
 ## Production checklist
-- [ ] Business refusals are unchecked and carry a stable code
+- [ ] Business refusals are unchecked, carry a stable code and have a `serialVersionUID`
 - [ ] No empty `catch` blocks; each catch handles, wraps or rethrows
 - [ ] Every stream, connection and file uses try-with-resources
-- [ ] One global handler maps exceptions to responses; unexpected ones become 500 without internals
+- [ ] One global handler maps exceptions: 400 malformed, 422 refused rule, 500 unexpected (no internals)
 - [ ] Refused operations are still audited (MiniBank's `TransferUseCase` does this)
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Checked exceptions must be caught or declared; unchecked ones are `RuntimeException` and `Error`. I use checked ones for outside failures a caller can handle, and unchecked ones for bugs and refused business rules. In MiniBank, `InsufficientFundsException` is unchecked, so Spring rolls the transfer back, and one advice turns it into a 422 problem response. The cost: unchecked exceptions don't show in signatures, so I document them and test the mapping."
+</Callout>
+
+**Main question: "Checked or unchecked: which do you use?"**
+
+| Junior answer | Senior answer |
+|---|---|
+| "Checked must be caught, unchecked not." | "Checked: `Exception` minus `RuntimeException`. Unchecked: `RuntimeException` and `Error`. I translate checked I/O errors at the edge into unchecked domain ones, keeping the cause." |
+| "I catch `Exception` to be safe." | "I catch only what I can handle. Everything else goes to one global handler, so the response and the log are written once." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Should you catch `Error`? | No. The JVM may be broken. Let it crash and restart; maybe log at the top level. |
+| What is a suppressed exception? | A `close()` failure attached to the main exception by try-with-resources. |
+| Why does a checked exception commit in Spring? | Spring's default rule rolls back only on unchecked ones. Add `rollbackFor` to change it. |
+| 400 or 422? | 400 when the request is malformed. 422 when it is valid but a rule refuses it (RFC 9110). |
+
+## Practice: solve it, then explain it
+
+**Problem.** A transfer method is `@Transactional`. It debits account A, then calls an FX service that throws `IOException`. The code wraps the call in `catch (Exception e) { log.warn("fx failed"); }` and returns 200. Customers see money leave A but not arrive in B.
+
+1. What are the two bugs?
+2. Fix them.
+3. Explain the fix in 30 seconds.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. The exception is swallowed, so the method returns normally and the debit commits. Even without the catch, `IOException` is checked, so Spring would commit by default.
+2. Translate it: `catch (IOException e) { throw new FxUnavailableException("FX rate unavailable", e); }` with an unchecked exception. The transaction rolls back, and the global handler returns 503 or 422 by your API rules.
+3. "The error was swallowed, so the half-done transfer committed. I now translate the `IOException` into an unchecked domain exception with the cause. Spring rolls back on unchecked exceptions, and one handler turns it into a clear problem response."
+
+</details>
+
 <KeyTakeaways items={[
-  "Unchecked for business rules and bugs; checked for outside failures a caller can handle.",
+  "Unchecked = RuntimeException and Error; checked = the rest of Exception.",
   "try-with-resources always closes and keeps the first error.",
   "In Spring, the exception type decides commit or rollback.",
 ]} />
@@ -115,14 +279,32 @@ assertThatThrownBy(() -> {
     question: "A @Transactional method inserts a row, then throws IOException. With default settings, what is in the database?",
     options: [
       { label: "The row: checked exceptions commit by default", description: "Spring rolls back only on RuntimeException and Error unless told otherwise.", correct: true },
-      { label: "Nothing: every exception rolls back", description: "Not by default. Add rollbackFor to change it." }
+      { label: "Nothing: every exception rolls back", description: "Not by default. Add rollbackFor to change it." },
+      { label: "Nothing: IOException is an Error", description: "IOException is a checked Exception, not an Error." }
     ]
   },
   {
-    question: "Where should an exception become an HTTP status code?",
+    question: "A client sends valid JSON for a transfer, but the account has too little money. Which status fits RFC 9110 best?",
     options: [
-      { label: "In one global handler", description: "Services throw domain errors; one place maps them to responses.", correct: true },
-      { label: "In every service method", description: "That mixes HTTP into business code and repeats the mapping." }
+      { label: "422 Unprocessable Content", description: "The request is well-formed, but the server can't process its instructions.", correct: true },
+      { label: "400 Bad Request", description: "400 is for malformed requests. This one is valid; a business rule refused it." },
+      { label: "500 Internal Server Error", description: "Nothing broke on the server. The refusal is expected." }
+    ]
+  },
+  {
+    question: "Spot the bug: try { charge.run(); } catch (Exception e) { } in a fee job.",
+    options: [
+      { label: "It swallows the failure, so the caller thinks the fee was charged", description: "Handle, wrap or rethrow. Never leave a catch empty.", correct: true },
+      { label: "Exception can't be caught in Java", description: "It can. The problem is that nothing is done with it." },
+      { label: "It should catch Throwable instead", description: "That would also swallow Errors, which is worse." }
+    ]
+  },
+  {
+    question: "Which classes are unchecked?",
+    options: [
+      { label: "RuntimeException, Error and their subclasses", description: "JLS §11.1.1. The compiler checks neither.", correct: true },
+      { label: "Only RuntimeException and its subclasses", description: "Error is unchecked too." },
+      { label: "Every subclass of Exception", description: "Exception subclasses outside RuntimeException are checked." }
     ]
   }
 ]} />

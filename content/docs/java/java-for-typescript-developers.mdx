@@ -80,12 +80,14 @@ record Paid(String reference) implements PaymentResult {}
 record Refused(String reason) implements PaymentResult {}
 record NoAnswer() implements PaymentResult {}
 
-static String describe(PaymentResult result) {
-    return switch (result) {          // no default: the compiler checks every case
-        case Paid(String reference) -> "paid " + reference;
-        case Refused(String reason) -> "refused: " + reason;
-        case NoAnswer() -> "unknown, check later";
-    };
+class PaymentText {
+    static String describe(PaymentResult result) {
+        return switch (result) {          // no default: the compiler checks every case
+            case Paid(String reference) -> "paid " + reference;
+            case Refused(String reason) -> "refused: " + reason;
+            case NoAnswer() -> "unknown, check later";
+        };
+    }
 }
 ```
 

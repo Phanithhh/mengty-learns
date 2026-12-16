@@ -1,20 +1,23 @@
 ---
 title: Unit testing with JUnit
-description: JUnit, AssertJ and Mockito basics, naming tests by behaviour, parameterized tests, and what not to mock.
+description: JUnit, AssertJ and Mockito basics, naming tests by behaviour, parameterized tests, verify, and what not to mock.
 updated: "2026-12-16"
 verified: "2026-12-16"
 kind: note
 type: how-to
 level: beginner
-tags: [java, testing, junit, mockito]
+tags: [java, testing, junit, mockito, interview]
 tested_with:
-  java: "25.0.5 (Temurin)"
+  java: "25"
   junit: "6.1.3"
+  mockito: "5.24.0"
 cards:
   - q: "What is a good name for a unit test?"
     a: "A sentence about behaviour, such as oneCentTooMuchIsRefusedAndChangesNothing, not testDebit2."
   - q: "What does @ParameterizedTest with @ValueSource give you?"
     a: "One test method run once per input value, each reported separately."
+  - q: "When do you use Mockito verify?"
+    a: "When the behaviour you test is a call to a collaborator, such as 'one SMS is sent'. Not to re-check every internal call."
   - q: "When should you not use a mock?"
     a: "For value objects and for the database in data-access tests. Mock slow or outside things, such as an SMS provider."
   - q: "What should a test check after a refused operation?"
@@ -26,18 +29,30 @@ related:
 sources:
   - title: "JUnit User Guide"
     url: https://docs.junit.org/current/user-guide/
-  - title: "Mockito framework site"
-    url: https://site.mockito.org/
+  - title: "Mockito Javadoc (Mockito class)"
+    url: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html
+  - title: "AssertJ documentation"
+    url: https://assertj.github.io/doc/
 ---
 
 ## TL;DR
 Write small tests named after **behaviour**, using **JUnit** to run them, **AssertJ** for readable checks, and **Mockito** only for slow or outside things.
 For every refusal, test the error *and* that nothing changed.
 
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Test method** | An instance method annotated with `@Test`, `@ParameterizedTest` or another test annotation | JUnit User Guide |
+| **Test class** | A top-level class, static member class or `@Nested` class that holds at least one test method | JUnit User Guide |
+| **Lifecycle method** | A method annotated with `@BeforeAll`, `@AfterAll`, `@BeforeEach` or `@AfterEach` that runs around tests | JUnit User Guide |
+| **Parameterized test** | A test method that runs several times, once per set of arguments from a source such as `@ValueSource` | JUnit User Guide |
+| **Mock** | A test object, created by `Mockito.mock`, that returns defaults and records the calls made to it | Mockito Javadoc |
+
 <YouWillLearn items={[
   "The shape of a good unit test",
   "Parameterized tests for edge cases",
-  "What to mock and what to run for real",
+  "What to mock, and how to verify a call",
 ]} />
 
 ## Why it matters
@@ -49,22 +64,14 @@ Bank interviews often ask you to write tests live. Tests are also your proof whe
 ## Do it
 From `AccountTest` in the [MiniBank lab](https://github.com/mt-learns/mengty-learns/tree/main/labs/minibank):
 
-```java
-class AccountTest {
-    private static Account accountWith(String balance) {
-        Account account = new Account(UUID.randomUUID(), "000-001", USD);
-        account.credit(Money.of(balance, USD));
-        return account;
-    }
-
+```java title="AccountTest.java (excerpt)"
     @Test
     void oneCentTooMuchIsRefusedAndChangesNothing() {
-        Account account = accountWith("100.00");                         // arrange
-
-        assertThatThrownBy(() -> account.debit(Money.of("100.01", USD)))  // act + assert the error
+        Account account = accountWith("100.00");
+        assertThatThrownBy(() -> account.debit(Money.of("100.01", USD)))
                 .isInstanceOfSatisfying(BusinessRuleException.class,
                         e -> assertThat(e.code()).isEqualTo("insufficient-funds"));
-        assertThat(account.balance()).isEqualTo(Money.of("100.00", USD)); // assert nothing changed
+        assertThat(account.balance()).isEqualTo(Money.of("100.00", USD));
     }
 
     @ParameterizedTest
@@ -73,24 +80,84 @@ class AccountTest {
         assertThatThrownBy(() -> accountWith("100.00").debit(Money.of(amount, USD)))
                 .isInstanceOf(BusinessRuleException.class);
     }
-}
 ```
+
+The first test arranges an account, acts with a debit one cent too big, then asserts two things: the error code, and the unchanged balance.
 
 **Edge cases to test for money:** exactly the balance, one cent more, zero, negative, wrong currency, too many decimals, frozen account.
 
-**Mocking:** replace what is slow or outside your control. Here a test swaps the SMS sender for a fake that can fail on purpose (`JobsTest`):
+## Mocking: replace what is slow or outside
+
+**A hand-written fake.** A Spring test swaps the SMS sender for a fake that can fail on purpose (`JobsTest`):
+
+```java title="JobsTest.java (excerpt)"
+    static class FakeNotifier {
+        @Bean
+        @Primary
+        Notifier notifier() {
+            return (id, type, payload) -> {
+                if (providerDown) throw new IllegalStateException("provider down");
+                sent.add(id);
+            };
+        }
+    }
+```
+
+**Mockito `verify`.** Use it when the behaviour *is* the call: "a large transfer sends one SMS, a small one sends none".
 
 ```java
-@Bean @Primary
-Notifier notifier() {
-    return (id, type, payload) -> {
-        if (providerDown) throw new IllegalStateException("provider down");
-        sent.add(id);
-    };
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+
+import java.math.BigDecimal;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+interface SmsGateway {
+    void send(String customerId, String text);
+}
+
+final class TransferAlerts {
+    private static final BigDecimal THRESHOLD = new BigDecimal("1000.00");
+    private final SmsGateway sms;
+
+    TransferAlerts(SmsGateway sms) {
+        this.sms = sms;
+    }
+
+    void transferDone(String customerId, BigDecimal amount) {
+        if (amount.compareTo(THRESHOLD) >= 0) {
+            sms.send(customerId, "Transfer of USD " + amount.toPlainString() + " done");
+        }
+    }
+}
+
+class TransferAlertsTest {
+    private final SmsGateway sms = mock(SmsGateway.class);
+    private final TransferAlerts alerts = new TransferAlerts(sms);
+
+    @Test
+    void largeTransferSendsOneSms() {
+        alerts.transferDone("cust-1", new BigDecimal("1500.00"));
+
+        ArgumentCaptor<String> text = ArgumentCaptor.forClass(String.class);
+        verify(sms).send(eq("cust-1"), text.capture());
+        assertThat(text.getValue()).contains("1500.00");
+    }
+
+    @Test
+    void smallTransferSendsNothing() {
+        alerts.transferDone("cust-1", new BigDecimal("999.99"));
+
+        verifyNoInteractions(sms);
+    }
 }
 ```
 
-A hand-written fake like this is often clearer than `Mockito.when(...)`. Use Mockito when you need to check that a call happened, or to stub a large interface.
+`verify(sms).send(...)` checks the call happened exactly once. When you capture one argument, Mockito needs matchers for all arguments, so the id uses `eq(...)`. A fake is often clearer when you need behaviour (fail on purpose); Mockito is shorter when you only check calls.
 
 ## What to mock
 
@@ -104,6 +171,7 @@ A hand-written fake like this is often clearer than `Mockito.when(...)`. Use Moc
 - **Tests that share state fail in a different order.** MiniBank empties every table before each test.
 - **`assertEquals(expected, actual)` order** is easy to swap. AssertJ's `assertThat(actual).isEqualTo(expected)` reads clearly.
 - **Don't test private methods.** Test the behaviour they support.
+- **Over-verifying** every internal call makes tests break on every refactor. Verify only calls that are the behaviour.
 
 ## Production checklist
 - [ ] Each business rule has a passing case and a refused case
@@ -111,26 +179,76 @@ A hand-written fake like this is often clearer than `Mockito.when(...)`. Use Moc
 - [ ] Time comes from an injected `Clock`
 - [ ] Tests run on every push and block the merge when red
 
-<KeyTakeaways items={[
-  "Name tests by behaviour; one behaviour per test.",
-  "After a refusal, assert the error and the unchanged state.",
-  "Run domain objects and the database for real; fake only outside services.",
-]} />
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A unit test checks one behaviour of a small piece of code, fast and without outside systems. It exists so I can change code and know at once if a rule broke. For `Account.debit` I test exactly the balance, one cent more, zero and negative, and after each refusal I assert the balance didn't change. I mock only outside things like the SMS gateway. The trade-off: mocks can hide real bugs, so the database gets a real PostgreSQL in Testcontainers."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I write a test for each method." | "I write a test for each behaviour and edge case, named as a sentence, and I don't test private methods." |
+| "I mock everything the class uses." | "I mock outside, slow or random things. Domain objects and the database run for real." |
+| "The test passes, so it works." | "I check the refusal *and* that nothing changed, and I make sure the test fails when I break the rule." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Mock vs stub vs fake? | A stub returns canned answers, a mock also records calls to verify, a fake is a working light version (an in-memory repo). |
+| `@BeforeEach` vs `@BeforeAll`? | `@BeforeEach` runs before every test; `@BeforeAll` once per class (a static method by default). |
+| How do you test time-based rules? | Inject a `Clock` and pass `Clock.fixed(...)` in the test. |
+| Unit test vs integration test? | A unit test runs one piece in memory; an integration test runs it with real parts such as the database. |
+
+## Practice: solve it, then explain it
+
+**Problem.** `TransferService.transfer(from, to, amount)` debits one account, credits another, saves both, and sends an SMS to the receiver. A teammate's only test mocks the repository, the accounts and the SMS gateway, and verifies that `save` was called twice.
+
+1. What can go wrong in production that this test would not catch?
+2. Which tests would you write instead? Name three.
+3. Explain your test plan in 30 seconds.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. With mocked accounts, the debit and credit rules never run, so a negative balance or a wrong currency passes. With a mocked repository, a SQL or locking bug passes. The test also breaks on any refactor that changes how `save` is called.
+2. (a) A unit test on `Account` for insufficient funds, with the unchanged balance checked. (b) An integration test with Testcontainers PostgreSQL: a transfer moves money and both balances are right. (c) A unit test with a mocked `SmsGateway` that verifies one SMS on success and `verifyNoInteractions` on a refused transfer.
+3. "I keep the money rules in real domain objects and test them directly. I test the transfer against a real database, because that is where locking bugs live. I mock only the SMS gateway, and I verify the call because sending the SMS is the behaviour."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
     question: "Which test name is best?",
     options: [
-      { label: "frozenAccountRefusesDebit", description: "It states the behaviour.", correct: true },
-      { label: "testDebit3", description: "Says nothing about what broke when it fails." }
+      { label: "frozenAccountRefusesDebit", description: "Right. It states the behaviour.", correct: true },
+      { label: "testDebit3", description: "Wrong. It says nothing about what broke when it fails." },
+      { label: "debitTest", description: "Wrong. It names the method, not the behaviour or the expected result." }
     ]
   },
   {
     question: "What should you mock when testing a transfer service?",
     options: [
-      { label: "The SMS provider it notifies", description: "Outside, slow, and not what you are testing.", correct: true },
-      { label: "Money and Account", description: "These are the logic under test; use them for real." }
+      { label: "The SMS provider it notifies", description: "Right. Outside, slow, and not what you are testing.", correct: true },
+      { label: "Money and Account", description: "Wrong. These are the logic under test; use them for real." },
+      { label: "Everything, so the test is fast", description: "Wrong. Mocking the logic and the database tests nothing real." }
+    ]
+  },
+  {
+    question: "Spot the bug: a test calls account.debit with too much money inside assertThatThrownBy, and checks only the exception type. What is missing?",
+    options: [
+      { label: "A check that the balance did not change", description: "Right. A debit that throws after changing the balance would still pass.", correct: true },
+      { label: "A try/catch around the call", description: "Wrong. assertThatThrownBy already catches and checks the exception." },
+      { label: "Nothing; the exception type is enough", description: "Wrong. The error type alone doesn't prove the account is safe." }
+    ]
+  },
+  {
+    question: "When is Mockito verify the right tool?",
+    options: [
+      { label: "When the behaviour is the call, such as one SMS sent for a large transfer", description: "Right. Verify outcomes that matter to the business.", correct: true },
+      { label: "For every method the class calls internally", description: "Wrong. Over-verifying ties the test to the code's shape and breaks on refactors." },
+      { label: "To check the return value of a pure function", description: "Wrong. Assert the returned value with assertThat instead." }
     ]
   }
 ]} />
