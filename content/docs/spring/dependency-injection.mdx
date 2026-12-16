@@ -1,0 +1,138 @@
+---
+title: Dependency injection in Spring
+description: The container, beans, constructor injection and scopes, using MiniBank's transfer service as the example.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: concept
+type: explanation
+level: beginner
+tags: [spring, dependency-injection, beans, interview]
+tested_with:
+  spring-boot: "4.2.0"
+  java: "25.0.5 (Temurin)"
+cards:
+  - q: "What is a Spring bean?"
+    a: "An object created and managed by the Spring container, usually from a class marked @Component, @Service, @Repository or a @Bean method."
+  - q: "Why is constructor injection preferred over field injection?"
+    a: "Dependencies are final and visible, the class can be built in a plain unit test, and missing beans fail at startup."
+  - q: "What is the default bean scope?"
+    a: "Singleton: one shared instance per container. So beans must not keep per-request state in fields."
+  - q: "How do you swap an implementation in a test?"
+    a: "Provide another bean of the interface type, for example with @TestConfiguration and @Primary."
+related:
+  - design/dependency-injection
+  - spring/auto-configuration-and-config
+  - spring/proxies-and-aop
+sources:
+  - title: "Spring Framework: Dependency injection"
+    url: https://docs.spring.io/spring-framework/reference/core/beans/dependencies/factory-collaborators.html
+  - title: "Spring Framework: Bean scopes"
+    url: https://docs.spring.io/spring-framework/reference/core/beans/factory-scopes.html
+---
+
+## TL;DR
+Spring builds your objects (**beans**) and passes each one what it needs through its **constructor**. Beans are **singletons** by default, so keep request data out of fields.
+This lets you swap a real SMS sender for a fake in tests without changing the service.
+
+## Intent
+<Intent>
+Let classes ask for what they need instead of building it, so they are easy to test and change.
+</Intent>
+
+## Problem
+A `TransferService` that does `new JdbcAuditLog(new HikariDataSource(...))` can't be tested without a database, and every change to the audit log touches the service.
+The pattern itself is explained in [design: dependency injection](/docs/design/dependency-injection). This page is how Spring does it.
+
+## Solution
+1. Mark classes with `@Service`, `@Component` or `@Repository`, or write `@Bean` methods.
+2. Ask for dependencies as **constructor parameters**. With one constructor, no annotation is needed.
+3. At startup Spring builds a graph, creates each bean once, and fails fast if one is missing.
+
+| Scope | Instances | Use |
+|---|---|---|
+| `singleton` (default) | One per app | Services, repositories, controllers |
+| `prototype` | New on each lookup | Rare: stateful helpers |
+| `request` / `session` | Per HTTP request / session | Rare in stateless APIs |
+
+## Real-world analogy
+<Analogy>
+A restaurant kitchen: the cook doesn't grow vegetables. The kitchen manager hands each station its ingredients at the start of the shift. Swap the supplier and the cook never notices.
+</Analogy>
+
+## ▶ Flow: watch it work
+<Flow
+  id="spring-dependency-injection"
+  title="How Spring wires a transfer service"
+  nodes={[
+    { id: 'ctx', label: 'Spring container', subtitle: 'Reads your classes', icon: 'service', category: 'abstraction', rank: 0, order: 0 },
+    { id: 'jdbc', label: 'JdbcClient', subtitle: 'Auto-configured', icon: 'db', category: 'data', rank: 1, order: 0 },
+    { id: 'audit', label: 'AuditLog', subtitle: '@Component', icon: 'class', category: 'concrete', rank: 2, order: 0 },
+    { id: 'svc', label: 'TransferService', subtitle: 'Singleton @Service', icon: 'class', category: 'concrete', rank: 3, order: 0 },
+  ]}
+  steps={[
+    { edge: 'ctx->jdbc', title: 'Create the basics', text: 'Boot creates a DataSource and a JdbcClient from config.', label: 'create' },
+    { edge: 'jdbc->audit', title: 'Build AuditLog', text: 'AuditLog needs a JdbcClient, so Spring passes it in.', label: 'inject' },
+    { edge: 'audit->svc', title: 'Build the service', text: 'TransferService gets AuditLog and its other needs through the constructor. One shared instance serves every request.', label: 'inject' },
+  ]}
+/>
+
+## Code
+From the lab: final fields, one constructor, no `@Autowired` needed:
+
+```java
+@Service
+public class TransferService {
+    private final AccountRepository accounts;
+    private final AuditLog audit;
+    private final Outbox outbox;
+    private final Clock clock;            // a bean too, so tests can fix the time
+    // ...
+    public TransferService(AccountRepository accounts, StepUpPolicy stepUp, AuditLog audit,
+                           Outbox outbox, JdbcClient jdbc, Clock clock) { ... }
+}
+```
+
+Swapping a bean in a test (`JobsTest`):
+
+```java
+@TestConfiguration
+static class FakeNotifier {
+    @Bean @Primary
+    Notifier notifier() { return (id, type, payload) -> sent.add(id); }
+}
+```
+
+## When you DON'T need this
+Value objects such as `Money` and entities such as `Account` are not beans. Create them with `new`.
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "Classes are testable with plain constructors.",
+    "Missing or duplicate beans fail at startup, not at the first request.",
+    "Swapping implementations needs no change in the callers.",
+  ]}
+  cons={[
+    "Wiring is hidden; large apps need care to find where a bean comes from.",
+    "Singletons with mutable fields cause cross-request bugs.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'Dependency injection (design)', href: '/docs/design/dependency-injection', summary: 'The pattern without a framework.' },
+    { name: 'Proxies and AOP', href: '/docs/spring/proxies-and-aop', summary: 'The bean you receive is often a proxy around your class.' },
+  ]}
+/>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "A @Service stores the current user's id in a field during a request. What goes wrong?",
+    options: [
+      { label: "Requests overwrite each other's value: the service is one shared singleton", description: "Pass request data as parameters instead.", correct: true },
+      { label: "Nothing: each request gets its own service", description: "Only with request scope, which is not the default." }
+    ]
+  }
+]} />

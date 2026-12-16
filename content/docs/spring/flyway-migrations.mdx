@@ -1,0 +1,107 @@
+---
+title: Database migrations with Flyway
+description: Versioned SQL migrations, a separate owner role, and changing a live banking schema without downtime.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: note
+type: how-to
+level: intermediate
+tags: [spring, flyway, postgresql, migrations, release]
+tested_with:
+  spring-boot: "4.2.0"
+  flyway: "12.11"
+  postgresql: "18 (postgres:18-alpine)"
+cards:
+  - q: "What does Flyway do at startup?"
+    a: "Runs every versioned SQL file not yet recorded in flyway_schema_history, in order, then records it."
+  - q: "Why must you never edit a migration that already ran?"
+    a: "Its checksum changes and validation fails. Other environments already ran the old version. Add a new migration instead."
+  - q: "How do you rename a column without downtime?"
+    a: "Expand and contract: add the new column, write both, backfill, switch reads, then drop the old one in a later release."
+  - q: "Why does MiniBank run migrations with a different role from the app?"
+    a: "The owner can change tables; the app role must not. Least privilege limits what a bug or attacker can do."
+related:
+  - architecture/schema-migrations
+  - sql/constraints-and-schema
+  - banking/change-and-release
+sources:
+  - title: "Redgate Flyway documentation: Migrations"
+    url: https://documentation.red-gate.com/fd/migrations-271585107.html
+  - title: "Spring Boot: Database initialization"
+    url: https://docs.spring.io/spring-boot/how-to/data-initialization.html
+---
+
+## TL;DR
+Keep schema changes as **numbered SQL files** in Git. Flyway runs the new ones at startup and records them.
+Never edit a migration that ran. Change live tables in **expand, then contract** steps, and run migrations as an **owner** role the app doesn't use.
+
+<YouWillLearn items={[
+  "Lay out versioned migrations",
+  "Split owner and app roles",
+  "Change a live table without breaking the running version",
+]} />
+
+## Why it matters
+Banks review every production schema change, and rollbacks must be planned (see [change and release](/docs/banking/change-and-release)). The general method is in [database migrations](/docs/architecture/schema-migrations).
+
+## Mental model
+Migrations are a ledger for the schema: append-only, ordered, checked by checksum.
+
+## Do it
+MiniBank's files in `src/main/resources/db/migration`:
+
+| File | Adds |
+|---|---|
+| `V1__schema.sql` | customer, account, transfer, ledger_entry, with CHECK and UNIQUE |
+| `V2__controls.sql` | audit_event, outbox_event, limit_change, append-only triggers |
+| `V3__app_role.sql` | `minibank_app` role with column-level grants |
+
+**Two roles** (the lab's `compose.yaml`): Flyway connects as the owner, the app as `minibank_app`:
+
+```yaml
+app:
+  environment:
+    DB_USER: minibank_app                       # SELECT/INSERT and a few UPDATE columns only
+    DB_PASSWORD: ${DB_APP_PASSWORD}
+    SPRING_FLYWAY_USER: minibank_owner          # can CREATE and ALTER
+    SPRING_FLYWAY_PASSWORD: ${DB_OWNER_PASSWORD}
+```
+
+**Rename `owner_name` to `full_name` without downtime** (sketch, not run):
+
+| Release | Migration | App code |
+|---|---|---|
+| 1 | `ADD COLUMN full_name text` | Writes both, reads old |
+| 2 | Backfill in batches | Reads new, writes both |
+| 3 | `DROP COLUMN owner_name` | Uses new only |
+
+During a rolling deploy the old and new app versions run together, so every migration must work with both.
+
+## Gotchas
+- **`ALTER TABLE` takes strong locks.** On big tables, set `lock_timeout` and add constraints `NOT VALID`, validating later.
+- **`CREATE INDEX` blocks writes**; use `CREATE INDEX CONCURRENTLY` in its own non-transactional migration.
+- **Demo data in production**: keep it in a separate location loaded only by a `demo` profile.
+- **Rollback scripts** are rarely run and often wrong. Prefer forward fixes and backups, and write the plan down.
+
+## Production checklist
+- [ ] Every migration reviewed and tested on a copy of production-sized data
+- [ ] Owner role for Flyway, restricted role for the app
+- [ ] `ddl-auto: validate` so Hibernate checks, never changes
+- [ ] Backup and a written rollback plan before the release
+
+<KeyTakeaways items={[
+  "Numbered, append-only SQL files in Git.",
+  "Expand, then contract: old and new code run together.",
+  "Migrations use the owner role; the app never does.",
+]} />
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "V4 already ran in staging, and you spot a typo in it. What do you do?",
+    options: [
+      { label: "Add V5 that fixes it", description: "Migrations that ran are history.", correct: true },
+      { label: "Edit V4", description: "The checksum no longer matches and every environment that ran it fails validation." }
+    ]
+  }
+]} />

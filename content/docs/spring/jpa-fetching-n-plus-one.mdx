@@ -1,0 +1,109 @@
+---
+title: JPA fetching and the N+1 problem
+description: Count the queries a list endpoint really sends, fix N+1 with a join fetch, and avoid LazyInitializationException, with the counts from a test.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: note
+type: how-to
+level: intermediate
+tags: [spring, jpa, hibernate, performance]
+tested_with:
+  spring-boot: "4.2.0"
+  hibernate: "7.4.15"
+cards:
+  - q: "What is the N+1 query problem?"
+    a: "One query loads N rows, then each row's lazy relation loads with its own query: N+1 queries in total."
+  - q: "How do you fix N+1 for one screen?"
+    a: "Load the relation in the same query: a join fetch, an @EntityGraph, or a DTO projection."
+  - q: "Why do you get LazyInitializationException?"
+    a: "A lazy relation is read after the transaction and persistence context have closed."
+  - q: "How can a test prove N+1 is gone?"
+    a: "Count statements with Hibernate statistics and assert the number."
+related:
+  - architecture/orm-pitfalls
+  - spring/jpa-persistence-context
+  - sql/reading-explain
+sources:
+  - title: "A Short Guide to Hibernate 7"
+    url: https://docs.hibernate.org/orm/7.0/introduction/html_single/
+  - title: "Spring Data JPA: Query methods"
+    url: https://docs.spring.io/spring-data/jpa/reference/jpa/query-methods.html
+---
+
+## TL;DR
+Lazy relations load **one query per row** when you touch them in a loop. Five accounts became **6 queries**; a join fetch made it **1**.
+Fetch what the screen needs **in the query**, and keep `open-in-view` off so mistakes fail loudly.
+
+<YouWillLearn items={[
+  "Count queries in a test",
+  "Fix N+1 with a join fetch",
+  "Read LazyInitializationException correctly",
+]} />
+
+## Why it matters
+N+1 is invisible with 5 test rows and painful with 5,000 real ones. "How do you find and fix N+1?" is a standard JPA interview question. The general picture is in [ORM pitfalls](/docs/architecture/orm-pitfalls).
+
+## Mental model
+`@ManyToOne(fetch = LAZY)` gives you a placeholder. The first time you read a field from it, Hibernate runs a query, once for each distinct row.
+
+## Do it
+From `readingOwnersOneByOneIsNPlusOne` in `SpringLessonsTest`, with five customer accounts, each with a different owner:
+
+```java
+Statistics stats = emf.unwrap(SessionFactory.class).getStatistics();
+
+stats.clear();
+tx.executeWithoutResult(s -> accounts.findAll().stream()
+        .filter(a -> a.owner() != null).forEach(a -> a.owner().fullName()));
+assertThat(stats.getPrepareStatementCount()).isEqualTo(1 + 5);    // N+1
+
+stats.clear();
+tx.executeWithoutResult(s -> accounts.findAllWithOwner().forEach(a -> a.owner().fullName()));
+assertThat(stats.getPrepareStatementCount()).isEqualTo(1);        // one join
+```
+
+The fix in the repository:
+
+```java
+@Query("select a from Account a join fetch a.owner")
+List<Account> findAllWithOwner();
+```
+
+**LazyInitializationException**, also tested: load an account in one transaction, then read `account.owner().fullName()` after it ends. Fix it by fetching in the query, not by widening the transaction or turning `open-in-view` back on.
+
+## Options
+
+| Fix | Good for | Watch out |
+|---|---|---|
+| `join fetch` in JPQL | One screen, one relation | Fetching two collections at once multiplies rows |
+| `@EntityGraph(attributePaths = "owner")` | Reusing a query method | Same limits as join fetch |
+| DTO projection (`select new ...`) | Read-only lists | No entity, so no dirty checking |
+| Batch size (`@BatchSize`) | Many screens with mixed needs | Fewer queries, not one |
+
+## Gotchas
+- **Join fetch with paging** of a collection pages in memory and warns. Page the ids first, then fetch.
+- **`EAGER` everywhere** trades N+1 for loading half the database. Keep relations lazy and fetch per use case.
+- **`toString()` and JSON writers** touch lazy fields. Return DTOs from controllers, not entities.
+
+## Production checklist
+- [ ] Every list endpoint has a test that counts queries
+- [ ] `spring.jpa.open-in-view: false`
+- [ ] Controllers return DTOs
+- [ ] Slow-query logging on in staging
+
+<KeyTakeaways items={[
+  "N+1 = one query per row for a lazy relation.",
+  "Fetch in the query: join fetch, entity graph or projection.",
+  "Count queries in tests so N+1 can't come back.",
+]} />
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "A page lists 50 transfers and shows each sender's name. Logs show 51 SELECTs. What is the fix?",
+    options: [
+      { label: "Fetch the sender in the list query (join fetch or projection)", description: "One query instead of 51.", correct: true },
+      { label: "Make the relation EAGER", description: "Every other query now loads senders too, often still one by one." }
+    ]
+  }
+]} />

@@ -1,0 +1,101 @@
+---
+title: Object-level authorization (BOLA)
+description: Stop one customer reading or moving another customer's money by changing an id, the top API security risk, with MiniBank's tests.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: note
+type: how-to
+level: intermediate
+tags: [spring, security, owasp, authorization, banking]
+tested_with:
+  spring-boot: "4.2.0"
+cards:
+  - q: "What is BOLA?"
+    a: "Broken Object Level Authorization: the API checks that you are logged in, but not that the object id you send belongs to you."
+  - q: "Where does MiniBank take the customer's identity from?"
+    a: "From the verified token's subject, never from the request body or a header the client controls."
+  - q: "Why answer 404 instead of 403 for someone else's account?"
+    a: "403 confirms the account exists. 404 reveals nothing."
+  - q: "How do you make the ownership check hard to forget?"
+    a: "Put it in the query: find the account by id AND owner, so a missing row means 'not found'."
+related:
+  - spring/security-filter-chain
+  - security/owasp-top-10
+  - banking/audit-trail
+sources:
+  - title: "OWASP API Security Top 10 2023: API1 Broken Object Level Authorization"
+    url: https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/
+  - title: "OWASP Authorization Cheat Sheet"
+    url: https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html
+---
+
+## TL;DR
+A role check says "customers may view accounts". It doesn't say **which** account. Check ownership in the **service**, inside the query, using the identity from the **token**.
+Answer **404** for other people's objects, and test it with two users.
+
+<YouWillLearn items={[
+  "Why URL roles aren't enough",
+  "An ownership check that can't be skipped",
+  "The two-user test every endpoint needs",
+]} />
+
+## Why it matters
+BOLA is first in the OWASP API Top 10 (2023). In a bank it means reading someone's statement, or worse, paying from their account by editing one id. The wider list is in [OWASP Top 10](/docs/security/owasp-top-10).
+
+## Mental model
+Every request carries **who** (token) and **what** (id in the URL or body). Authorization joins them: *is this what owned by this who?*
+
+## Do it
+**Ownership inside the query** (`AccountRepository`):
+
+```java
+@Query("select a.id from Account a where a.id = :id and a.owner.subject = :subject")
+Optional<UUID> findOwnedId(UUID id, String subject);
+```
+
+**The service uses it before anything else** (`TransferService`):
+
+```java
+UUID fromId = accounts.findOwnedId(command.fromAccountId(), caller.subject())
+        .orElseThrow(() -> new NotFoundException("account"));    // same answer as a missing account
+```
+
+The controller passes `token.getSubject()`. The body has no "customer id" field at all, so there is nothing to tamper with.
+
+**Tests with two users** (rows from `AccessMatrixTest`, where dara owns the account):
+
+| Caller | Request | Expected |
+|---|---|---|
+| sophea | History of dara's account | 404 |
+| sophea | Transfer from dara's account | 404 |
+| sophea | Receipt of dara's transfer | 404 |
+| no token | Any of these | 401 |
+
+## Gotchas
+- **UUIDs are not access control.** Hard to guess, but they leak in logs, URLs and screenshots.
+- **Every endpoint that takes an id** needs the check: history pages, receipts, exports, not just the main one.
+- **Admin and support tools** need their own rules and an audit record of who looked at what.
+- **Caches** keyed only by id can serve one customer's data to another.
+
+## Production checklist
+- [ ] Identity comes only from the verified token
+- [ ] Every query by id also filters by owner, or checks it right after
+- [ ] Two-user tests for every endpoint that takes an id
+- [ ] Refusals are audited
+
+<KeyTakeaways items={[
+  "Roles answer 'what kind of user'; ownership answers 'which object'.",
+  "Check ownership in the query, with the id from the token.",
+  "404 for others' objects, and test with two users.",
+]} />
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "A transfer request body has fromAccountId and customerId. What is wrong?",
+    options: [
+      { label: "customerId comes from the client; the caller should come from the token", description: "Otherwise anyone can claim to be anyone.", correct: true },
+      { label: "Nothing, as long as the endpoint needs the CUSTOMER role", description: "Any customer could then send another customer's id." }
+    ]
+  }
+]} />

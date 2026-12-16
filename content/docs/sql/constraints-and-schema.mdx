@@ -90,8 +90,9 @@ CREATE TRIGGER ledger_append_only BEFORE UPDATE OR DELETE ON ledger_entry
 **Least privilege** (`V3__app_role.sql`). The app can add history but not change it, and can update only the columns it must:
 
 ```sql
-GRANT SELECT, INSERT ON ledger_entry, audit_event TO minibank_app;
-GRANT UPDATE (balance, status, version) ON account TO minibank_app;
+GRANT SELECT ON customer, customer_limit, account, transfer, ledger_entry, audit_event, outbox_event, limit_change TO minibank_app;
+GRANT INSERT ON customer_limit, transfer, ledger_entry, audit_event, outbox_event, limit_change TO minibank_app;
+GRANT UPDATE (balance, status, version) ON account TO minibank_app;   -- no UPDATE or DELETE on history
 ```
 
 Tested: as `minibank_app`, `DELETE FROM audit_event` fails with *permission denied for table audit_event*.

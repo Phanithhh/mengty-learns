@@ -1,0 +1,161 @@
+---
+title: The JPA persistence context and stale reads before a lock
+description: Entity states, dirty checking and flush, and the tested bug where SELECT FOR UPDATE still hands you the old balance.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: concept
+type: explanation
+level: advanced
+tags: [spring, jpa, hibernate, locking, banking]
+tested_with:
+  spring-boot: "4.2.0"
+  hibernate: "7.4.15"
+  postgresql: "18 (postgres:18-alpine)"
+cards:
+  - q: "What is the persistence context?"
+    a: "Hibernate's per-transaction map of loaded entities. Each row is loaded once; later lookups return the same object."
+  - q: "Why does a changed managed entity save without calling save()?"
+    a: "Dirty checking: at flush, Hibernate compares entities with their loaded state and writes the changes."
+  - q: "You load an account, another request commits a new balance, then you lock it with a FOR UPDATE query. What balance do you see?"
+    a: "The old one. The row is locked, but Hibernate returns the entity already in the persistence context without overwriting it."
+  - q: "Name two fixes for the stale read before a lock."
+    a: "Lock first, loading only ids before it, or refresh the entity after locking. A @Version column turns the bug into an error."
+related:
+  - architecture/orm-pitfalls
+  - spring/jpa-fetching-n-plus-one
+  - sql/lost-update-and-locks
+sources:
+  - title: "A Short Guide to Hibernate 7"
+    url: https://docs.hibernate.org/orm/7.0/introduction/html_single/
+  - title: "Spring Data JPA: Locking"
+    url: https://docs.spring.io/spring-data/jpa/reference/jpa/locking.html
+---
+
+## TL;DR
+Inside a transaction, Hibernate keeps **one object per row**. A later query, even `SELECT ... FOR UPDATE`, returns **that same object** and does not refresh it.
+So **load nothing before you lock**, or refresh after locking. A `@Version` column turns the silent bug into an error.
+
+## Intent
+<Intent>
+Make sure the balance you check is the balance you locked.
+</Intent>
+
+## Problem
+1. A transfer loads the account to check ownership: balance 100.00.
+2. Another request withdraws everything and commits: 0.00.
+3. The transfer locks the account with `FOR UPDATE`. The row is now locked and holds 0.00.
+4. Hibernate hands back the object from step 1: **100.00**. The debit check passes on money that is gone.
+
+The `CHECK (balance >= 0)` constraint is the only thing left between you and an overdraft. Proved in `aLockQueryKeepsTheOldCopyAlreadyInMemory`.
+
+## Solution
+
+| Entity state | Meaning |
+|---|---|
+| Transient | `new`, unknown to Hibernate |
+| Managed | Loaded or saved in this persistence context; changes are tracked |
+| Detached | Its persistence context closed; changes are not tracked |
+| Removed | Scheduled for delete at flush |
+
+**Rules for money:** look up **ids** before the lock, never entities (MiniBank's `findOwnedId` returns a `UUID`). Then lock and load in one query.
+Keep `@Version` on the entity as a second guard. With `@Version`, the stale write fails with `ObjectOptimisticLockingFailureException` and the balance stays correct (tested).
+General ORM traps are in [ORM pitfalls](/docs/architecture/orm-pitfalls).
+
+## Real-world analogy
+<Analogy>
+You photocopy a bank statement, then lock the filing cabinet. Locking the cabinet doesn't update your photocopy. You must read the original again after locking.
+</Analogy>
+
+## ▶ Flow: watch it work
+<Flow
+  id="jpa-persistence-context"
+  title="Stale copy vs lock first"
+  variants={[
+    {
+      id: 'stale',
+      label: 'Load, then lock',
+      nodes: [
+        { id: 'tx', label: 'Transfer', subtitle: 'One transaction', icon: 'pod', category: 'service', rank: 0, order: 0 },
+        { id: 'pc', label: 'Persistence ctx', subtitle: 'Account = 100.00', icon: 'class', category: 'abstraction', rank: 1, order: 0, variant: 'problem' },
+        { id: 'db', label: 'Account row', subtitle: 'In PostgreSQL', icon: 'db', category: 'data', rank: 2, order: 0 },
+        { id: 'other', label: 'Other request', subtitle: 'Withdraws all', icon: 'pod', category: 'client', rank: 3, order: 0 },
+      ],
+      steps: [
+        { edge: 'tx->pc', title: 'findById', text: 'The account is loaded: balance 100.00, now managed.', label: 'load' },
+        { edge: 'other->db', title: 'Other request commits', text: 'The row now says 0.00.', label: 'SET 0' },
+        { edge: 'pc->db', title: 'Lock query', text: 'SELECT ... FOR UPDATE locks the row and reads 0.00.', label: 'FOR UPDATE' },
+        { edge: 'pc->tx', title: 'Old object returned', text: 'Hibernate keeps the managed copy: 100.00. The check passes wrongly.', kind: 'error', label: '100.00' },
+      ],
+    },
+    {
+      id: 'lock-first',
+      label: 'Ids, then lock',
+      nodes: [
+        { id: 'tx', label: 'Transfer', subtitle: 'One transaction', icon: 'pod', category: 'service', rank: 0, order: 0 },
+        { id: 'pc', label: 'Persistence ctx', subtitle: 'Empty', icon: 'class', category: 'abstraction', rank: 1, order: 0 },
+        { id: 'db', label: 'Account row', subtitle: 'In PostgreSQL', icon: 'db', category: 'data', rank: 2, order: 0 },
+        { id: 'other', label: 'Other request', subtitle: 'Withdraws all', icon: 'pod', category: 'client', rank: 3, order: 0 },
+      ],
+      steps: [
+        { edge: 'tx->pc', title: 'findOwnedId', text: 'Only the id is read; no entity is loaded.', label: 'id only' },
+        { edge: 'other->db', title: 'Other request commits', text: 'The row now says 0.00.', label: 'SET 0' },
+        { edge: 'pc->db', title: 'Lock and load', text: 'The first load happens under the lock.', label: 'FOR UPDATE' },
+        { edge: 'pc->tx', title: 'Fresh balance', text: 'The entity holds 0.00 and the debit is refused correctly.', kind: 'response', label: '0.00' },
+      ],
+    },
+  ]}
+/>
+
+## Code
+From `SpringLessonsTest`, passing against PostgreSQL 18:
+
+```java
+tx.executeWithoutResult(s -> {
+    accounts.findById(id).orElseThrow();                                  // 1. load: 100.00
+    anotherRequestRuns("UPDATE account SET balance = 0 WHERE id = ?");    // 2. another request commits
+    Account locked = accounts.lockAllInIdOrder(List.of(id)).getFirst();   // 3. SELECT ... FOR UPDATE
+    assertThat(locked.balance()).isEqualTo(Money.of("100.00", USD));      // 4. still the old balance
+
+    em.refresh(locked);                                                   // 5. reload
+    assertThat(locked.balance()).isEqualTo(Money.of("0.00", USD));
+});
+```
+
+**Dirty checking** (also tested): `accounts.findById(id).orElseThrow().credit(...)` inside a transaction saves the new balance without any `save()` call.
+
+**One more lesson from the lab:** by default Hibernate's UPDATE writes **every** column. The app's database role may only update `balance`, `status` and `version`, so the first real transfer failed with *permission denied*. Marking fixed columns `@Column(updatable = false)` fixed it.
+
+## When you DON'T need this
+Read-only screens that don't decide anything based on the value can read without locks.
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "One object per row per transaction: consistent within your code.",
+    "Dirty checking removes boilerplate save calls.",
+  ]}
+  cons={[
+    "The cached copy can be older than the row you just locked.",
+    "Changes save implicitly, even ones you didn't mean to keep.",
+    "Default UPDATEs write all columns.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'ORM pitfalls', href: '/docs/architecture/orm-pitfalls', summary: 'The general traps of mapping objects to tables.' },
+    { name: 'Lost updates and locks', href: '/docs/sql/lost-update-and-locks', summary: 'The SQL-level race the lock protects against.' },
+  ]}
+/>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "Which order is safe for a transfer?",
+    options: [
+      { label: "Find ids, lock and load the accounts, then check the balance", description: "The first load happens under the lock.", correct: true },
+      { label: "Load the accounts, check the balance, then lock them", description: "The check uses a copy that may already be stale." }
+    ]
+  }
+]} />

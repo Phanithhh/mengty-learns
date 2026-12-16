@@ -1,0 +1,132 @@
+---
+title: The Spring MVC request lifecycle
+description: What happens between the HTTP request and your database query - filters, DispatcherServlet, controller, service, transaction - and where errors are handled.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: concept
+type: explanation
+level: intermediate
+tags: [spring, mvc, http, interview]
+tested_with:
+  spring-boot: "4.2.0"
+cards:
+  - q: "What runs before your controller in a Spring MVC app?"
+    a: "Servlet filters, including the Spring Security filter chain, then the DispatcherServlet, which finds the handler and binds and validates arguments."
+  - q: "Where should a transaction start: controller or service?"
+    a: "In the service. The controller handles HTTP; the service owns the business operation and its transaction."
+  - q: "What turns an exception into an HTTP response?"
+    a: "An @ExceptionHandler, usually in one @RestControllerAdvice."
+  - q: "What does a 401 from Spring Security tell you about your controller?"
+    a: "It never ran. The security filters stopped the request first."
+related:
+  - foundations/networking-basics
+  - spring/security-filter-chain
+  - spring/validation-and-problem-details
+sources:
+  - title: "Spring Framework: DispatcherServlet"
+    url: https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-servlet.html
+  - title: "Spring Security: Architecture"
+    url: https://docs.spring.io/spring-security/reference/servlet/architecture.html
+---
+
+## TL;DR
+A request passes **filters** (security), the **DispatcherServlet** (routing, binding, validation), your **controller**, a **transactional service**, then the database.
+Errors travel back up to **one exception handler**, which writes the response.
+
+## Intent
+<Intent>
+Know which layer runs which check, so you can tell from a status code where to look.
+</Intent>
+
+## Problem
+"I get a 401 but my controller has no security code." "My validation message is ignored." Both questions have the same answer: an earlier layer answered first.
+
+## Solution
+
+| Layer | Does | Can answer with |
+|---|---|---|
+| Nginx / gateway | TLS, rate limit, body size | 413, 429 |
+| Security filter chain | Checks the token and URL rules | 401, 403 |
+| DispatcherServlet | Finds the handler, reads JSON, validates | 400, 404, 405 |
+| Controller | Maps HTTP to a command | Rarely errors itself |
+| Service (`@Transactional`) | Business rules, locks, writes | Throws domain errors → 404, 422 |
+| Exception handler | Turns errors into problem details | Any status |
+
+## Real-world analogy
+<Analogy>
+A bank branch: the guard checks your ID at the door (filters), the reception desk sends you to the right counter (DispatcherServlet), and the teller does the work (service). A complaint goes back through one desk (exception handler).
+</Analogy>
+
+## ▶ Flow: watch it work
+<Flow
+  id="spring-request-lifecycle"
+  title="POST /api/v1/transfers through Spring"
+  nodes={[
+    { id: 'client', label: 'Mobile app', subtitle: 'Bearer token', icon: 'user', category: 'client', rank: 0, order: 0 },
+    { id: 'filters', label: 'Security filters', subtitle: 'JWT, URL rules', icon: 'gateway', category: 'edge', rank: 1, order: 0 },
+    { id: 'dispatch', label: 'DispatcherServlet', subtitle: 'Route, bind, validate', icon: 'service', category: 'network', rank: 2, order: 0 },
+    { id: 'ctrl', label: 'Controller', subtitle: 'TransferController', icon: 'class', category: 'service', rank: 3, order: 0 },
+    { id: 'svc', label: 'Service', subtitle: '@Transactional + SQL', icon: 'class', category: 'service', rank: 4, order: 0 },
+  ]}
+  steps={[
+    { edge: 'client->filters', title: 'Check the token', text: 'No valid token: 401 here. Wrong role: 403 here.', label: 'JWT' },
+    { edge: 'filters->dispatch', title: 'Route and validate', text: 'JSON is read and @Valid checks run. Bad input: 400.', label: 'bind' },
+    { edge: 'dispatch->ctrl', title: 'Build the command', text: 'The controller takes the caller from the token, not the body.', label: 'call' },
+    { edge: 'ctrl->svc', title: 'Run in a transaction', text: 'The proxy opens a transaction; the service locks rows, writes the ledger, commits.', label: 'BEGIN' },
+    { edge: 'svc->ctrl', title: 'Return the receipt', text: 'On a domain error the transaction rolls back and an exception goes up instead.', kind: 'response', label: 'receipt' },
+    { edge: 'ctrl->dispatch', title: 'Write JSON', text: 'Jackson writes the body; the exception handler would write a problem instead.', kind: 'response', label: '201' },
+    { edge: 'dispatch->filters', title: 'Back through filters', text: 'Filters can still add headers on the way out.', kind: 'response', label: 'response' },
+    { edge: 'filters->client', title: '201 Created', text: 'The app receives the transfer receipt.', kind: 'response', label: '201' },
+  ]}
+/>
+
+## Code
+The controller stays thin: HTTP in, command out (`TransferController`):
+
+```java
+@PostMapping
+ResponseEntity<TransferView> create(
+        @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 100) String key,
+        @Valid @RequestBody TransferRequest body,
+        @AuthenticationPrincipal Jwt token) {
+    var command = new TransferCommand(key, body.fromAccountId(), body.toAccountNo(),
+            Money.of(body.amount(), body.currency()));
+    var caller = new Caller(token.getSubject(), token.getClaimAsString("acr"));   // who: from the token only
+    TransferReceipt receipt = useCase.execute(command, caller);
+    return ResponseEntity.created(URI.create("/api/v1/transfers/" + receipt.id())).body(TransferView.of(receipt));
+}
+```
+
+## When you DON'T need this
+You rarely touch filters or the DispatcherServlet directly. Knowing the order is what matters.
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "Each layer has one job, and checks happen before business code runs.",
+    "One handler gives every error the same shape.",
+  ]}
+  cons={[
+    "Many layers make a first debug slow until you know the order.",
+    "Logic placed in the wrong layer (rules in controllers) gets duplicated.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'Security filter chain', href: '/docs/spring/security-filter-chain', summary: 'The first layer: 401 vs 403.' },
+    { name: 'Validation and problem details', href: '/docs/spring/validation-and-problem-details', summary: 'The 400 and 422 responses and their shape.' },
+  ]}
+/>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "A request gets 401 and your controller's log line never appears. Where is the problem?",
+    options: [
+      { label: "In the security filters: token missing, expired or from the wrong issuer", description: "Filters run before the DispatcherServlet.", correct: true },
+      { label: "In the controller's @Valid check", description: "Validation failures are 400 and happen later." }
+    ]
+  }
+]} />
