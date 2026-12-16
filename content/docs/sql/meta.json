@@ -1,5 +1,15 @@
 {
   "title": "SQL",
   "icon": "sql",
-  "pages": []
+  "pages": [
+    "joins-and-grouping",
+    "window-functions",
+    "constraints-and-schema",
+    "reading-explain",
+    "lost-update-and-locks",
+    "deadlocks",
+    "keyset-pagination",
+    "oracle-for-postgres-users",
+    "ten-banking-queries"
+  ]
 }

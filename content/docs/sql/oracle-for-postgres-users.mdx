@@ -1,0 +1,104 @@
+---
+title: Oracle for PostgreSQL users
+description: The Oracle SQL differences you meet first in a bank, and a first PL/SQL procedure.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: cheatsheet
+type: reference
+level: intermediate
+tags: [sql, oracle, plsql, postgresql]
+cards:
+  - q: "In Oracle, is an empty string the same as NULL?"
+    a: "Yes. '' is treated as NULL in Oracle, unlike PostgreSQL."
+  - q: "How do you get the first 10 rows in modern Oracle?"
+    a: "FETCH FIRST 10 ROWS ONLY (Oracle 12c and later). Older code uses ROWNUM."
+  - q: "Which isolation levels does Oracle offer?"
+    a: "Read Committed (default) and Serializable. There is no Repeatable Read."
+related:
+  - sql/window-functions
+  - sql/ten-banking-queries
+  - sql/lost-update-and-locks
+sources:
+  - title: "Oracle Database SQL Language Reference"
+    url: https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/
+  - title: "Oracle Database PL/SQL Language Reference"
+    url: https://docs.oracle.com/en/database/oracle/oracle-database/26/lnpls/
+---
+
+## TL;DR
+Most SQL you know works in Oracle. Watch types, `''` being `NULL`, row limits, and sequences. Business logic often lives in **PL/SQL** packages.
+The snippets on this page were **not run**; the lab uses PostgreSQL only.
+
+## Differences that bite first
+
+| Topic | PostgreSQL | Oracle |
+|---|---|---|
+| Text | `text`, `varchar(n)` | `VARCHAR2(n)` |
+| Exact money | `numeric(19,2)` | `NUMBER(19,2)` |
+| Empty string | `''` is a value | `''` is `NULL` |
+| First n rows | `LIMIT 10` | `FETCH FIRST 10 ROWS ONLY` (12c+); older: `ROWNUM <= 10` |
+| Auto id | `GENERATED ALWAYS AS IDENTITY` | Same syntax (12c+); older code uses sequences and triggers |
+| Null default | `COALESCE(a, b)` | `COALESCE` or `NVL(a, b)` |
+| Upsert | `INSERT ... ON CONFLICT` | `MERGE INTO ... USING ...` |
+| Isolation | Read Committed, Repeatable Read, Serializable | Read Committed, Serializable |
+| Row lock | `FOR UPDATE [NOWAIT \| SKIP LOCKED]` | Same |
+| Date arithmetic | `now() - interval '90 days'` | `SYSTIMESTAMP - INTERVAL '90' DAY` |
+
+## Exercise 6 in Oracle (second-highest transfer per customer)
+
+```sql
+SELECT full_name, amount
+FROM (
+  SELECT c.full_name, t.amount,
+         DENSE_RANK() OVER (PARTITION BY t.requested_by ORDER BY t.amount DESC) AS place
+  FROM transfer t JOIN customer c ON c.id = t.requested_by
+)
+WHERE place = 2;
+```
+
+Window functions are almost identical. Oracle doesn't accept `AS` before a table alias.
+
+## A first PL/SQL procedure (not run)
+
+```sql
+CREATE OR REPLACE PROCEDURE debit_account (
+  p_account_id IN  account.id%TYPE,
+  p_amount     IN  NUMBER
+) AS
+  v_rows PLS_INTEGER;
+BEGIN
+  IF p_amount <= 0 THEN
+    RAISE_APPLICATION_ERROR(-20001, 'Amount must be greater than zero');
+  END IF;
+
+  UPDATE account
+     SET balance = balance - p_amount
+   WHERE id = p_account_id
+     AND status = 'ACTIVE'
+     AND balance >= p_amount;
+  v_rows := SQL%ROWCOUNT;
+
+  IF v_rows = 0 THEN
+    RAISE_APPLICATION_ERROR(-20002, 'Insufficient funds or account not active');
+  END IF;
+END debit_account;
+/
+```
+
+The rule is the same as the lab's PostgreSQL [exercise 10](/docs/sql/ten-banking-queries): one conditional update, and 0 rows means refused. The caller decides when to `COMMIT`.
+
+## Interview tips
+- Say which database you used, then name two differences from the table above.
+- `%TYPE` ties a variable to a column's type, so it follows schema changes.
+- Custom error numbers for `RAISE_APPLICATION_ERROR` are in -20000 to -20999.
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "A column allows NULL. You insert '' in Oracle and query WHERE name = ''. How many rows come back?",
+    options: [
+      { label: "None: '' became NULL, and = never matches NULL", description: "Use IS NULL in Oracle.", correct: true },
+      { label: "One", description: "That is PostgreSQL's behaviour." }
+    ]
+  }
+]} />

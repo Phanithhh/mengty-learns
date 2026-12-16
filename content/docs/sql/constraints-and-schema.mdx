@@ -1,0 +1,128 @@
+---
+title: Constraints and schema design for money
+description: CHECK, UNIQUE, foreign keys, numeric and an append-only ledger as the last line of defence when application code is wrong.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: note
+type: how-to
+level: intermediate
+tags: [sql, postgresql, constraints, schema, banking]
+tested_with:
+  postgresql: "18 (postgres:18-alpine)"
+cards:
+  - q: "Why put rules like balance >= 0 in the database as well as in Java?"
+    a: "The database checks every write from every path: bugs, scripts, other services. Java checks only the paths that call it."
+  - q: "Which column type stores money exactly in PostgreSQL?"
+    a: "numeric(p,s), for example numeric(19,2). Never real or double precision."
+  - q: "How does MiniBank make the ledger append-only?"
+    a: "A trigger rejects UPDATE and DELETE, and the app's database role has only SELECT and INSERT on it."
+  - q: "What protects against paying the same request twice at the database level?"
+    a: "UNIQUE (requested_by, idempotency_key) on the transfer table."
+related:
+  - architecture/normalization-vs-denormalization
+  - banking/double-entry-ledger
+  - banking/idempotency-keys
+sources:
+  - title: "PostgreSQL docs: Constraints"
+    url: https://www.postgresql.org/docs/current/ddl-constraints.html
+  - title: "PostgreSQL docs: Numeric types"
+    url: https://www.postgresql.org/docs/current/datatype-numeric.html
+  - title: "PostgreSQL docs: Privileges"
+    url: https://www.postgresql.org/docs/current/ddl-priv.html
+---
+
+## TL;DR
+Write the rules that must **never** break into the schema: `numeric` for money, `CHECK` for ranges, `UNIQUE` for "only once", foreign keys for links.
+Then make history **append-only** with a trigger and a restricted database role.
+
+<YouWillLearn items={[
+  "Turn business rules into constraints",
+  "Make a ledger nobody can edit",
+  "Give the app the smallest database rights",
+]} />
+
+## Why it matters
+Code has bugs, and people run scripts. Constraints are the check that still holds when both go wrong.
+The general normal-form rules are in [normalization](/docs/architecture/normalization-vs-denormalization); this page is about money.
+
+## Mental model
+**Application checks give good error messages. Database checks give guarantees.** Use both.
+
+## Do it
+From the lab's migration `V1__schema.sql`:
+
+```sql
+CREATE TABLE account (
+  id          uuid PRIMARY KEY,
+  account_no  text NOT NULL UNIQUE,
+  customer_id uuid REFERENCES customer(id),
+  kind        text NOT NULL CHECK (kind IN ('CUSTOMER', 'INTERNAL')),
+  currency    text NOT NULL CHECK (currency IN ('USD', 'KHR')),
+  balance     numeric(19,2) NOT NULL DEFAULT 0,
+  status      text NOT NULL CHECK (status IN ('ACTIVE', 'FROZEN', 'CLOSED')),
+  version     bigint NOT NULL DEFAULT 0,
+  CHECK (kind = 'INTERNAL' OR balance >= 0),                 -- last line of defence against overdrafts
+  CHECK ((kind = 'CUSTOMER') = (customer_id IS NOT NULL)),
+  CHECK (currency <> 'KHR' OR balance = trunc(balance))      -- riel has no decimals here
+);
+
+CREATE TABLE transfer (
+  -- ...
+  amount numeric(19,2) NOT NULL CHECK (amount > 0),
+  CHECK (from_account_id <> to_account_id),
+  UNIQUE (requested_by, idempotency_key)                     -- the real guarantee against double payment
+);
+```
+
+Tested: `UPDATE account SET balance = -1` fails with *violates check constraint*.
+
+**Append-only history** (`V2__controls.sql`):
+
+```sql
+CREATE FUNCTION refuse_change() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION '% is append-only', TG_TABLE_NAME;
+END $$;
+CREATE TRIGGER ledger_append_only BEFORE UPDATE OR DELETE ON ledger_entry
+  FOR EACH ROW EXECUTE FUNCTION refuse_change();
+```
+
+**Least privilege** (`V3__app_role.sql`). The app can add history but not change it, and can update only the columns it must:
+
+```sql
+GRANT SELECT, INSERT ON ledger_entry, audit_event TO minibank_app;
+GRANT UPDATE (balance, status, version) ON account TO minibank_app;
+```
+
+Tested: as `minibank_app`, `DELETE FROM audit_event` fails with *permission denied for table audit_event*.
+This also caught a real bug: Hibernate's default `UPDATE` writes every column. See [JPA persistence context](/docs/spring/jpa-persistence-context).
+
+## Gotchas
+- **`TRUNCATE` skips row triggers.** The table owner can still empty the table; keep the owner role away from the app.
+- **Adding a constraint to a big table** scans it and can block writes. Add `NOT VALID`, then `VALIDATE CONSTRAINT` later.
+- **Enum-like `CHECK` lists** need a migration to add a value. That is often what you want for status fields.
+- **Error messages from constraints are not user-friendly.** Check in Java first, and let the constraint catch what slipped through.
+
+## Production checklist
+- [ ] Money columns are `numeric`, with the scale your currencies need
+- [ ] Every "must never" rule has a `CHECK`, `UNIQUE` or foreign key
+- [ ] Ledger and audit tables reject `UPDATE` and `DELETE`
+- [ ] The app connects with a role that can't change history or alter tables
+- [ ] Migrations run as a separate owner role
+
+<KeyTakeaways items={[
+  "Constraints are guarantees; Java checks are messages.",
+  "UNIQUE is how 'only once' is enforced under concurrency.",
+  "Append-only tables plus a restricted role make history trustworthy.",
+]} />
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "Two requests with the same idempotency key arrive at the same millisecond. Both pass the Java 'already exists?' check. What stops a double payment?",
+    options: [
+      { label: "The UNIQUE constraint: the second insert fails", description: "Only the database sees both requests at once.", correct: true },
+      { label: "The Java check", description: "Both requests checked before either inserted." }
+    ]
+  }
+]} />

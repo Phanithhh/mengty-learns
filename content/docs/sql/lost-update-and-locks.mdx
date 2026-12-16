@@ -1,0 +1,156 @@
+---
+title: Lost updates and row locks
+description: Two sessions overdraw an account, then four fixes compared, each run against real PostgreSQL in the MiniBank lab.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: concept
+type: explanation
+level: intermediate
+tags: [sql, postgresql, locking, concurrency, banking, interview]
+tested_with:
+  postgresql: "18 (postgres:18-alpine)"
+cards:
+  - q: "How does a lost update happen under Read Committed?"
+    a: "Two sessions read the same balance, both compute a new value in code, and the second write overwrites the first."
+  - q: "Why is UPDATE ... SET balance = balance - x WHERE id = ? AND balance >= x safe?"
+    a: "The second session waits for the row lock, then re-checks the WHERE on the new value. If the money is gone, it updates 0 rows."
+  - q: "What does SELECT ... FOR UPDATE do?"
+    a: "It locks the selected rows until the transaction ends. Other writers and other FOR UPDATE readers wait."
+  - q: "What happens in Repeatable Read when another session changed your row first?"
+    a: "Your UPDATE fails with SQLSTATE 40001. The application must retry the whole transaction."
+related:
+  - architecture/transactions-isolation
+  - sql/deadlocks
+  - banking/safe-money-transfer
+sources:
+  - title: "PostgreSQL docs: Transaction isolation"
+    url: https://www.postgresql.org/docs/current/transaction-iso.html
+  - title: "PostgreSQL docs: Explicit locking"
+    url: https://www.postgresql.org/docs/current/explicit-locking.html
+  - title: "PostgreSQL docs: SELECT (locking clause)"
+    url: https://www.postgresql.org/docs/current/sql-select.html
+---
+
+## TL;DR
+Read the balance, compute in code, write it back: under the default **Read Committed**, a second session can overwrite the first. In the lab, 130 left a 100 account and 50 remained.
+Fix it with a **conditional atomic UPDATE**, **`SELECT ... FOR UPDATE`**, a **version column**, or **Repeatable Read + retry**.
+
+## Intent
+<Intent>
+Make "check the balance, then take the money" one safe step, even when two requests arrive at once.
+</Intent>
+
+## Problem
+The test `readThenWriteLosesAnUpdate` opens two real sessions on an account holding 100.00:
+
+1. A reads 100. B reads 100.
+2. A writes 100 − 80 = 20 and commits.
+3. B writes 100 − 50 = 50 and commits.
+
+Result: **50.00**. Both withdrawals succeeded and 130 left a 100 account. Nothing raised an error.
+
+## Solution
+
+| Fix | How | Use when |
+|---|---|---|
+| Atomic conditional update | `UPDATE ... SET balance = balance - $1 WHERE id = $2 AND balance >= $1` | One row, simple rule |
+| Pessimistic lock | `SELECT ... FOR UPDATE`, check in code, then update | Several rows or complex rules (a transfer) |
+| Optimistic version | `UPDATE ... WHERE id = $1 AND version = $2`; 0 rows → retry | Conflicts are rare, or an edit spans user think time |
+| Repeatable Read | Second writer gets `40001` | You already have a retry loop |
+
+MiniBank's transfer uses `FOR UPDATE` in id order, plus a `@Version` column as a second guard. Isolation levels in general are covered in [transactions and isolation](/docs/architecture/transactions-isolation).
+
+## Real-world analogy
+<Analogy>
+Two tellers look up the same balance on screen, each hands out cash, and each types the new balance. The last one typed wins. A row lock is the teller putting a "busy" card on the account until they finish.
+</Analogy>
+
+## ▶ Flow: watch it work
+<Flow
+  id="lost-update-and-locks"
+  title="Overdraft by race, then the safe update"
+  variants={[
+    {
+      id: 'race',
+      label: 'Read, then write',
+      nodes: [
+        { id: 'a', label: 'Session A', subtitle: 'Withdraw 80', icon: 'pod', category: 'service', rank: 0, order: 0 },
+        { id: 'b', label: 'Session B', subtitle: 'Withdraw 50', icon: 'pod', category: 'service', rank: 0, order: 1 },
+        { id: 'row', label: 'Account row', subtitle: 'balance 100.00', icon: 'db', category: 'data', rank: 1, order: 0, variant: 'problem' },
+      ],
+      steps: [
+        { edge: 'a->row', title: 'A reads 100', text: 'Plain SELECT takes no lock.', label: 'SELECT' },
+        { edge: 'b->row', title: 'B reads 100', text: 'B sees the same balance.', label: 'SELECT' },
+        { edge: 'a->row', title: 'A writes 20', text: 'A sets balance = 20 and commits.', label: 'SET 20' },
+        { edge: 'b->row', title: 'B writes 50', text: 'B sets balance = 50 and commits. 130 left a 100 account.', kind: 'error', label: 'SET 50' },
+      ],
+    },
+    {
+      id: 'safe',
+      label: 'Conditional update',
+      nodes: [
+        { id: 'a', label: 'Session A', subtitle: 'Withdraw 80', icon: 'pod', category: 'service', rank: 0, order: 0 },
+        { id: 'b', label: 'Session B', subtitle: 'Withdraw 50', icon: 'pod', category: 'service', rank: 0, order: 1 },
+        { id: 'row', label: 'Account row', subtitle: 'balance 100.00', icon: 'db', category: 'data', rank: 1, order: 0 },
+      ],
+      steps: [
+        { edge: 'a->row', title: 'A updates, locks row', text: 'balance >= 80 holds; balance becomes 20. Row locked.', label: '1 row' },
+        { edge: 'b->row', title: 'B waits', text: 'B needs the same row lock and waits for A.', label: 'waits' },
+        { edge: 'row->a', title: 'A commits', text: 'The lock is released.', kind: 'response', label: 'COMMIT' },
+        { edge: 'row->b', title: 'B re-checks: 0 rows', text: '20 >= 50 is false on the new value. Nothing changes.', kind: 'response', label: '0 rows' },
+      ],
+    },
+  ]}
+/>
+
+## Code
+From `SqlLessonsTest`, with two real JDBC sessions. The test checks that B **waits**, then updates **0 rows**, leaving 20.00:
+
+```java
+String sql = "UPDATE account SET balance = balance - ? WHERE id = ? AND balance >= ?";
+assertThat(run(a, sql, eighty, id, eighty)).isEqualTo(1);
+var waiting = CompletableFuture.supplyAsync(() -> run(b, sql, fifty, id, fifty));   // commit omitted
+Thread.sleep(300);
+assertThat(waiting).isNotDone();      // B waits for A's row lock
+a.commit();
+assertThat(waiting.get()).isZero();   // then re-checks the condition and changes nothing
+```
+
+Repeatable Read, same race: B's update fails with `SQLSTATE 40001`, also tested.
+
+## When you DON'T need this
+Read-only screens, and rows only one request ever writes (such as a new transfer row), need no extra locking.
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "Atomic updates are fast and need no extra code.",
+    "FOR UPDATE handles multi-row rules such as transfers.",
+    "Version columns turn a silent bug into a visible error.",
+  ]}
+  cons={[
+    "Locks make hot accounts a queue.",
+    "Locking several rows in different orders can deadlock.",
+    "Repeatable Read and versions need retry code.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'Deadlocks', href: '/docs/sql/deadlocks', summary: 'What happens when two transfers lock two accounts in opposite order.' },
+    { name: 'Safe money transfer', href: '/docs/banking/safe-money-transfer', summary: 'The full transfer built on these locks, tested with 100 parallel requests.' },
+  ]}
+/>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "Two sessions run UPDATE account SET balance = balance - 50 WHERE id = 1 AND balance >= 50 on a balance of 60. What is the result?",
+    options: [
+      { label: "One updates 1 row (balance 10); the other updates 0 rows", description: "The second waits, then re-checks on the new value.", correct: true },
+      { label: "Both succeed and the balance is -40", description: "The WHERE is re-evaluated after the wait." },
+      { label: "Both fail with a deadlock", description: "One row in one order can't deadlock." }
+    ]
+  }
+]} />
