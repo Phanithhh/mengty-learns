@@ -9,7 +9,7 @@ tested_with:
   java: "25"
   typescript: "7.0.2"
 status: stable
-updated: "2026-11-27"
+updated: "2026-12-16"
 verified: "2026-11-27"
 cards:
   - q: "What is the defining structural trait of the Proxy pattern?"
@@ -31,6 +31,8 @@ sources:
     url: https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Proxy
   - title: "key-learning: proxy pattern (author's notes)"
     url: https://github.com/limme-learning/key-learning/blob/main/software-design/03-design-patterns/05-proxy-pattern.md
+  - title: "Gamma, Helm, Johnson, Vlissides: Design Patterns: Elements of Reusable Object-Oriented Software (Addison-Wesley, 1994)"
+    url: https://www.informit.com/store/design-patterns-elements-of-reusable-object-oriented-9780201633610
 ---
 
 ## TL;DR
@@ -51,10 +53,22 @@ The **Proxy** pattern wraps a service behind the **same interface** to control a
 - Why does self-invocation skip `@Transactional`? `this.method()` doesn't go through the proxy.
 - What is a Hibernate lazy proxy? A placeholder that loads the row on first access.
 
+### Junior answer vs senior answer
+
+**Question:** "What is a proxy, and where have you seen one?"
+
+| Junior answer | Senior answer |
+|---|---|
+| "An object that calls another object." | "A stand-in with the same interface that decides whether and how the call reaches the real object: security, caching, lazy loading or transactions." |
+| "Spring uses proxies somewhere." | "`@Transactional` is a proxy around my bean, so `this.method()` skips the transaction. I also wrote a proxy that checks the role before it reads cached exchange rates." |
+
 ## 1. Intent
 
+> "Provide a surrogate or placeholder for another object to control access to it."
+> — Gamma, Helm, Johnson, Vlissides, *Design Patterns* (1994)
+
 <Intent>
-Provide a surrogate or placeholder for another object to control access to it, without changing the interface clients use.
+Put a stand-in with the **same interface** in front of the real object, and let it decide when and how the real object is called.
 </Intent>
 
 ## 2. Problem
@@ -115,6 +129,8 @@ Think of a **reverse proxy** (like Nginx or Envoy) sitting in front of an intern
   ]}
 />
 
+The Flow shows the TypeScript version; the Java tab below is the same idea for a bank.
+
 ## 6. Structure
 
 <Diagram
@@ -135,6 +151,83 @@ Think of a **reverse proxy** (like Nginx or Envoy) sitting in front of an intern
 
 ## 7. Code
 
+The Java tab is a hand-written protection and caching proxy for exchange rates. The next section shows how Spring builds proxies for you at runtime.
+
+<Tabs items={['Java (bank)', 'TypeScript']}>
+  <Tab value="Java (bank)">
+```java
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+record Caller(String userId, Set<String> roles) {}
+
+interface ExchangeRateService {
+    BigDecimal rate(String currencyPair, Caller caller);
+}
+
+class RateAccessDeniedException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+
+    RateAccessDeniedException(String message) {
+        super(message);
+    }
+}
+
+class RealExchangeRateService implements ExchangeRateService {
+    @Override
+    public BigDecimal rate(String currencyPair, Caller caller) {
+        return new BigDecimal("4100.00");
+    }
+}
+
+class ExchangeRateProxy implements ExchangeRateService {
+    private record CachedRate(BigDecimal value, Instant expiresAt) {}
+
+    private final ExchangeRateService target;
+    private final Duration ttl;
+    private final Clock clock;
+    private final Map<String, CachedRate> cache = new ConcurrentHashMap<>();
+
+    ExchangeRateProxy(ExchangeRateService target, Duration ttl, Clock clock) {
+        this.target = Objects.requireNonNull(target);
+        this.ttl = Objects.requireNonNull(ttl);
+        this.clock = Objects.requireNonNull(clock);
+    }
+
+    @Override
+    public BigDecimal rate(String currencyPair, Caller caller) {
+        // Check the role before the cache, or a cache hit would skip the check.
+        if (!caller.roles().contains("RATE_VIEWER")) {
+            throw new RateAccessDeniedException(caller.userId() + " may not read exchange rates");
+        }
+        Instant now = clock.instant();
+        CachedRate hit = cache.get(currencyPair);
+        if (hit != null && now.isBefore(hit.expiresAt())) {
+            return hit.value();
+        }
+        BigDecimal fresh = target.rate(currencyPair, caller);
+        cache.put(currencyPair, new CachedRate(fresh, now.plus(ttl)));
+        return fresh;
+    }
+}
+
+class RateWiring {
+    static ExchangeRateService rates() {
+        return new ExchangeRateProxy(new RealExchangeRateService(), Duration.ofMinutes(5), Clock.systemUTC());
+    }
+}
+```
+
+The teller screen only sees `ExchangeRateService`. The `Clock` parameter lets a unit test move time forward and check that the cache expires.
+
+  </Tab>
+  <Tab value="TypeScript">
 ```ts
 export interface Actor {
   id: string;
@@ -180,6 +273,8 @@ export class ProtectedCachedSecretsProxy implements SecretsReader {
   }
 }
 ```
+  </Tab>
+</Tabs>
 
 ### Proxy in Java and Spring (interview favourite)
 
@@ -227,6 +322,8 @@ Inside a bean, `this.save()` calls the real object, not the proxy. So a `@Transa
 </Callout>
 
 Hibernate uses proxies too: a lazy `@ManyToOne` field holds a proxy that loads the row on first access. Touch it after the session closes and you get `LazyInitializationException`.
+
+**How Spring builds and runs these proxies** (advisors, the auto-proxy creator, the interceptor chain, `@Order`): see [Spring: Proxies and AOP](/docs/spring/proxies-and-aop).
 
 <Callout title="Say it in an interview">
 "A proxy has the same interface as the real object and controls access to it. Spring's `@Transactional` is a proxy: it opens the transaction, calls my method, then commits or rolls back. That's why self-invocation skips the transaction."
@@ -308,6 +405,24 @@ Hibernate uses proxies too: a lazy `@ManyToOne` field holds a proxy that loads t
   ]}
 />
 
+## Practice: solve it, then explain it
+
+**Problem.** The teller app shows the USD/KHR rate on every screen, so it asks for the rate thousands of times a minute. The treasury system is slow and changes rates only every 5 minutes.
+Only staff with the `RATE_VIEWER` role may see rates, and the treasury team does not want to change its code.
+
+1. Which pattern fits, and why not put the cache inside the treasury client?
+2. In the proxy, does the role check come before or after the cache lookup?
+3. How would you explain your design in 30 seconds?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. A protection and caching **Proxy**. It implements `ExchangeRateService`, so the teller app does not change. The treasury client stays focused on fetching rates, and the cache rule lives in one place.
+2. Before. If the cache came first, a user without the role would get a cached rate and skip the check.
+3. "I put a proxy with the same interface in front of the rate service. It checks the role first, then returns a cached rate for up to 5 minutes, and only calls treasury on a miss. I inject a `Clock` so a unit test can prove the cache expires."
+
+</details>
+
 ## 12. Check yourself
 
 <Quiz
@@ -315,7 +430,7 @@ Hibernate uses proxies too: a lazy `@ManyToOne` field holds a proxy that loads t
     {
       question: "What must be true for a Proxy to be transparent to its callers?",
       options: [
-        { label: "It must inherit from a global EventEmitter", description: "EventEmitter inheritance is unrelated to Proxy transparency." },
+        { label: "It must extend the real class", description: "Wrong. A CGLIB proxy does subclass, but a JDK proxy or a hand-written proxy only implements the interface. Same interface is the rule." },
         { label: "It must implement the same interface as the RealSubject it wraps", description: "Implementing the same interface lets callers swap the real service for the proxy without changing call sites.", correct: true },
         { label: "It must expose a different method name for cached calls", description: "Changing method names breaks transparency and turns it into an Adapter." },
       ],
@@ -334,6 +449,14 @@ Hibernate uses proxies too: a lazy `@ManyToOne` field holds a proxy that loads t
         { label: "Verifying that the denied path rejects the call without invoking the underlying target service", description: "Testing both allowed and denied paths ensures unauthorized callers never reach the wrapped service.", correct: true },
         { label: "Verifying that the Proxy has at least 10 methods", description: "Interfaces should stay small and focused." },
         { label: "Verifying that the Proxy bypasses authentication in production", description: "Authentication must never be bypassed in production." },
+      ],
+    },
+    {
+      question: "LoggingClient and ExchangeRateProxy both implement the interface of the object they wrap. What is the real difference?",
+      options: [
+        { label: "Intent: a Decorator adds behaviour and always calls the inner object; a Proxy controls whether and how the real object is called", description: "Right. The structure is almost the same, so interviewers expect you to name the intent.", correct: true },
+        { label: "A Proxy must be generated at runtime; a Decorator is written by hand", description: "Wrong. You can write a Proxy by hand, as in the Java tab. Spring generating proxies is one way, not the definition." },
+        { label: "A Decorator changes the method signatures; a Proxy keeps them", description: "Wrong. Both keep the same signatures. Changing the interface is what an Adapter does." },
       ],
     },
   ]}

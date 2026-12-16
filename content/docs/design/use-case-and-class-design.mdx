@@ -1,29 +1,34 @@
 ---
 title: Use-Case Analysis & Class Design
-description: Turn ambiguous product requests into clear use cases (actor, goal, preconditions, main and exception flows) and cohesive domain classes with real behavior.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Turn unclear product requests into clear use cases, then into small Java classes that own their rules. Includes a step-by-step low-level design interview method and a worked ATM withdrawal example.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: note
 type: how-to
 level: beginner
-tags: [design, oop, use-cases, domain-modeling, typescript]
+tags: [design, oop, use-cases, domain-modeling, low-level-design, java, typescript, interview]
 tested_with:
+  java: "25"
   typescript: "7.0.2"
 cards:
   - q: "What are the core sections of a well-written use case?"
-    a: "Primary actor, goal, preconditions, main (happy) flow, alternative/exception flows, and postconditions."
-  - q: "Why should alternative and exception flows be written alongside the happy path?"
-    a: "Most production bugs, permission gaps, and QA edge cases live in failure and boundary paths—not the happy path."
+    a: "Primary actor, goal, preconditions, main success scenario, extensions (alternative and failure flows) and postconditions."
+  - q: "Why write the failure flows next to the happy path?"
+    a: "Most production bugs, permission gaps and QA edge cases live in failure and boundary paths, not in the happy path."
   - q: "What is an Anemic Domain Model?"
-    a: "Classes that hold only public fields/getters/setters while all validation and business rules sit outside in procedural service scripts."
-  - q: "How do you move from a use case to initial class design?"
-    a: "Extract domain nouns as candidate entities/value objects, map verbs to methods on the object owning that data, and place interfaces at external I/O boundaries."
+    a: "Classes with only fields, getters and setters, while every rule sits outside in service classes. Callers can put the object into an invalid state."
+  - q: "What are the steps of a low-level design (class design) interview?"
+    a: "Clarify requirements and use cases, list nouns and verbs, assign responsibilities, define relationships, draw a small class diagram, walk through one use case, then discuss extensions and trade-offs."
+  - q: "In the ATM design, what happens if the cash dispenser fails after the account was debited?"
+    a: "The ATM reverses the debit (credits the amount back) and returns a result that says the withdrawal failed and was reversed."
 related:
   - design/oop-pillars
   - design/solid
   - design/state-machines
   - process/prd-and-user-stories
 sources:
+  - title: "Alistair Cockburn: Writing Effective Use Cases"
+    url: https://www.informit.com/store/writing-effective-use-cases-9780201702255
   - title: "Martin Fowler: Anemic Domain Model"
     url: https://martinfowler.com/bliki/AnemicDomainModel.html
   - title: "key-learning: use-case analysis (author's notes)"
@@ -33,13 +38,16 @@ sources:
 ---
 
 ## TL;DR
-Before writing code for a non-trivial workflow, capture a **use case** (actor, preconditions, main flow, exception flows, postconditions), then extract **nouns** into cohesive domain classes that own their own invariants rather than anemic data bags.
+Before you code a workflow, write a **use case**: actor, preconditions, main flow, failure flows and postconditions.
+Then turn its **nouns into classes** and its **verbs into methods**. Each class owns its own rules.
+In a design interview, follow the same steps out loud.
 
 ## Why it exists
-Jumping straight from a one-line ticket ("Cancel an invoice") to database tables leaves authorization, concurrency, and rollback behavior undefined. Each developer guesses differently, and QA discovers missing rules after implementation.
+A one-line ticket like "Cancel an invoice" leaves many questions open. Who may cancel? What if it is already paid? What do we record?
+If you jump straight to tables, each developer guesses differently. QA then finds the missing rules after the code is written.
 
 ## Mental model
-Use cases bridge **business intent** and **code structure**:
+Use cases connect **business intent** and **code structure**:
 
 <Diagram
   id="use-case-to-class"
@@ -59,22 +67,64 @@ Use cases bridge **business intent** and **code structure**:
 ## Do it
 
 ### Step 1: Write a lightweight use case
+Alistair Cockburn's *Writing Effective Use Cases* is the standard guide. He calls the happy path the **main success scenario** and the other paths **extensions**.
+
 Example: **Cancel Unpaid Invoice**
 - **Primary actor:** Operations Manager
-- **Preconditions:** User is authenticated and holds `invoice.cancel` permission; invoice exists.
-- **Main flow:**
-  1. Manager submits invoice ID and cancellation reason.
-  2. System checks permission and verifies invoice status is `ISSUED` (sent, not paid).
-  3. System transitions invoice to `CANCELLED`, records reason + timestamp, and emits an audit event.
-- **Exception flows:**
-  - *E1 (Unauthorized):* Return `403 Forbidden`; no state change.
-  - *E2 (Already paid):* Reject with `409 Conflict`. Money has moved, so this needs the separate **Refund Invoice** use case (`PAID → REFUNDED`).
-  - *E3 (Already cancelled or refunded):* Reject with `409 Conflict`.
-- **Postconditions:** Invoice status is `CANCELLED`; audit log entry persisted.
+- **Preconditions:** the user is logged in and has the `invoice.cancel` permission; the invoice exists.
+- **Main success scenario:**
+  1. The manager submits the invoice ID and a cancellation reason.
+  2. The system checks the permission and that the invoice status is `ISSUED` (sent, not paid).
+  3. The system changes the invoice to `CANCELLED`, records the reason and time, and writes an audit event.
+- **Extensions:**
+  - *E1 (not allowed):* return `403 Forbidden`; no state change.
+  - *E2 (already paid):* reject with `409 Conflict`. Money has moved, so this needs the separate **Refund Invoice** use case (`PAID → REFUNDED`).
+  - *E3 (already cancelled or refunded):* reject with `409 Conflict`.
+- **Postconditions:** the invoice status is `CANCELLED`; the audit entry is saved.
 
-### Step 2: Assign behavior to the object that owns the data
-Avoid putting every rule in a giant `InvoiceManager` while `Invoice` is just `{ id, status }`:
+### Step 2: Put the rule in the object that owns the data
+Don't put every rule in a giant `InvoiceManager` while `Invoice` is only an ID and a status:
 
+<Tabs items={['Java', 'TypeScript']}>
+  <Tab value="Java">
+```java
+import java.util.Objects;
+import java.util.Optional;
+
+enum InvoiceStatus { DRAFT, ISSUED, PAID, CANCELLED, REFUNDED }
+
+class Invoice {
+    private final String id;
+    private InvoiceStatus status;
+    private String cancelReason;
+
+    private Invoice(String id, InvoiceStatus status) {
+        this.id = Objects.requireNonNull(id, "id");
+        this.status = status;
+    }
+
+    static Invoice issued(String id) {
+        return new Invoice(id, InvoiceStatus.ISSUED);
+    }
+
+    String id() { return id; }
+    InvoiceStatus status() { return status; }
+    Optional<String> cancelReason() { return Optional.ofNullable(cancelReason); }
+
+    void cancel(String reason) {
+        if (status != InvoiceStatus.ISSUED) {
+            throw new IllegalStateException("Cannot cancel invoice in status " + status);
+        }
+        if (reason == null || reason.strip().length() < 5) {
+            throw new IllegalArgumentException("Cancellation reason must be at least 5 characters");
+        }
+        status = InvoiceStatus.CANCELLED;
+        cancelReason = reason.strip();
+    }
+}
+```
+  </Tab>
+  <Tab value="TypeScript">
 ```ts
 export class Invoice {
   private constructor(
@@ -103,36 +153,242 @@ export class Invoice {
   }
 }
 ```
+  </Tab>
+</Tabs>
+
+There is no `setStatus()`. The only way to cancel is `cancel()`, and it checks the rules. A controller can't skip them.
+
+## Low-level design (class design) interview method
+
+"Design an ATM" or "design a parking lot" is a **low-level design** (LLD) question. The interviewer wants classes and methods, not servers.
+Use the same seven steps every time, and say each step out loud.
+
+| Step | What you do | ATM example |
+|---|---|---|
+| 1. Clarify | Ask about requirements and use cases. Agree on what is in and out of scope | "Cash withdrawal only. No deposits. One currency." |
+| 2. Nouns and verbs | Nouns are candidate classes. Verbs are candidate methods | Nouns: card, account, ATM, cash. Verbs: verify PIN, debit, dispense |
+| 3. Responsibilities | **Who owns the data owns the rule** | `Account` owns the balance, so it checks for enough funds |
+| 4. Relationships | Decide has-a vs is-a. Put interfaces at the edges (hardware, network) | `Atm` has a `CashDispenser` and a `BankGateway` |
+| 5. Class diagram | Draw 5–7 boxes. No more | See the diagram below |
+| 6. Walk through | Trace one use case through your classes, including one failure | Withdraw $100; then the dispenser jams |
+| 7. Extend and trade off | Show how the design grows, and name what you chose not to do | Daily limit, receipts, more currencies |
+
+### Worked example: ATM cash withdrawal
+
+**Step 1: the use case.**
+- **Primary actor:** card holder. **Goal:** get cash from their account.
+- **Preconditions:** the card is valid and linked to an account.
+- **Main success scenario:** insert card → enter PIN → enter amount → bank debits the account → ATM dispenses cash → result "approved".
+- **Extensions:** wrong PIN; not enough funds; ATM has no cash; the dispenser fails **after** the debit, so the debit must be reversed.
+
+**Steps 2–5: classes and diagram.**
+
+<Diagram
+  id="lld-atm-withdrawal"
+  ariaLabel="Atm reads a Card, uses the BankGateway and CashDispenser interfaces, and returns a WithdrawalResult. The bank side debits an Account."
+  caption="The Atm coordinates. Hardware and the bank sit behind interfaces, so tests can use fakes."
+  layout="tree"
+  nodes={[
+    { id: 'atm', label: 'Atm', subtitle: 'coordinates steps', icon: 'class', category: 'service', rank: 0, order: 0 },
+    { id: 'card', label: 'Card', subtitle: 'record', icon: 'class', category: 'concrete', rank: 1, order: 0 },
+    { id: 'bank', label: 'BankGateway', subtitle: 'interface', icon: 'interface', category: 'abstraction', rank: 1, order: 1 },
+    { id: 'disp', label: 'CashDispenser', subtitle: 'interface', icon: 'interface', category: 'abstraction', rank: 1, order: 2 },
+    { id: 'res', label: 'WithdrawalResult', subtitle: 'record', icon: 'class', category: 'concrete', rank: 1, order: 3 },
+    { id: 'acc', label: 'Account', subtitle: 'owns balance', icon: 'db', category: 'data', rank: 2, order: 1 },
+  ]}
+  edges={[
+    { from: 'atm', to: 'card', label: 'reads' },
+    { from: 'atm', to: 'bank', label: 'uses' },
+    { from: 'atm', to: 'disp', label: 'uses' },
+    { from: 'atm', to: 'res', label: 'returns' },
+    { from: 'bank', to: 'acc', label: 'debits' },
+  ]}
+/>
+
+```java
+import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.Map;
+
+record Card(String cardNumber, String accountId) {}
+
+enum WithdrawalStatus { APPROVED, INVALID_AMOUNT, WRONG_PIN, ATM_OUT_OF_CASH, INSUFFICIENT_FUNDS, FAILED_AND_REVERSED }
+
+record WithdrawalResult(WithdrawalStatus status, BigDecimal amount) {}
+
+class DispenseFailedException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+    DispenseFailedException(String message) { super(message); }
+}
+
+interface BankGateway {
+    boolean verifyPin(Card card, String pin);
+    boolean debit(String accountId, BigDecimal amount);
+    void reverseDebit(String accountId, BigDecimal amount);
+}
+
+interface CashDispenser {
+    boolean hasCash(BigDecimal amount);
+    void dispense(BigDecimal amount);
+}
+
+class Account {
+    private BigDecimal balance;
+
+    Account(BigDecimal openingBalance) { this.balance = openingBalance; }
+
+    boolean tryDebit(BigDecimal amount) {
+        if (balance.compareTo(amount) < 0) return false;
+        balance = balance.subtract(amount);
+        return true;
+    }
+
+    void credit(BigDecimal amount) { balance = balance.add(amount); }
+
+    BigDecimal balance() { return balance; }
+}
+
+class Atm {
+    private final BankGateway bank;
+    private final CashDispenser dispenser;
+
+    Atm(BankGateway bank, CashDispenser dispenser) {
+        this.bank = bank;
+        this.dispenser = dispenser;
+    }
+
+    WithdrawalResult withdraw(Card card, String pin, BigDecimal amount) {
+        if (amount.signum() <= 0) return new WithdrawalResult(WithdrawalStatus.INVALID_AMOUNT, amount);
+        if (!bank.verifyPin(card, pin)) return new WithdrawalResult(WithdrawalStatus.WRONG_PIN, amount);
+        // check cash before the debit, so the common "empty ATM" case needs no reversal
+        if (!dispenser.hasCash(amount)) return new WithdrawalResult(WithdrawalStatus.ATM_OUT_OF_CASH, amount);
+        if (!bank.debit(card.accountId(), amount)) return new WithdrawalResult(WithdrawalStatus.INSUFFICIENT_FUNDS, amount);
+        try {
+            dispenser.dispense(amount);
+        } catch (DispenseFailedException e) {
+            bank.reverseDebit(card.accountId(), amount);
+            return new WithdrawalResult(WithdrawalStatus.FAILED_AND_REVERSED, amount);
+        }
+        return new WithdrawalResult(WithdrawalStatus.APPROVED, amount);
+    }
+}
+
+// test fakes: no real bank or hardware needed
+class InMemoryBank implements BankGateway {
+    private final Map<String, Account> accounts = new HashMap<>();
+    private final Map<String, String> pins = new HashMap<>();   // demo only: real systems never see the PIN in clear text
+
+    void open(Card card, String pin, BigDecimal balance) {
+        accounts.put(card.accountId(), new Account(balance));
+        pins.put(card.cardNumber(), pin);
+    }
+
+    BigDecimal balanceOf(String accountId) { return accounts.get(accountId).balance(); }
+
+    public boolean verifyPin(Card card, String pin) { return pin.equals(pins.get(card.cardNumber())); }
+    public boolean debit(String accountId, BigDecimal amount) { return accounts.get(accountId).tryDebit(amount); }
+    public void reverseDebit(String accountId, BigDecimal amount) { accounts.get(accountId).credit(amount); }
+}
+
+class JammedDispenser implements CashDispenser {
+    public boolean hasCash(BigDecimal amount) { return true; }
+    public void dispense(BigDecimal amount) { throw new DispenseFailedException("Note jam"); }
+}
+
+class AtmDemo {
+    public static void main(String[] args) {
+        Card card = new Card("4000-0000-0000-0001", "ACC-1");
+        InMemoryBank bank = new InMemoryBank();
+        bank.open(card, "1234", new BigDecimal("500.00"));
+
+        WithdrawalResult result = new Atm(bank, new JammedDispenser()).withdraw(card, "1234", new BigDecimal("100.00"));
+        System.out.println(result.status() + ", balance " + bank.balanceOf("ACC-1"));   // FAILED_AND_REVERSED, balance 500.00
+    }
+}
+```
+
+**Step 6: walk through one use case.** Say it as a story:
+"The card holder asks for $100. `Atm` checks the amount, then asks `BankGateway` to verify the PIN. It checks that the dispenser has cash. It asks the bank to debit $100; `Account` checks the balance. The dispenser jams, so `Atm` reverses the debit and returns `FAILED_AND_REVERSED`. The balance is back to $500."
+
+**Step 7: extensions and trade-offs.**
+- **Daily limit:** put it on the bank side (with the account), not in `Atm`. Mobile and branch channels must respect it too.
+- **Reversal can fail too:** in a real bank the reversal is a queued, retried message, with reconciliation at end of day. Say this; it shows you think about failure.
+- **Receipts, deposits, more currencies:** new interfaces (`ReceiptPrinter`) or new use cases. `Atm` gets new collaborators, not new `if` chains.
+- **Trade-off:** checking cash before the debit avoids most reversals. But the check and the dispense are not atomic, so the reversal path is still needed.
+
+<Callout title="Say it in an interview">
+"I start by clarifying scope: cash withdrawal only. I list nouns and verbs, then give each rule to the class that owns the data, so `Account` checks the balance. Hardware and the bank sit behind `CashDispenser` and `BankGateway` interfaces, so I can test with fakes. Then I walk through the failure case: if the dispenser jams after the debit, the ATM reverses it."
+</Callout>
+
+### Junior answer vs senior answer
+
+| Question | Junior answer | Senior answer |
+|---|---|---|
+| How do you start an LLD question? | Starts drawing classes right away | Asks scope questions first and writes down one use case with its failure flows |
+| Where does the balance check go? | In `Atm` or a big `AtmService` | In `Account`, because it owns the balance. `Atm` only coordinates |
+| What about failures? | Only the happy path | Names each failure, shows the reversal after a dispenser jam, and says the reversal needs retries and reconciliation |
+| How many classes? | Fifteen, with a factory for each | Five to seven, with interfaces only at real edges (hardware, network) |
+
+## Practice: solve it, then explain it
+
+**Problem.** The bank adds a rule: a card can withdraw at most $1,000 per day, across all ATMs. A teammate adds `dailyTotal` as a field in `Atm`.
+
+1. What is wrong with that design?
+2. Where would you put the rule, and which classes change?
+3. How would you explain it in 30 seconds?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Each ATM has its own `Atm` object, so the total is only for **one** machine. A customer could take $1,000 from each ATM. The count is also lost when the ATM restarts.
+2. Put the rule on the bank side, next to the data. For example, a `DailyWithdrawalLimit` that the bank checks inside `debit`, using the stored total for that card and day. `BankGateway.debit` then returns a reason, such as `LIMIT_EXCEEDED`, and `WithdrawalStatus` gets a new value. `Atm` does not change its flow.
+3. "The limit is about the card across all channels, so it belongs with the account data in the bank, not in one machine. The bank checks it during the debit, in the same transaction, so two ATMs can't both pass the check at the same time."
+
+</details>
 
 ## Gotchas
-- **Skipping exception flows:** If you only specify the happy path, error codes, idempotency, and partial-failure rollbacks get invented inconsistently at 2 a.m.
-- **Anemic entities:** Putting `invoice.status = 'CANCELLED'` directly in a controller lets another endpoint mutate status without checking invariants.
-- **Over-modeling trivial CRUD:** A simple tag or lookup table does not need a formal use-case document—save this for workflows with permissions, state transitions, or money/inventory invariants.
+- **Skipping failure flows:** if you only write the happy path, error codes, idempotency and rollbacks get invented differently by each developer.
+- **Anemic entities:** `invoice.setStatus(CANCELLED)` in a controller lets another endpoint change the status without the checks.
+- **Too many classes in an interview:** 15 boxes with factories and managers looks junior. Keep 5–7 and explain them well.
+- **Over-modelling simple CRUD:** a lookup table does not need a use case. Save it for workflows with permissions, state changes or money.
 
 ## Production checklist
-- [ ] Every non-trivial workflow lists preconditions, main flow, exception flows, and postconditions.
-- [ ] Domain invariants (like `cancel()` preconditions) live inside the entity, not scattered across controllers.
-- [ ] QA test cases trace directly to both the main flow and every exception flow.
+- [ ] Every non-trivial workflow lists preconditions, main flow, failure flows and postconditions.
+- [ ] Domain rules (like `cancel()` preconditions) live inside the entity, not in controllers.
+- [ ] Any step that moves money after an external action has a reversal path and a test for it.
+- [ ] QA test cases trace to the main flow and to every failure flow.
 
 ## Check yourself
 
 <Quiz
   questions={[
     {
-      question: "Why are exception flows treated as first-class parts of a use case?",
+      question: "Why are failure flows (extensions) first-class parts of a use case?",
       options: [
-        { label: "They make the document longer for compliance", description: "Length is not the goal; clarity on edge cases is." },
-        { label: "They specify how permissions, invalid states, and failures behave before coding starts", description: "Most production bugs happen in permission, validation, and failure paths rather than the happy path.", correct: true },
-        { label: "They replace unit tests", description: "Exception flows become inputs to unit and integration tests." },
+        { label: "They make the document longer for compliance", description: "Length is not the goal; clear edge cases are." },
+        { label: "They define how permissions, invalid states and failures behave before coding starts", description: "Most production bugs happen in permission, validation and failure paths, not the happy path.", correct: true },
+        { label: "They replace unit tests", description: "Failure flows become inputs to unit and integration tests." },
       ],
     },
     {
-      question: "What distinguishes a rich domain class from an Anemic Domain Model?",
+      question: "What makes a rich domain class different from an Anemic Domain Model?",
       options: [
-        { label: "A rich domain class enforces its own invariants and state transitions via methods instead of exposing raw mutable setters", description: "Encapsulating rules inside the class prevents callers from putting the object into an invalid state.", correct: true },
-        { label: "A rich domain class directly opens SQL connections", description: "Domain classes should stay independent of database drivers." },
-        { label: "An Anemic Domain Model has more methods than fields", description: "Anemic models typically have only getters/setters and zero domain behavior." },
+        { label: "The rich class checks its own rules and state changes in methods, instead of exposing setters", description: "Keeping the rules inside the class stops callers from creating an invalid state.", correct: true },
+        { label: "The rich class opens SQL connections itself", description: "Domain classes should stay independent of database drivers." },
+        { label: "An anemic model has more methods than fields", description: "Anemic models usually have only getters and setters and no behaviour." },
+      ],
+    },
+    {
+      question: "In the ATM design, the account was debited, then the dispenser jams. What should happen?",
+      options: [
+        { label: "Reverse the debit and return a result that says the withdrawal failed and was reversed", description: "The customer got no cash, so the money must go back. A real bank also retries and reconciles the reversal.", correct: true },
+        { label: "Return APPROVED, because the debit succeeded", description: "The customer got no cash, so approving would take their money." },
+        { label: "Keep the debit and ask the customer to call the bank", description: "That moves a system failure onto the customer and creates a complaint." },
       ],
     },
   ]}
 />
+
+## Sources
+- [Alistair Cockburn: *Writing Effective Use Cases*](https://www.informit.com/store/writing-effective-use-cases-9780201702255)
+- [Martin Fowler: Anemic Domain Model](https://martinfowler.com/bliki/AnemicDomainModel.html)

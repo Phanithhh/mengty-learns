@@ -1,13 +1,14 @@
 ---
 title: Software Design Anti-Patterns
 description: Recognize common structural and process anti-patterns—God Service, Spaghetti Code, Golden Hammer, Distributed Monolith, and Speculative Generality—and refactor them incrementally.
-updated: "2026-11-27"
-verified: "2026-11-27"
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: note
 type: explanation
 level: intermediate
-tags: [design-patterns, anti-patterns, refactoring, architecture, code-quality]
+tags: [design-patterns, anti-patterns, refactoring, architecture, code-quality, java, interview]
 tested_with:
+  java: "25"
   typescript: "7.0.2"
 cards:
   - q: "What is Speculative Generality and how do you spot it in a codebase?"
@@ -18,13 +19,17 @@ cards:
     a: "Applying one familiar tool or pattern to every problem forces awkward workarounds where a simpler or purpose-built approach would fit better."
   - q: "What is the safest way to pay down an entrenched anti-pattern like a God Service?"
     a: "Refactor incrementally by extracting one cohesive module or seam at a time under test coverage, rather than halting feature delivery for a big-bang rewrite."
+  - q: "What is primitive obsession in a bank codebase, and the first fix?"
+    a: "Money kept as double or String, and account numbers as plain String. First fix: Replace Primitive with Object, for example a Money record with BigDecimal and Currency that checks its own rules."
 related:
   - design/yagni-kiss-dry
   - design/pattern-relations
   - architecture/monolith-vs-microservices
   - process/tech-debt-tracking
 sources:
-  - title: "Martin Fowler: Anemic Domain Model & Refactoring Catalog"
+  - title: "Martin Fowler: Refactoring, 2nd edition (online catalog of refactorings)"
+    url: https://refactoring.com/catalog/
+  - title: "Martin Fowler: Anemic Domain Model"
     url: https://martinfowler.com/bliki/AnemicDomainModel.html
   - title: "Refactoring.Guru: Code Smells"
     url: https://refactoring.guru/refactoring/smells
@@ -72,6 +77,70 @@ Every design choice trades **indirection** against **coupling**. Too little stru
 | **Distributed Monolith** | 12 microservices that must all deploy together or share one database | Splitting by technical layer instead of bounded context | Merge tightly coupled services back into a modular monolith or decouple via async contracts |
 | **Premature Optimization** | Custom bit-packing or hand-rolled caches with zero profiling data | Optimizing guessed bottlenecks | Measure with a profiler or benchmark first; optimize only the measured hot path |
 
+### Code smells Java interviewers know
+
+Most smell names come from Martin Fowler's *Refactoring* (2nd ed.). The fixes are named refactorings from his [online catalog](https://refactoring.com/catalog/).
+
+| Smell | How you spot it (bank example) | First fix |
+|---|---|---|
+| **God class** | `TransferService` has 3,000 lines: limits, fees, FX, SMS, audit and PDF receipts | **Extract Class**: move one responsibility (for example fees) into its own class, under tests |
+| **Anemic domain model** ([Fowler](https://martinfowler.com/bliki/AnemicDomainModel.html)) | `Account` has only getters and setters; every rule sits in `AccountService` | **Move Function**: move `withdraw` and its balance check into `Account` |
+| **Primitive obsession** | Money is a `double` or `String`; account numbers and currencies are plain `String`s | **Replace Primitive with Object**: a `Money` record with `BigDecimal` (see [money with BigDecimal](/docs/java/money-with-bigdecimal)) |
+| **Shotgun surgery** | Adding one new currency means editing 12 classes | **Move Function / Combine Functions into Class** so the rule lives in one place |
+| **Feature envy** | `FeeService` calls `account.getType()`, `account.getTier()` and `account.getBalance()` to compute a fee | **Move Function**: put the logic in `Account`, where the data is |
+| **Magic numbers and strings** | `if (amount > 5000)` or `status.equals("P")` spread across classes | **Replace Magic Literal** with a named constant or an `enum` |
+| **Distributed monolith** | `transfer-service` and `account-service` must deploy together and share one schema | Merge them into a [modular monolith](/docs/architecture/modular-monolith), or give each its own data and async contracts |
+
+### Example: primitive obsession → a `Money` record
+
+```java
+// ❌ Primitive obsession: any double, any String
+class TransferRequest {
+    String fromAccount;
+    String toAccount;
+    double amount;      // 0.1 + 0.2 is 0.30000000000000004
+    String currency;    // "usd", "USD" and "US$" are all accepted
+}
+```
+
+```java
+import java.math.BigDecimal;
+import java.util.Currency;
+import java.util.Objects;
+
+record Money(BigDecimal amount, Currency currency) {
+    Money {
+        Objects.requireNonNull(amount, "amount");
+        Objects.requireNonNull(currency, "currency");
+        if (amount.scale() > currency.getDefaultFractionDigits()) {
+            throw new IllegalArgumentException("Too many decimals for " + currency);
+        }
+    }
+
+    static Money of(String amount, String currencyCode) {
+        return new Money(new BigDecimal(amount), Currency.getInstance(currencyCode));
+    }
+
+    Money plus(Money other) {
+        if (!currency.equals(other.currency)) {
+            throw new IllegalArgumentException("Currency mismatch: " + currency + " vs " + other.currency);
+        }
+        return new Money(amount.add(other.amount), currency);
+    }
+}
+
+record TransferOrder(String fromAccount, String toAccount, Money amount) {
+    TransferOrder {
+        if (amount.amount().signum() <= 0) {
+            throw new IllegalArgumentException("Transfer amount must be positive");
+        }
+    }
+}
+```
+
+Now a bad amount or an unknown currency fails **once, at the edge**, not deep inside the ledger.
+`Currency.getInstance("US$")` throws, and `Money.of("10.005", "USD")` throws because USD has 2 decimals.
+
 ### Concrete tell: single-implementation interfaces
 You don't need a complex static analyzer to spot speculative generality. In a TypeScript or Java codebase, look for interfaces that only have one production class implementing them (excluding genuine external-port seams like payment gateways or databases).
 
@@ -99,6 +168,42 @@ export async function createOrder(
 1. **Measure the pain:** track lead time for small changes, bug hotspots, and onboarding time.
 2. **Wrap with characterization tests** around the messy boundary before moving code.
 3. **Refactor one seam per PR**—never freeze feature delivery for a multi-month rewrite.
+
+<Callout title="Say it in an interview">
+"I look for smells, then fix them in small, tested steps. In our transfer code, the biggest one was primitive obsession: money was a `double`. I introduced a `Money` record with `BigDecimal` and `Currency`, so bad amounts fail at the edge. The next step was the god class: I extracted fee rules from `TransferService` one at a time, each with tests."
+</Callout>
+
+### Junior answer vs senior answer
+
+| Question | Junior answer | Senior answer |
+|---|---|---|
+| What is an anti-pattern? | "Bad code." | "A common solution that looks fine now but makes every later change slower. Each one has a known symptom and a known first fix." |
+| How do you fix a god class? | "Rewrite it." | "Add characterization tests, then extract one responsibility per PR, starting with the part that changes most." |
+| Is an anemic model always wrong? | "Yes, Fowler says so." | "For rich business rules (balances, limits) it is, because rules scatter. For simple CRUD or DTOs, plain records are fine." |
+
+### Follow-up questions
+
+1. **"How do you convince the team to refactor?"** Show data: which classes change most often and cause most bugs. Then refactor those first, inside normal feature work.
+2. **"Is a `Money` class overkill?"** No, not in a bank. Rounding and currency bugs cost real money and trust. The record is about 20 lines.
+3. **"How do you avoid a distributed monolith?"** Split by business capability, give each service its own data, and use async events where a delay is acceptable.
+
+## Practice: solve it, then explain it
+
+**Problem.** A bank's `LoanService` has 2,500 lines. It calculates interest with `double`, checks `if (product.equals("H"))` in 14 places, and calls `customer.getIncome()`, `customer.getDebts()` and `customer.getAge()` to decide eligibility.
+Every new loan product needs edits in many files.
+
+1. Name the smells.
+2. Which fix would you do first, and why?
+3. Explain your plan in 30 seconds.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **God class** (2,500 lines), **primitive obsession** (`double` for money), **magic strings** (`"H"`), **shotgun surgery** (a new product touches many files) and **feature envy** (eligibility uses only customer data).
+2. First, add characterization tests. Then fix money: replace `double` with `BigDecimal` or a `Money` type, because it can cause wrong amounts today. Next, replace `"H"` with a `LoanProduct` enum, and move eligibility into `Customer` or its own class.
+3. "I start with the risk to money: `double` becomes `BigDecimal` under tests. Then I replace the magic strings with an enum, so each product rule lives in one place. Then I extract eligibility and interest into their own classes, one PR at a time, while features keep shipping."
+
+</details>
 
 ## Gotchas
 - **Deleting abstractions without tests:** Inlining a 5-deep decorator stack without checking what each layer did can silently drop audit logging or validation.
@@ -139,5 +244,18 @@ export async function createOrder(
         { label: "Wrap the God Service in a Singleton", description: "A Singleton wrapper hides global coupling without fixing the God Service." },
       ],
     },
+    {
+      question: "A TransferRequest stores the amount as a double and the currency as a free String. Which smell is this, and what is the first fix?",
+      options: [
+        { label: "Primitive obsession; replace the primitives with a Money object using BigDecimal and Currency", description: "A value object checks decimals and currency once, at the edge, and avoids floating-point errors.", correct: true },
+        { label: "Feature envy; move the method to another class", description: "Feature envy is a method that uses another object's data more than its own." },
+        { label: "Shotgun surgery; merge all classes into one", description: "Shotgun surgery is one change spread over many classes, and merging everything creates a god class." },
+      ],
+    },
   ]}
 />
+
+## Sources
+- [Martin Fowler: *Refactoring*, 2nd edition, catalog of refactorings](https://refactoring.com/catalog/)
+- [Martin Fowler: Anemic Domain Model](https://martinfowler.com/bliki/AnemicDomainModel.html)
+- [Refactoring.Guru: Code Smells](https://refactoring.guru/refactoring/smells)

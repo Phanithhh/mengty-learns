@@ -122,6 +122,8 @@ This one table explains most patterns. Ask "what changes here?" and the pattern 
 | Structural | **Connect** | How do objects fit together? | Adapter, Bridge, Composite, Decorator, Facade, Proxy |
 | Behavioral | **Communicate** | How do objects share work? | Chain of Responsibility, Command, Iterator, Mediator, Observer, State, Strategy, Template Method |
 
+GoF has 23 patterns; this table lists 19. The other 4 are rarely asked: **Flyweight** (share small immutable objects, e.g. the `Integer.valueOf` cache), **Interpreter** (run a small language, e.g. `java.util.regex.Pattern`), **Memento** (save and restore an object's state, e.g. undo) and **Visitor** (double dispatch, now often replaced by sealed types + `switch`).
+
 ## Remember every pattern in one line
 
 ### Create
@@ -138,7 +140,7 @@ This one table explains most patterns. Ask "what changes here?" and the pattern 
 
 | Pattern | Problem in one line | Picture | Java / Spring example |
 |---|---|---|---|
-| [Adapter](/docs/design/adapter) | A class has the **wrong interface** for your code | A travel plug adapter | `InputStreamReader`, `Arrays.asList`; Spring MVC `HandlerAdapter` |
+| [Adapter](/docs/design/adapter) | A class has the **wrong interface** for your code | An interpreter between two people who speak different languages | `InputStreamReader`, `Arrays.asList`; Spring MVC `HandlerAdapter` |
 | [Bridge](/docs/design/bridge) | Two things vary independently; inheritance would explode | A remote control and the TV are separate parts | JDBC: your code uses `Connection`; each vendor ships a `Driver` |
 | [Composite](#composite) | Treat one item and a group of items the same way | A folder holds files and other folders | `java.awt.Container` holds components and other containers |
 | [Decorator](/docs/design/decorator) | Add behaviour **around** an object without changing it | Putting a coat on: still you, plus a layer | `new BufferedInputStream(new FileInputStream(f))` |
@@ -199,7 +201,7 @@ This one table explains most patterns. Ask "what changes here?" and the pattern 
 | Strategy vs Template Method | Both vary part of an algorithm | Strategy uses **composition** (pass an object). Template Method uses **inheritance** (override a step) | "Strategy: plug in. Template: fill in." |
 | Decorator vs Proxy | Both wrap an object with the same interface | Decorator **adds** behaviour. Proxy **controls access** | "Decorator adds, Proxy guards." |
 | Adapter vs Decorator | Both wrap an object | Adapter **changes** the interface. Decorator **keeps** it | "Adapter converts, Decorator decorates." |
-| Adapter vs Facade | Both put a class in front of other code | Adapter makes **one** interface fit. Facade makes **many** classes simple | "Adapter: one plug. Facade: one front desk." |
+| Adapter vs Facade | Both put a class in front of other code | Adapter makes **one** interface fit. Facade makes **many** classes simple | "Adapter: one translator. Facade: one front desk." |
 | Facade vs Mediator | Both sit in the middle | Facade is a **one-way** simple door for callers. Mediator **coordinates** objects that talk both ways | "Facade simplifies; Mediator coordinates." |
 | Bridge vs Strategy | Both hold an interface and delegate to it | Bridge is a **structure** decision (split two dimensions for good). Strategy is a **behaviour** choice (swap an algorithm, often at runtime) | "Bridge splits the design; Strategy swaps the algorithm." |
 | Factory Method vs Builder | Both create objects | Factory picks **which class**. Builder builds **one complex object step by step** | "Factory: which one? Builder: how to assemble?" |

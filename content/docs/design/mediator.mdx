@@ -4,17 +4,18 @@ description: Centralize complex many-to-many communication between components be
 kind: concept
 type: explanation
 level: intermediate
-tags: [design-patterns, mediator, behavioral, typescript, decoupling]
+tags: [design-patterns, mediator, behavioral, java, typescript, decoupling]
 tested_with:
+  java: "25"
   typescript: "7.0.2"
 status: stable
-updated: "2026-11-27"
+updated: "2026-12-16"
 verified: "2026-11-27"
 cards:
   - q: "What problem does the Mediator pattern solve?"
     a: "It replaces a tangled many-to-many web of direct references between components with a central coordinator, reducing coupling from O(N^2) connections to O(N)."
-  - q: "In the Mediator pattern, do colleague components hold references to each other?"
-    a: "No. Colleagues only know about the Mediator interface and notify it when something happens; the Mediator decides which other colleagues to invoke."
+  - q: "In a transfer flow, does FraudCheck call LedgerPoster directly?"
+    a: "No. FraudCheck only tells the TransferMediator \"fraud clear\". The TransferCoordinator decides that LedgerPoster runs next."
   - q: "What is the biggest anti-pattern risk when using Mediator?"
     a: "Letting the Mediator absorb domain rules from every colleague until it becomes an untestable God Object."
   - q: "How does Mediator differ from Observer?"
@@ -30,10 +31,13 @@ sources:
     url: https://www.typescriptlang.org/docs/handbook/2/classes.html
   - title: "key-learning: mediator pattern (author's notes)"
     url: https://github.com/limme-learning/key-learning/blob/main/software-design/03-design-patterns/04-mediator-pattern.md
+  - title: "Gamma, Helm, Johnson, Vlissides: Design Patterns: Elements of Reusable Object-Oriented Software (Addison-Wesley, 1994)"
+    url: https://www.informit.com/store/design-patterns-elements-of-reusable-object-oriented-9780201633610
 ---
 
 ## TL;DR
-The **Mediator** pattern replaces a tangled web of direct component-to-component calls with a single **coordinator** that orchestrates the workflow while keeping domain rules inside each component.
+The **Mediator** pattern replaces a web of direct calls between components with one **coordinator**.
+The coordinator decides the next step. Each component keeps its own rules and never calls its siblings.
 
 ## Remember it
 
@@ -42,7 +46,7 @@ The **Mediator** pattern replaces a tangled web of direct component-to-component
 | Mediator **directs** traffic. | An air-traffic controller: planes talk to the tower, never to each other. |
 
 <Callout title="Say it in an interview (30 seconds)">
-"A mediator is one object that coordinates others, so they don't call each other directly. Each part only talks to the mediator. It cuts many-to-many links to one-to-many. The risk is that the mediator grows into a god class, so I keep only the coordination in it."
+"A mediator is one object that coordinates others, so they don't call each other directly. In a transfer flow, `LimitChecker`, `FraudCheck` and `LedgerPoster` only report events to a `TransferCoordinator`. The coordinator decides the next step. It cuts many-to-many links to one-to-many. The risk is a god class, so I keep only the coordination in it."
 </Callout>
 
 **Follow-up questions to expect**
@@ -50,10 +54,19 @@ The **Mediator** pattern replaces a tangled web of direct component-to-component
 - Mediator vs Facade? Facade is a one-way simple door; Mediator coordinates two-way talk.
 - Real example? A saga orchestrator in a transfer flow.
 
+| Question | Junior answer | Senior answer |
+|---|---|---|
+| What is Mediator? | "A class in the middle that calls other classes." | "Colleagues report events to one coordinator, and it decides the next step. Colleagues never reference each other." |
+| What is the risk? | "More classes." | "The coordinator becomes a god class. I keep business rules in colleagues and only the order of steps in the mediator." |
+| Where do you see it in a bank? | "In the UI." | "In a transfer approval flow. Across services, the same idea is a saga orchestrator." |
+
 ## 1. Intent
 
+> "Define an object that encapsulates how a set of objects interact. Mediator promotes loose coupling by keeping objects from referring to each other explicitly, and it lets you vary their interaction independently."
+> — Gamma, Helm, Johnson, Vlissides, *Design Patterns* (1994)
+
 <Intent>
-Reduce chaotic dependencies between collaborating objects by forcing them to communicate only through a central **Mediator** object.
+Put the "who acts next" logic in one **Mediator**, so the other objects only talk to it and never to each other.
 </Intent>
 
 ## 2. Problem
@@ -112,6 +125,8 @@ Think of an **air traffic control tower**. Aircraft do not negotiate landing slo
   ]}
 />
 
+The Flow shows the TypeScript version; the Java tab below is the same idea for a bank.
+
 ## 6. Structure
 
 <Diagram
@@ -133,6 +148,91 @@ Think of an **air traffic control tower**. Aircraft do not negotiate landing slo
 
 ## 7. Code
 
+<Tabs items={['Java (bank)', 'TypeScript']}>
+  <Tab value="Java (bank)">
+```java
+import java.math.BigDecimal;
+import java.util.Set;
+
+record Transfer(String id, String toAccount, BigDecimal amount) { }
+
+enum TransferEvent { REQUESTED, LIMIT_OK, LIMIT_EXCEEDED, FRAUD_CLEAR, FRAUD_SUSPECT, POSTED }
+
+interface TransferMediator {
+    void report(Transfer transfer, TransferEvent event);
+}
+
+final class LimitChecker {
+    private static final BigDecimal DAILY_LIMIT = new BigDecimal("10000");
+    private final TransferMediator mediator;
+
+    LimitChecker(TransferMediator mediator) { this.mediator = mediator; }
+
+    void check(Transfer t) {
+        boolean ok = t.amount().compareTo(DAILY_LIMIT) <= 0;
+        mediator.report(t, ok ? TransferEvent.LIMIT_OK : TransferEvent.LIMIT_EXCEEDED);
+    }
+}
+
+final class FraudCheck {
+    private final Set<String> blockedAccounts = Set.of("999000111");
+    private final TransferMediator mediator;
+
+    FraudCheck(TransferMediator mediator) { this.mediator = mediator; }
+
+    void screen(Transfer t) {
+        boolean blocked = blockedAccounts.contains(t.toAccount());
+        mediator.report(t, blocked ? TransferEvent.FRAUD_SUSPECT : TransferEvent.FRAUD_CLEAR);
+    }
+}
+
+final class LedgerPoster {
+    private final TransferMediator mediator;
+
+    LedgerPoster(TransferMediator mediator) { this.mediator = mediator; }
+
+    void post(Transfer t) {
+        System.out.println("Ledger: debit/credit " + t.amount() + " for " + t.id());
+        mediator.report(t, TransferEvent.POSTED);
+    }
+}
+
+final class CustomerNotifier {
+    void send(Transfer t, String message) {
+        System.out.println("SMS for " + t.id() + ": " + message);
+    }
+}
+
+final class TransferCoordinator implements TransferMediator {
+    private final LimitChecker limits = new LimitChecker(this);
+    private final FraudCheck fraud = new FraudCheck(this);
+    private final LedgerPoster ledger = new LedgerPoster(this);
+    private final CustomerNotifier notifier = new CustomerNotifier();
+
+    void start(Transfer t) { report(t, TransferEvent.REQUESTED); }
+
+    @Override
+    public void report(Transfer t, TransferEvent event) {
+        switch (event) {
+            case REQUESTED -> limits.check(t);
+            case LIMIT_OK -> fraud.screen(t);
+            case FRAUD_CLEAR -> ledger.post(t);
+            case POSTED -> notifier.send(t, "Transfer completed");
+            case LIMIT_EXCEEDED, FRAUD_SUSPECT -> notifier.send(t, "Transfer rejected: " + event);
+        }
+    }
+}
+
+final class TransferDemo {
+    public static void main(String[] args) {
+        TransferCoordinator coordinator = new TransferCoordinator();
+        coordinator.start(new Transfer("TX-1001", "001234567", new BigDecimal("250.00")));
+        coordinator.start(new Transfer("TX-1002", "999000111", new BigDecimal("80.00")));
+    }
+}
+```
+  </Tab>
+  <Tab value="TypeScript">
 ```ts
 export interface Mediator {
   notify(sender: string, event: 'staging_ready' | 'staging_failed'): Promise<void>;
@@ -182,6 +282,12 @@ export class ReleaseMediator implements Mediator {
   }
 }
 ```
+  </Tab>
+</Tabs>
+
+No colleague in the Java tab imports another colleague. Only `TransferCoordinator.report()` knows the order: limit, fraud, ledger, SMS. To add a sanctions check, you change the coordinator, not `FraudCheck`. In a Spring app, the coordinator would receive its colleagues by injection instead of creating them.
+
+Across microservices, the same idea is a **saga orchestrator**. It listens for events like "limit OK" from each service and sends the next command. It also runs compensating steps, such as reversing a debit, when a later step fails.
 
 ## 8. When to use / when to avoid
 
@@ -258,6 +364,23 @@ export class ReleaseMediator implements Mediator {
   ]}
 />
 
+## Practice: solve it, then explain it
+
+**Problem.** A bank's loan approval has four parts: `CreditScore`, `CollateralCheck`, `OfficerApproval` and `ContractPrinter`. Today `CreditScore` calls `CollateralCheck`, which calls `OfficerApproval`, which calls `ContractPrinter`. The bank wants loans under $500 to skip the collateral check.
+
+1. Why is this change risky today?
+2. How would a mediator help?
+3. What must stay out of the mediator?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. The order is spread across four classes, so the skip rule means editing `CreditScore` and testing the whole chain.
+2. Each part reports an event to a `LoanApprovalCoordinator`, which decides the next step. The "under $500" rule is one `if` in the coordinator.
+3. Spoken answer: "The coordinator owns only the order of steps. The scoring formula and the collateral rules stay in their own classes, so the coordinator does not become a god class."
+
+</details>
+
 ## 12. Check yourself
 
 <Quiz
@@ -284,6 +407,22 @@ export class ReleaseMediator implements Mediator {
         { label: "When you need strict step-by-step ordering with rollback", description: "Ordered multi-step orchestration with rollback fits Mediator." },
         { label: "When a publisher broadcasts events to an open-ended set of independent subscribers", description: "Observer excels at one-to-many broadcasts where the publisher does not care who listens or in what order.", correct: true },
         { label: "When two classes need to call each other synchronously", description: "Two classes calling each other directly rarely need either pattern." },
+      ],
+    },
+    {
+      question: "How is a Facade different from a Mediator?",
+      options: [
+        { label: "A Facade gives callers one simple entry to a subsystem; the parts behind it do not talk back to it", description: "Right. Facade is one-way. In Mediator, colleagues send events to the mediator and it calls them back.", correct: true },
+        { label: "They are the same pattern with two names", description: "No. Their intents differ: simplify access versus coordinate peers." },
+        { label: "A Facade must be a Singleton", description: "No. Neither pattern requires a single instance." },
+      ],
+    },
+    {
+      question: "In the Java example, FraudCheck finds a blocked account. What happens next?",
+      options: [
+        { label: "FraudCheck notifies the mediator with FRAUD_SUSPECT, and TransferCoordinator tells CustomerNotifier", description: "Right. FraudCheck only reports the event; the coordinator picks the next step.", correct: true },
+        { label: "FraudCheck calls CustomerNotifier directly", description: "No. Colleagues never reference each other; that is the point of the pattern." },
+        { label: "LedgerPoster posts the transfer and then reverses it", description: "No. The coordinator never calls LedgerPoster after FRAUD_SUSPECT." },
       ],
     },
   ]}

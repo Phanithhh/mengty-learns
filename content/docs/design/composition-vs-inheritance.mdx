@@ -1,55 +1,222 @@
 ---
 title: Composition vs Inheritance
-description: Why deep inheritance creates fragile base classes, how has-a composition and TypeScript mixins compare, and when extends is still the right tool.
-updated: "2026-11-26"
-verified: "2026-11-26"
+description: Why inheritance creates fragile base classes, the classic Java InstrumentedHashSet bug and its forwarding-wrapper fix, and when extends is still the right tool.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: note
 type: explanation
 level: intermediate
-tags: [design-patterns, oop, typescript, architecture]
+tags: [design-patterns, oop, java, typescript, architecture, interview]
 tested_with:
+  java: "25"
   typescript: "7.0.2"
 cards:
   - q: "What is the fragile base class problem?"
-    a: "A seemingly safe change to a parent class (like calling an overridable method internally) silently breaks subclasses that depend on the old internal call order."
-  - q: "What is the core difference between is-a (inheritance) and has-a (composition)?"
-    a: "Inheritance (is-a) locks a subclass to one static parent hierarchy at compile time; composition (has-a) holds collaborators behind interfaces so behavior can be swapped at runtime."
-  - q: "How do TypeScript mixins differ from plain composition?"
-    a: "Mixins dynamically extend a class constructor to merge methods onto one prototype, whereas composition injects collaborators as fields—avoiding prototype collisions and hidden dependencies."
-  - q: "When is class inheritance (extends) completely fine?"
-    a: "For shallow (1-2 level) true is-a relationships like custom Error subclasses or a small Template Method base class with a single protected hook."
+    a: "A child class depends on how its parent works inside. A safe-looking change in the parent (for example, which methods it calls internally) silently breaks the child."
+  - q: "Why does InstrumentedHashSet count 6 instead of 3 after addAll of 3 items?"
+    a: "HashSet.addAll calls add for each item. The child counts in addAll (+3) and again in each add call (+3)."
+  - q: "How does a forwarding wrapper fix it?"
+    a: "InstrumentedSet holds a Set and forwards every call to it. The wrapped set's internal calls never reach the wrapper's add, so each item is counted once."
+  - q: "Is-a vs has-a in one sentence each?"
+    a: "Inheritance (is-a) ties a child to one parent's code at compile time. Composition (has-a) holds parts behind interfaces, so you can swap them in tests or at runtime."
+  - q: "When is extends still fine in Java?"
+    a: "For a true, shallow is-a: a custom exception such as InsufficientFundsException extends RuntimeException, or a class designed and documented for extension."
 related:
   - design/oop-pillars
   - design/solid
-  - design/bridge
   - design/decorator
+  - design/bridge
 sources:
+  - title: "Joshua Bloch: Effective Java, 3rd edition (Item 18: Favor composition over inheritance)"
+    url: https://www.informit.com/store/effective-java-9780134685991
+  - title: "Gamma, Helm, Johnson, Vlissides: Design Patterns (1994)"
+    url: https://www.informit.com/store/design-patterns-elements-of-reusable-object-oriented-9780201633610
   - title: "TypeScript Handbook: Classes"
     url: https://www.typescriptlang.org/docs/handbook/2/classes.html
   - title: "TypeScript Handbook: Mixins"
     url: https://www.typescriptlang.org/docs/handbook/mixins.html
-  - title: "Dive Into Design Patterns — Favor Composition Over Inheritance (Alexander Shvets)"
-    url: https://refactoring.guru/design-patterns/book
 ---
 
 ## TL;DR
-**Inheritance (`is-a`)** ties a child to its parent's inner workings, so a parent change can break it.
-**Composition (`has-a`)** holds small parts you can swap. Keep `extends` shallow; prefer composition.
+**Inheritance (is-a)** ties a child to its parent's inner code, so a parent change can break it.
+**Composition (has-a)** holds parts behind an interface that you can swap. Keep `extends` shallow; prefer composition.
 
 ## Why it exists
-Inheritance looks like the quickest way to reuse code: `class CachedS3Store extends S3Store`. Two months later, `S3Store` changes how `put()` calls `putBatch()`, and `CachedS3Store` double-counts or skips cache invalidation. Meanwhile, you also need `CachedGcsStore` and `RetryingS3Store`, and JavaScript/TypeScript only allows single inheritance.
+Inheritance looks like the fastest way to reuse code: `class AuditedTransferService extends TransferService`.
+Later, the parent changes which method calls which. The child now logs twice, or not at all.
+Then you also need `NotifyingTransferService`. Java has single inheritance, so the class tree starts to grow in two directions.
+
+The Gang of Four gave the rule in 1994:
+
+> "Favor object composition over class inheritance."
+> — Gamma, Helm, Johnson and Vlissides, *Design Patterns* (1994)
 
 ## Mental model
-| Approach | Relationship | Coupling | Runtime swappable? | Best for |
+
+| Approach | Relationship | Coupling | Swap at runtime? | Best for |
 |---|---|---|---|---|
-| **Inheritance (`extends`)** | `is-a` | Tight (shares `protected` state & call order) | No | Shallow 1-level `Error`s or strict subtype hierarchies |
-| **TypeScript Mixin** | `is-a` (composed prototype) | Medium (name collisions possible) | No | Framework-level cross-cutting traits when `extends` is required |
-| **Composition (`has-a`)** | `has-a` | Loose (depends on `interface` only) | Yes | Swappable drivers, strategies, decorators, test fakes |
+| **Inheritance (`extends`)** | is-a | Tight: shares `protected` state and call order | No | Shallow, true subtypes; custom exceptions |
+| **Composition (field + interface)** | has-a | Loose: depends on the interface only | Yes | Swappable rules, wrappers (Decorator), test fakes |
 
-## Do it
+## 1. The fragile base class, in Java
 
-### 1. The fragile base class problem
-When a base class calls one of its own public/protected methods internally, changing that internal call breaks subclasses that overrode the method:
+This is the classic case from Joshua Bloch, *Effective Java* (3rd ed.), Item 18.
+We want to count how many items were ever added to a set. The quick idea is to extend `HashSet`.
+
+```java
+// ❌ Before: counting by inheritance breaks
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.List;
+
+class InstrumentedHashSet<E> extends HashSet<E> {
+    private static final long serialVersionUID = 1L;
+    private int addCount = 0;
+
+    @Override
+    public boolean add(E e) {
+        addCount++;
+        return super.add(e);
+    }
+
+    @Override
+    public boolean addAll(Collection<? extends E> c) {
+        addCount += c.size();
+        return super.addAll(c);   // HashSet.addAll calls add() for each item
+    }
+
+    int getAddCount() { return addCount; }
+
+    public static void main(String[] args) {
+        InstrumentedHashSet<String> banks = new InstrumentedHashSet<>();
+        banks.addAll(List.of("ABA", "ACLEDA", "Wing"));
+        System.out.println(banks.getAddCount());   // expected 3, prints 6
+    }
+}
+```
+
+**Why 6?** `addAll` adds 3. Then the parent's `addAll` calls `add` three times. Our overridden `add` adds 1 each time.
+The bug is not in our code or in `HashSet`. It is in the **hidden link** between them.
+If a future JDK changes how `addAll` works, the count changes again, without any edit on our side.
+
+## 2. The fix: a forwarding wrapper
+
+Hold a `Set` instead of being one. A reusable `ForwardingSet` passes every call to the wrapped set.
+`InstrumentedSet` extends the forwarding class and counts. The wrapped set's inner calls never come back to it.
+
+<Diagram
+  id="composition-forwarding-set"
+  ariaLabel="InstrumentedSet extends ForwardingSet. ForwardingSet implements Set and holds a Set, such as a HashSet, and forwards every call to it."
+  caption="The wrapper is a Set and has a Set. The inner set's own calls stay inside it."
+  layout="tree"
+  nodes={[
+    { id: 'inst', label: 'InstrumentedSet', subtitle: 'counts adds', icon: 'class', category: 'concrete', rank: 0, order: 0 },
+    { id: 'fwd', label: 'ForwardingSet', subtitle: 'forwards calls', icon: 'class', category: 'concrete', rank: 1, order: 0 },
+    { id: 'set', label: 'Set', subtitle: 'interface', icon: 'interface', category: 'abstraction', rank: 2, order: 0 },
+    { id: 'hash', label: 'HashSet', subtitle: 'wrapped object', icon: 'class', category: 'concrete', rank: 2, order: 1 },
+  ]}
+  edges={[
+    { from: 'inst', to: 'fwd', label: 'extends' },
+    { from: 'fwd', to: 'set', label: 'implements', dashed: true },
+    { from: 'fwd', to: 'hash', label: 'has-a' },
+  ]}
+/>
+
+```java
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Set;
+
+class ForwardingSet<E> implements Set<E> {
+    private final Set<E> s;
+    ForwardingSet(Set<E> s) { this.s = s; }
+
+    public int size() { return s.size(); }
+    public boolean isEmpty() { return s.isEmpty(); }
+    public boolean contains(Object o) { return s.contains(o); }
+    public Iterator<E> iterator() { return s.iterator(); }
+    public Object[] toArray() { return s.toArray(); }
+    public <T> T[] toArray(T[] a) { return s.toArray(a); }
+    public boolean add(E e) { return s.add(e); }
+    public boolean remove(Object o) { return s.remove(o); }
+    public boolean containsAll(Collection<?> c) { return s.containsAll(c); }
+    public boolean addAll(Collection<? extends E> c) { return s.addAll(c); }
+    public boolean retainAll(Collection<?> c) { return s.retainAll(c); }
+    public boolean removeAll(Collection<?> c) { return s.removeAll(c); }
+    public void clear() { s.clear(); }
+    @Override public boolean equals(Object o) { return s.equals(o); }
+    @Override public int hashCode() { return s.hashCode(); }
+    @Override public String toString() { return s.toString(); }
+}
+
+class InstrumentedSet<E> extends ForwardingSet<E> {
+    private int addCount = 0;
+
+    InstrumentedSet(Set<E> s) { super(s); }
+
+    @Override
+    public boolean add(E e) {
+        addCount++;
+        return super.add(e);
+    }
+
+    @Override
+    public boolean addAll(Collection<? extends E> c) {
+        addCount += c.size();
+        return super.addAll(c);   // the wrapped set calls its own add(), not ours
+    }
+
+    int getAddCount() { return addCount; }
+}
+
+class InstrumentedSetDemo {
+    public static void main(String[] args) {
+        InstrumentedSet<String> banks = new InstrumentedSet<>(new HashSet<>());
+        banks.addAll(List.of("ABA", "ACLEDA", "Wing"));
+        System.out.println(banks.getAddCount());   // 3
+    }
+}
+```
+
+**Two more wins.** The wrapper works with **any** `Set`: `new InstrumentedSet<>(new TreeSet<>())` also works.
+It is also the [Decorator](/docs/design/decorator) pattern: it adds behaviour around an object without changing its class.
+
+## 3. When inheritance is fine
+
+- **Custom exceptions:** `class InsufficientFundsException extends RuntimeException` is a true is-a. It keeps stack traces and `catch` blocks working.
+- **A class designed for extension:** a shallow Template Method base with one `protected abstract` hook, where children never override concrete parent methods.
+- **A closed set of variants:** a `sealed interface Account permits SavingsAccount, CurrentAccount` with records. Each record is a true subtype, and `switch` checks that you handled all of them.
+
+Bloch's test: use `extends` only when B **really is** an A, **and** A was designed and documented for extension.
+
+### When NOT to use composition
+
+Don't outlaw `extends` dogmatically. Wrapping a 3-line `InsufficientFundsException` in a composition object is noise.
+Also, ten 1-method interfaces for helpers that never vary only add indirection. A plain static method is often better.
+
+<Callout title="Say it in an interview">
+"I prefer composition because inheritance couples the child to the parent's inner code. The classic case is Bloch's counting `HashSet`: `addAll` calls `add`, so the count doubles. With a forwarding wrapper, the class holds a `Set` and forwards calls, so the parent's internals can't surprise it. I still use `extends` for a true is-a, like a custom exception."
+</Callout>
+
+### Junior answer vs senior answer
+
+| Question | Junior answer | Senior answer |
+|---|---|---|
+| Why prefer composition? | "Inheritance is bad." | "Inheritance couples the child to the parent's internals (fragile base class). Composition depends only on an interface, so parts can change and be swapped." |
+| How do I add logging to a service? | "Extend the class and override the method." | "Wrap it: a Decorator that implements the same interface and forwards calls. Works with any implementation." |
+| When is `extends` OK? | "When classes share code." | "When is-a is really true and the parent is designed for extension, like a custom exception or a sealed type." |
+
+### Follow-up questions
+
+1. **"Is this not more code?"** Yes, `ForwardingSet` is longer. But you write it once, and every wrapper reuses it. The bug it prevents is silent.
+2. **"Where does Java itself use wrappers?"** `Collections.unmodifiableList(list)` and `Collections.synchronizedMap(map)` wrap another collection. `BufferedInputStream` wraps an `InputStream`.
+3. **"How does this connect to SOLID?"** A child that breaks when the parent changes often also breaks [Liskov](/docs/design/solid). Wrappers support Open/Closed: add behaviour without editing tested code.
+
+## In TypeScript
+
+The same rule holds in TypeScript. A base class that calls its own overridable methods is fragile:
 
 ```ts
 class BaseMetrics {
@@ -60,15 +227,14 @@ class BaseMetrics {
   }
 
   incrementBatch(n: number): void {
-    // Refactoring this to call `this.increment()` n times
-    // breaks any subclass that overrides `increment()` and also calls `super.incrementBatch()`.
+    // If this is refactored to call this.increment() n times,
+    // a subclass that overrides increment() starts double-counting.
     this.count += n;
   }
 }
 ```
 
-### 2. Prefer `has-a` composition
-Give the class a collaborator behind a small interface instead of subclassing:
+The fix is the same: give the class a collaborator behind a small interface.
 
 ```ts
 interface RetryPolicy {
@@ -100,30 +266,40 @@ class HealthChecker {
 }
 ```
 
-### 3. TypeScript mixins vs composition
-TypeScript supports class-expression mixins (`function WithTimestamps<TBase extends Constructor>(Base: TBase)`), which attach extra properties onto a subclass. Mixins are useful when a framework requires a single class prototype, **but** they still share one `this` namespace (risking silent property collisions) and are harder to type-check than injecting a `Clock` or `Logger` field. Prefer composition in application code.
+**Mixins.** TypeScript supports class-expression mixins (`function WithTimestamps<TBase extends Constructor>(Base: TBase)`).
+They help when a framework needs one class prototype. But they share one `this`, so property names can collide silently.
+In application code, prefer injecting a `Clock` or `Logger` field.
 
-### 4. When inheritance IS fine
-- **Custom `Error` subclasses:** `class ConfigError extends Error` is a genuine `is-a` relationship that preserves `instanceof` and stack traces.
-- **Shallow (1-level) Template Method:** an abstract base class with one `protected abstract execute()` hook where subclasses never override concrete parent methods.
+## Practice: solve it, then explain it
 
-### When NOT to use it
+**Problem.** A bank has `JpaTransferService`. One team wants SMS alerts, so they write `SmsTransferService extends JpaTransferService`.
+Another team wants audit logs, so they write `AuditedTransferService extends JpaTransferService`.
+Now the bank needs both SMS **and** audit, and next year a new database.
 
-Overengineering happens when you outlaw `extends` Dogmatically and wrap a 5-line `class ConfigError extends Error` in a `ConfigErrorWrapper` composition object. Equally, overusing composition by creating ten 1-method interfaces for helpers that never vary just adds indirection—plain functions are often better than both classes and mixins.
+1. What goes wrong with the inheritance design?
+2. Sketch a composition design.
+3. Explain it in 30 seconds.
 
-### Real-world example in this stack
+<details>
+<summary>Show a model answer</summary>
 
-This codebase uses **composition** everywhere: React components compose `<Flow>`, `<Diagram>`, `<Quiz>`, and `<Checklist>` rather than inheriting from a base `DocPage` class, and [Bridge](/docs/design/bridge) and [Decorator](/docs/design/decorator) show how `has-a` delegation replaces `M × N` class trees.
+1. Java has single inheritance, so "SMS + audit" needs a third class, and each new feature doubles the tree. Every child also depends on the JPA parent's internals, so a database change breaks all of them.
+2. Define `interface TransferService { TransferResult transfer(TransferCommand cmd); }`. `JpaTransferService` implements it. `SmsAlertingTransfers` and `AuditingTransfers` also implement it, hold a `TransferService`, and forward the call before or after their own work. Wire them: `new AuditingTransfers(new SmsAlertingTransfers(new JpaTransferService(...)))`.
+3. "Each extra concern is a small wrapper around the same interface. I can combine them in any order, test each alone, and replace the database class without touching the wrappers. It is the Decorator pattern, and it follows Effective Java Item 18."
+
+</details>
 
 ## Gotchas
-- **TypeScript structural typing hides `is-a` mistakes:** Two unrelated classes with the same public fields are assignable to each other unless they have `private` or `#` fields.
-- **Liskov Substitution Principle (LSP) violations:** If your subclass throws `NotImplementedError` on an inherited method (e.g. `ReadOnlyCache extends Cache`), it is not a true `is-a` subtype—split the interface and compose instead.
-- **Mixin type complexity:** Complex generic mixins often trigger cryptic `TS2545: A mixin class must have a constructor with a single rest parameter` errors.
+- **Wrappers and callbacks (Bloch's "SELF problem"):** if the wrapped object passes `this` to a listener, it passes itself, not the wrapper. Calls through that reference skip the wrapper.
+- **`protected` fields leak:** a child that reads `protected` state locks the parent's design. Prefer `private` fields and a small `protected` hook.
+- **Liskov violations:** a child that throws `UnsupportedOperationException` on an inherited method is not a true is-a. Split the interface and compose instead.
+- **TypeScript structural typing:** two unrelated classes with the same public fields are assignable to each other unless they have `private` or `#` fields.
 
 ## Production checklist
-- [ ] Keep inheritance trees at most 1–2 levels deep (`Base -> Concrete`).
-- [ ] Use `has-a` composition whenever you want to swap behavior in tests or at runtime.
-- [ ] Never subclass just to borrow utility methods—extract a plain module function instead.
+- [ ] Keep inheritance trees 1–2 levels deep.
+- [ ] Don't extend a class you don't own (JDK, framework, library) just to change one method. Wrap it.
+- [ ] Use has-a composition whenever you want to swap behaviour in tests or at runtime.
+- [ ] Never extend just to borrow helper methods. Extract a helper class or a static method.
 
 ## My take
 
@@ -135,24 +311,33 @@ My rule of thumb in TypeScript: use `extends` for `Error` subclasses and almost 
 
 <Quiz questions={[
   {
-    question: "Why can changing a seemingly internal implementation detail in a base class break subclasses?",
+    question: "InstrumentedHashSet extends HashSet and counts in both add and addAll. After addAll of 3 new items, getAddCount() returns 6. Why?",
     options: [
-      { label: "Subclasses may override methods that the base class starts or stops calling internally (the fragile base class problem)", description: "Because parent and child share `this` dispatch, internal refactors in the parent can trigger unexpected overrides or double-execution.", correct: true },
-      { label: "TypeScript forbids subclasses from calling super()", description: "TypeScript allows super() calls; the issue is implicit behavioral coupling." },
-      { label: "Composition does not allow interfaces in TypeScript", description: "Composition relies directly on TypeScript interfaces." }
+      { label: "HashSet.addAll calls add for each item, so every item is counted twice", description: "addAll adds 3, then the parent's addAll calls the overridden add 3 times. This is the fragile base class problem.", correct: true },
+      { label: "HashSet stores each item twice", description: "A set stores each item once. The bug is in the counting, not the storage." },
+      { label: "List.of creates duplicate items", description: "The list ABA, ACLEDA, Wing has 3 different items." }
     ]
   },
   {
-    question: "When is class inheritance (extends) still a good choice in TypeScript?",
+    question: "Why does InstrumentedSet (a forwarding wrapper) count correctly?",
     options: [
-      { label: "For a shallow 1-level true is-a hierarchy like custom Error subclasses", description: "Extending Error preserves stack traces and instanceof checks with minimal coupling.", correct: true },
-      { label: "When you have two independent dimensions like Exporters and StorageDrivers", description: "Orthogonal dimensions should use composition (Bridge), not inheritance." },
-      { label: "Whenever you want to borrow two helper methods from another class", description: "Borrowing helpers via inheritance creates unnecessary coupling; use a plain function or composition." }
+      { label: "It holds a Set and forwards calls, so the inner set's call to its own add never reaches the wrapper", description: "Composition hides the inner object's internals from the wrapper.", correct: true },
+      { label: "It overrides fewer methods", description: "It overrides the same add and addAll. The difference is has-a instead of is-a." },
+      { label: "Java skips overridden methods inside wrappers", description: "Java has no such rule. The inner HashSet simply calls its own add." }
+    ]
+  },
+  {
+    question: "When is class inheritance (extends) still a good choice in Java?",
+    options: [
+      { label: "For a true, shallow is-a like InsufficientFundsException extends RuntimeException", description: "The child really is an exception, and RuntimeException is designed to be extended.", correct: true },
+      { label: "Whenever you want to borrow two helper methods from another class", description: "Borrowing helpers by inheritance couples you to the whole class. Compose or extract a helper." },
+      { label: "To add SMS alerts and audit logs to a transfer service", description: "Two independent features need wrappers (Decorator), not a growing class tree." }
     ]
   }
 ]} />
 
 ## Sources
+- [Joshua Bloch: *Effective Java*, 3rd edition](https://www.informit.com/store/effective-java-9780134685991), Item 18 "Favor composition over inheritance"
+- [Gamma, Helm, Johnson, Vlissides: *Design Patterns* (1994)](https://www.informit.com/store/design-patterns-elements-of-reusable-object-oriented-9780201633610)
 - [TypeScript Handbook: Classes](https://www.typescriptlang.org/docs/handbook/2/classes.html)
 - [TypeScript Handbook: Mixins](https://www.typescriptlang.org/docs/handbook/mixins.html)
-- *Dive Into Design Patterns* (Alexander Shvets), chapter "Software Design Principles: Favor Composition Over Inheritance"

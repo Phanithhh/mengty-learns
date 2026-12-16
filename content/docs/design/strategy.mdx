@@ -4,19 +4,20 @@ description: Swap interchangeable algorithms behind a shared interface at runtim
 kind: concept
 type: explanation
 level: intermediate
-tags: [design-patterns, oop, typescript, behavioral]
+tags: [design-patterns, oop, java, typescript, behavioral]
 tested_with:
+  java: "25"
   typescript: "7.0.2"
 status: stable
-updated: "2026-11-26"
+updated: "2026-12-16"
 verified: "2026-11-26"
 cards:
   - q: "What problem does the Strategy pattern solve?"
     a: "It replaces rigid conditional branching (if/else or switch) for selecting an algorithm with interchangeable objects behind a shared interface."
   - q: "Who chooses which concrete Strategy to use?"
     a: "The client creates and passes the concrete strategy into the Context, so the Context stays decoupled from concrete implementations."
-  - q: "How do you avoid class bloat when using Strategy in TypeScript?"
-    a: "When strategies hold no internal state, represent the strategy interface as a plain function type and pass arrow functions instead of single-method classes."
+  - q: "When can a Java strategy be a lambda instead of a class?"
+    a: "When the strategy interface has one abstract method (a functional interface) and holds no state. Comparator is the classic example: list.sort(Comparator.comparing(Account::balance))."
   - q: "How does Strategy differ from Bridge?"
     a: "Strategy swaps one interchangeable algorithm on a Context, whereas Bridge decouples an entire Abstraction hierarchy from an Implementation hierarchy."
 related:
@@ -24,6 +25,8 @@ related:
   - design/solid
   - architecture/dependency-inversion
 sources:
+  - title: "Gamma, Helm, Johnson, Vlissides: Design Patterns: Elements of Reusable Object-Oriented Software (Addison-Wesley, 1994)"
+    url: https://www.informit.com/store/design-patterns-elements-of-reusable-object-oriented-9780201633610
   - title: "TypeScript Handbook: More on Functions"
     url: https://www.typescriptlang.org/docs/handbook/2/functions.html
   - title: "Refactoring.Guru: Strategy Pattern"
@@ -33,7 +36,7 @@ sources:
 ---
 
 ## TL;DR
-The **Strategy** pattern extracts interchangeable algorithms (such as rolling, blue-green, and canary rollouts) behind one interface so the context can swap them without `if/else` chains.
+The **Strategy** pattern puts interchangeable algorithms (such as transfer fee rules, or rolling and canary rollouts) behind one interface so the context can swap them without `if/else` chains.
 
 ## Remember it
 
@@ -50,10 +53,21 @@ The **Strategy** pattern extracts interchangeable algorithms (such as rolling, b
 - Strategy vs Template Method? Strategy plugs in an object; Template Method overrides a step.
 - Strategy with lambdas? A one-method strategy can be a lambda, like a `Comparator`.
 
+**Main question: "What is Strategy, and where did you use it?"**
+
+| Junior answer | Senior answer |
+|---|---|
+| "An interface with many implementations." | "I wrap the part that varies, so a new variant is a new class and old code stays untouched. I used it for transfer fee rules. For two fixed cases I keep an `if`." |
+| "It removes `if` statements." | "The `switch` moves to one place: a map from transfer type to rule, built at startup. Each rule gets its own small unit test." |
+
 ## 1. Intent
 
+> "Define a family of algorithms, encapsulate each one, and make them interchangeable. Strategy lets the algorithm vary independently from clients that use it."
+>
+> — Gamma, Helm, Johnson, Vlissides, *Design Patterns* (1994)
+
 <Intent>
-Extract a family of interchangeable algorithms into separate units behind one interface, so a **Context** can swap how it performs a task at runtime without conditional branching.
+Put each version of an algorithm in its own class behind one interface, so the **Context** can swap them at runtime without `if/else` branches.
 </Intent>
 
 ## 2. Problem
@@ -116,6 +130,8 @@ Think of a CI/CD pipeline artifact uploader. The pipeline orchestrator knows *wh
   ]}
 />
 
+The Flow shows the TypeScript version; the Java tab below is the same idea for a bank.
+
 ## 6. Structure
 
 <Diagram
@@ -139,8 +155,94 @@ Think of a CI/CD pipeline artifact uploader. The pipeline orchestrator knows *wh
 
 ## 7. Code
 
-<Tabs items={['TypeScript (Classes)', 'TypeScript (Functions)']}>
-  <Tab value="TypeScript (Classes)">
+The Java tab is the fee example from the interview answer. Domestic transfers cost 0.50, international transfers cost 1% (minimum 5.00), and QR transfers are free.
+
+<Tabs items={['Java (bank)', 'TypeScript']}>
+  <Tab value="Java (bank)">
+```java
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+
+interface FeeRule {
+    String transferType();
+    BigDecimal feeFor(BigDecimal amount);
+}
+
+final class DomesticFee implements FeeRule {
+    private static final BigDecimal FLAT = new BigDecimal("0.50");
+
+    @Override public String transferType() { return "DOMESTIC"; }
+
+    @Override public BigDecimal feeFor(BigDecimal amount) { return FLAT; }
+}
+
+final class InternationalFee implements FeeRule {
+    private static final BigDecimal RATE = new BigDecimal("0.01");
+    private static final BigDecimal MINIMUM = new BigDecimal("5.00");
+
+    @Override public String transferType() { return "INTERNATIONAL"; }
+
+    @Override public BigDecimal feeFor(BigDecimal amount) {
+        // HALF_EVEN (banker's rounding) avoids a systematic upward bias over many transfers.
+        BigDecimal fee = amount.multiply(RATE).setScale(2, RoundingMode.HALF_EVEN);
+        return fee.max(MINIMUM);
+    }
+}
+
+final class QrFee implements FeeRule {
+    @Override public String transferType() { return "QR"; }
+
+    @Override public BigDecimal feeFor(BigDecimal amount) { return new BigDecimal("0.00"); }
+}
+```
+
+```java
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+final class TransferFeeService {
+    private final Map<String, FeeRule> rulesByType;
+
+    TransferFeeService(List<FeeRule> rules) {
+        // toUnmodifiableMap throws on a duplicate type, so a copy-paste mistake fails at startup.
+        this.rulesByType = rules.stream()
+                .collect(Collectors.toUnmodifiableMap(FeeRule::transferType, Function.identity()));
+    }
+
+    BigDecimal feeFor(String transferType, BigDecimal amount) {
+        FeeRule rule = rulesByType.get(transferType);
+        if (rule == null) {
+            throw new IllegalArgumentException("Unknown transfer type: " + transferType);
+        }
+        return rule.feeFor(amount);
+    }
+}
+
+class FeeDemo {
+    public static void main(String[] args) {
+        TransferFeeService fees = new TransferFeeService(
+                List.of(new DomesticFee(), new InternationalFee(), new QrFee()));
+
+        System.out.println(fees.feeFor("DOMESTIC", new BigDecimal("100.00")));       // 0.50
+        System.out.println(fees.feeFor("INTERNATIONAL", new BigDecimal("200.00")));  // 5.00 (minimum)
+        System.out.println(fees.feeFor("INTERNATIONAL", new BigDecimal("1234.50"))); // 12.34
+        System.out.println(fees.feeFor("QR", new BigDecimal("50.00")));              // 0.00
+    }
+}
+```
+
+`TransferFeeService` never checks the type with `if` or `switch`. Adding a new transfer type is one new class plus one test.
+
+In Spring you would mark each rule `@Component` and the service `@Service`. Spring then injects a `List<FeeRule>` with every rule. Spring can also inject a `Map<String, FeeRule>` keyed by bean name. I prefer the `transferType()` method, because then the key doesn't depend on a class name.
+
+  </Tab>
+  <Tab value="TypeScript">
+
+**With classes:**
+
 ```ts
 interface Release {
   service: string;
@@ -209,8 +311,9 @@ await runner.deploy({ service: 'api', version: '1.4.0' });
 runner.setStrategy(new CanaryStrategy(10));
 await runner.deploy({ service: 'api', version: '1.5.0-rc1' });
 ```
-  </Tab>
-  <Tab value="TypeScript (Functions)">
+
+**With functions (for stateless strategies):**
+
 ```ts
 interface Release {
   service: string;
@@ -313,6 +416,23 @@ Overengineering shows up when every single `if` statement gets turned into a `St
   ]}
 />
 
+## Practice: solve it, then explain it
+
+**Problem.** Your bank adds a new `WALLET` transfer type: 0.3% of the amount, but never more than 2.00. In the same sprint, product asks for a 50% fee discount for premium customers, on every transfer type.
+
+1. How do you add `WALLET`? Which existing classes change?
+2. Where does the premium discount go?
+3. How would you explain your design in 30 seconds?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Write `WalletFee implements FeeRule`, with `fee.min(new BigDecimal("2.00"))` for the cap. Spring picks it up as one more bean. No existing class changes, which is the Open/Closed principle from [SOLID](/docs/design/solid). Test amounts just below and above 666.67, where 0.3% reaches 2.00.
+2. Not inside each rule, or you copy it four times. Wrap the chosen rule: a `PremiumDiscountFee` that holds a `FeeRule` and halves its result. That is a [Decorator](/docs/design/decorator) around a Strategy.
+3. "Each fee rule is its own class behind a `FeeRule` interface. The service looks up the rule by transfer type and never uses a `switch`. A new type is one class and one test. A discount that applies to every rule wraps the rule instead of changing it."
+
+</details>
+
 ## My take
 
 <MyTake>
@@ -331,17 +451,34 @@ In TypeScript, I start with a function type `(release: Release) => Promise<Deplo
     ]
   },
   {
-    question: "When is a TypeScript function type preferable to a Strategy class hierarchy?",
+    question: "When can a Java strategy be a lambda instead of a separate class?",
     options: [
-      { label: "When the strategies are stateless and only need a single operation", description: "Passing a typed callback gives you runtime swappability without single-method class boilerplate.", correct: true },
-      { label: "When strategies must share a deep inheritance tree", description: "Strategy favors composition over inheritance." },
-      { label: "Never—Strategy always requires classes", description: "Modern languages with first-class functions support functional strategies natively." }
+      { label: "When the strategy interface has one abstract method and the strategy needs no state", description: "Right. A functional interface such as Comparator accepts a lambda, so you get swappable behaviour without a one-method class.", correct: true },
+      { label: "When the strategies must share a deep inheritance tree", description: "Wrong. Strategy favours composition over inheritance, and a lambda cannot extend a class." },
+      { label: "Never, because Strategy always needs named classes", description: "Wrong. Since Java 8, lambdas and method references are a normal way to pass a one-method strategy." }
+    ]
+  },
+  {
+    question: "You add QrFee as a new FeeRule class, and TransferFeeService does not change. Which SOLID principle does this show?",
+    options: [
+      { label: "Open/Closed: open for extension, closed for modification", description: "Right. New behaviour arrives as a new class; tested code stays untouched.", correct: true },
+      { label: "Interface Segregation", description: "Wrong. ISP is about small, focused interfaces. FeeRule is small, but the point here is adding a variant without editing old code." },
+      { label: "Single Responsibility only", description: "Wrong. Each rule does have one job, but SRP alone does not explain why the service needs no edit." }
+    ]
+  },
+  {
+    question: "How is Strategy different from Template Method?",
+    options: [
+      { label: "Strategy plugs in an object (composition); Template Method overrides a step in a subclass (inheritance)", description: "Right. A strategy can change at runtime; a template method's subclass is fixed when you create the object.", correct: true },
+      { label: "They are the same pattern with different names", description: "Wrong. Both vary one part of an algorithm, but one uses composition and the other uses inheritance." },
+      { label: "Template Method is for runtime swapping; Strategy is fixed at compile time", description: "Wrong. It is the other way round." }
     ]
   }
 ]} />
 
 ### Sources
 
+- [Gamma, Helm, Johnson, Vlissides: *Design Patterns: Elements of Reusable Object-Oriented Software* (Addison-Wesley, 1994)](https://www.informit.com/store/design-patterns-elements-of-reusable-object-oriented-9780201633610)
 - [TypeScript Handbook: More on Functions](https://www.typescriptlang.org/docs/handbook/2/functions.html)
 - [Refactoring.Guru: Strategy Pattern](https://refactoring.guru/design-patterns/strategy)
 - *Dive Into Design Patterns* (Alexander Shvets), chapter "Behavioral Design Patterns: Strategy"

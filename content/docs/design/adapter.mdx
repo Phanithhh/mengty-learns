@@ -6,9 +6,10 @@ type: explanation
 level: intermediate
 tags: [design-patterns, oop, typescript, structural]
 tested_with:
+  java: "25"
   typescript: "7.0.2"
 status: stable
-updated: "2026-11-26"
+updated: "2026-12-16"
 verified: "2026-11-26"
 cards:
   - q: "What problem does the Adapter pattern solve?"
@@ -30,16 +31,19 @@ sources:
     url: https://refactoring.guru/design-patterns/adapter
   - title: "Dive Into Design Patterns — Structural Design Patterns: Adapter (Alexander Shvets)"
     url: https://refactoring.guru/design-patterns/book
+  - title: "Gamma, Helm, Johnson, Vlissides: Design Patterns: Elements of Reusable Object-Oriented Software (Addison-Wesley, 1994)"
+    url: https://www.informit.com/store/design-patterns-elements-of-reusable-object-oriented-9780201633610
 ---
 
 ## TL;DR
-The **Adapter** pattern wraps an incompatible API (such as AWS S3 vs GCS SDKs) behind an interface your app already expects, so domain code stays decoupled from vendor SDKs.
+The **Adapter** pattern wraps an API with the wrong shape behind an interface your code already expects.
+Bank example: a vendor SMS SDK hides behind your own `SmsSender` interface, so vendor details stay in one class.
 
 ## Remember it
 
 | Memory hook | Everyday picture |
 |---|---|
-| Adapter **converts**. | A travel plug adapter: your laptop plug stays the same, the wall socket stays the same; the adapter sits between them. |
+| Adapter **converts**. | An interpreter at a meeting: each person keeps their own language, and the interpreter sits between them. |
 
 <Callout title="Say it in an interview (30 seconds)">
 "An adapter makes a class with the wrong interface fit the interface my code expects. When we added a new SMS vendor, I wrote one adapter class that implements our `SmsSender` interface and calls the vendor SDK. Nothing else changed. If the vendor changes, only the adapter changes."
@@ -50,10 +54,22 @@ The **Adapter** pattern wraps an incompatible API (such as AWS S3 vs GCS SDKs) b
 - Adapter vs Facade? Adapter fits one class; Facade simplifies many.
 - Class adapter or object adapter? Prefer object adapter (composition).
 
+### Junior answer vs senior answer
+
+**Question:** "What is the Adapter pattern, and when did you use it?"
+
+| Junior answer | Senior answer |
+|---|---|
+| "It converts one interface into another." | "My code depends on my own `SmsSender` interface. One adapter class calls the vendor SDK and turns vendor error codes into bank exceptions." |
+| "I wrap the vendor class." | "I use an object adapter (composition), so I can unit-test it with a fake SDK. A vendor change touches one class and its test." |
+
 ## 1. Intent
 
+> "Convert the interface of a class into another interface clients expect. Adapter lets classes work together that couldn't otherwise because of incompatible interfaces."
+> — Gamma, Helm, Johnson, Vlissides, *Design Patterns* (1994)
+
 <Intent>
-Convert the interface of an existing or third-party class into another interface that your application code expects, letting incompatible components collaborate without rewriting either one.
+Put one translating class between your code and a class with the wrong shape, so neither side has to change.
 </Intent>
 
 ## 2. Problem
@@ -87,7 +103,7 @@ Then write one **Adapter** class per third-party SDK (`S3BlobAdapter`, `GcsBlobA
 ## 4. Real-world analogy
 
 <Analogy>
-Think of a travel power plug adapter. Your laptop charger expects a flat two-prong outlet, while the hotel wall has round European sockets. The adapter does not change the voltage or rewrite your charger—it simply translates the physical shape so both sides connect safely.
+Think of an interpreter at a meeting between a Khmer-speaking bank manager and a Japanese vendor. Neither person learns a new language. The interpreter listens to one side, says the same message in the other language, and passes the answer back.
 </Analogy>
 
 ## 5. Flow: watch it work
@@ -110,6 +126,8 @@ Think of a travel power plug adapter. Your laptop charger expects a flat two-pro
     { edge: 'iface->client', title: 'Return BlobReceipt', text: 'BackupService receives a uniform receipt without knowing AWS details', kind: 'response' },
   ]}
 />
+
+The Flow shows the TypeScript version; the Java tab below is the same idea for a bank.
 
 ## 6. Structure
 
@@ -136,7 +154,82 @@ Think of a travel power plug adapter. Your laptop charger expects a flat two-pro
 
 ## 7. Code
 
-<Tabs items={['TypeScript']}>
+The bank owns `SmsSender`. The vendor SDK has a different method, a different message type and numeric result codes. `VendorSmsAdapter` converts in both directions.
+
+<Tabs items={['Java (bank)', 'TypeScript']}>
+  <Tab value="Java (bank)">
+```java
+import java.util.Objects;
+
+interface SmsSender {
+    void send(String phone, String text);
+}
+
+class SmsDeliveryException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+
+    SmsDeliveryException(String message) {
+        super(message);
+    }
+}
+
+record VendorMessage(String msisdn, String body, String senderId) {}
+
+// Stand-in for the vendor SDK: we cannot change its shape.
+class VendorSmsClient {
+    static final int OK = 0;
+    static final int INVALID_NUMBER = 41;
+
+    int sendMessage(VendorMessage message) {
+        return message.msisdn().startsWith("855") ? OK : INVALID_NUMBER;
+    }
+}
+
+class VendorSmsAdapter implements SmsSender {
+    private final VendorSmsClient client;
+    private final String senderId;
+
+    VendorSmsAdapter(VendorSmsClient client, String senderId) {
+        this.client = Objects.requireNonNull(client);
+        this.senderId = Objects.requireNonNull(senderId);
+    }
+
+    @Override
+    public void send(String phone, String text) {
+        // The vendor wants the 855 country code; the bank stores local numbers like 012...
+        String msisdn = phone.startsWith("0") ? "855" + phone.substring(1) : phone;
+        int code = client.sendMessage(new VendorMessage(msisdn, text, senderId));
+        if (code == VendorSmsClient.INVALID_NUMBER) {
+            throw new SmsDeliveryException("Invalid phone number");
+        }
+        if (code != VendorSmsClient.OK) {
+            throw new SmsDeliveryException("SMS vendor error " + code);
+        }
+    }
+}
+
+class OtpService {
+    private final SmsSender sms;
+
+    OtpService(SmsSender sms) {
+        this.sms = Objects.requireNonNull(sms);
+    }
+
+    void sendOtp(String phone, String otp) {
+        sms.send(phone, "Your OTP is " + otp + ". It expires in 5 minutes.");
+    }
+}
+
+class SmsWiring {
+    static OtpService otpService() {
+        return new OtpService(new VendorSmsAdapter(new VendorSmsClient(), "MYBANK"));
+    }
+}
+```
+
+`OtpService` only knows `SmsSender`. It never sees `VendorMessage` or a vendor result code. To change vendors, you write one new adapter and change one line in `SmsWiring`.
+
+  </Tab>
   <Tab value="TypeScript">
 ```ts
 // Target interface owned by our application
@@ -321,6 +414,24 @@ Likewise, in [Hexagonal Architecture](/docs/architecture/hexagonal), every drive
   ]}
 />
 
+## Practice: solve it, then explain it
+
+**Problem.** The bank sends OTPs through `SmsSender` and `VendorSmsAdapter`. Last month the SMS vendor was down for two hours, and customers could not log in.
+The bank signs a second vendor. Its SDK has `push(String to, String msg)` and throws its own checked `GatewayException`.
+
+1. Which classes do you add, and which existing classes change?
+2. Where does the "try vendor A, then vendor B" logic go?
+3. How would you explain your design in 30 seconds?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Add `SecondVendorSmsAdapter implements SmsSender`. It calls `push()`, catches `GatewayException` and throws `SmsDeliveryException`. `OtpService` does not change.
+2. Not inside an adapter. An adapter only translates one vendor. Add `FailoverSmsSender implements SmsSender` that holds two `SmsSender`s and tries the second when the first throws. That class is a [Decorator](/docs/design/decorator)-style wrapper with the same interface.
+3. "Each vendor gets one adapter behind our `SmsSender` interface, and each adapter maps vendor errors to our own exception. A small failover class tries the main adapter, then the backup. `OtpService` never changed, and I tested each adapter with a fake SDK."
+
+</details>
+
 ## My take
 
 <MyTake>
@@ -345,6 +456,14 @@ Never let a third-party cloud SDK's types (`PutObjectCommandOutput`, vendor-spec
       { label: "When you need to wrap two cloud storage SDKs with different method signatures", description: "Unifying incompatible external SDKs is a textbook use case for Adapter." },
       { label: "When you want to keep vendor DTOs out of your domain layer", description: "Isolating vendor DTOs at the boundary is one of Adapter's main benefits." }
     ]
+  },
+  {
+    question: "A loan service must call five core-banking classes in the right order to open a loan. You add one class with an openLoan() method that hides those calls. Which pattern is this?",
+    options: [
+      { label: "Facade: one simple entry point over a whole subsystem", description: "Right. A Facade simplifies many classes. An Adapter makes one class fit an interface the client already expects.", correct: true },
+      { label: "Adapter: it converts the core-banking interface", description: "Wrong. There is no existing target interface to match. The class invents a simpler one over many classes." },
+      { label: "Decorator: it adds behaviour around the core-banking classes", description: "Wrong. A Decorator keeps the same interface as one wrapped object. This class has a new interface." }
+    ]
   }
 ]} />
 
@@ -353,3 +472,4 @@ Never let a third-party cloud SDK's types (`PutObjectCommandOutput`, vendor-spec
 - [TypeScript Handbook: Object Types](https://www.typescriptlang.org/docs/handbook/2/objects.html)
 - [Refactoring.Guru: Adapter Pattern](https://refactoring.guru/design-patterns/adapter)
 - *Dive Into Design Patterns* (Alexander Shvets), chapter "Structural Design Patterns: Adapter"
+- [Gamma, Helm, Johnson, Vlissides: *Design Patterns: Elements of Reusable Object-Oriented Software* (Addison-Wesley, 1994)](https://www.informit.com/store/design-patterns-elements-of-reusable-object-oriented-9780201633610)

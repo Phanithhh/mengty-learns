@@ -6,9 +6,10 @@ type: explanation
 level: intermediate
 tags: [design-patterns, oop, typescript]
 tested_with:
+  java: "25"
   typescript: "7.0.2"
 status: stable
-updated: "2026-11-26"
+updated: "2026-12-16"
 verified: "2026-11-26"
 cards:
   - q: "What problem does the Bridge pattern solve?"
@@ -28,12 +29,14 @@ sources:
     url: https://www.typescriptlang.org/docs/handbook/2/classes.html
   - title: "Refactoring.Guru: Bridge Pattern"
     url: https://refactoring.guru/design-patterns/bridge
+  - title: "Gamma, Helm, Johnson, Vlissides: Design Patterns: Elements of Reusable Object-Oriented Software (Addison-Wesley, 1994)"
+    url: https://www.informit.com/store/design-patterns-elements-of-reusable-object-oriented-9780201633610
 ---
 
 ## TL;DR
 Bridge splits one class tree into **two** trees that grow separately, joined by a field instead of `extends`.
-Without it, M modes × N backends means M×N classes. With it, M + N.
-Java example: JDBC. Your code uses `Connection`; each database vendor ships a `Driver`.
+Without it, M statement types × N delivery channels means M×N classes. With it, M + N.
+Java examples: bank statements sent by email or SFTP, and JDBC (`Connection` plus a vendor `Driver`).
 
 ## Remember it
 
@@ -42,17 +45,29 @@ Java example: JDBC. Your code uses `Connection`; each database vendor ships a `D
 | Bridge **splits** two dimensions. | A TV remote and a TV: any remote model works with any TV brand, because they agree on one signal. |
 
 <Callout title="Say it in an interview (30 seconds)">
-"Bridge splits a class tree that grows in two directions into two trees joined by a field. JDBC is the classic case: my code uses `Connection`, and each database vendor ships a driver. Two modes and three backends become five classes instead of six, and the gap grows with every new one."
+"Bridge splits a class tree that grows in two directions into two trees joined by a field. For bank statements, `MonthlyStatement` and `AnnualStatement` hold an `OutputChannel`, such as email or SFTP. Two types and two channels need four classes, and a third channel adds one class, not two. JDBC works the same way: my code uses `Connection`, and each vendor ships a driver."
 </Callout>
 
 **Follow-up questions to expect**
 - Bridge vs Strategy? Same shape, different intent: Bridge is a design split decided up front; Strategy swaps an algorithm.
 - Bridge vs Adapter? Bridge is designed up front; Adapter fixes a mismatch after the fact.
 
+### Junior answer vs senior answer
+
+**Question:** "When would you use the Bridge pattern?"
+
+| Junior answer | Senior answer |
+|---|---|
+| "When I want to connect two classes." | "When one class grows in two independent directions, like statement type and delivery channel. I split them into two trees joined by a field." |
+| "It reduces the number of classes." | "It turns M × N subclasses into M + N. A new channel is one class, and no statement class changes. If only one side varies, I don't use it." |
+
 ## 1. Intent
 
+> "Decouple an abstraction from its implementation so that the two can vary independently."
+> — Gamma, Helm, Johnson, Vlissides, *Design Patterns* (1994)
+
 <Intent>
-Split a large class or tightly coupled hierarchy into two independent hierarchies—**Abstraction** and **Implementation**—connected by composition instead of inheritance, so each side can vary without multiplying subclasses.
+Split one class tree into two, the **Abstraction** and the **Implementation**, and join them with a field instead of `extends`.
 </Intent>
 
 ## 2. Problem
@@ -124,6 +139,8 @@ Think of a shipping-label generator and a printer. The generator's layout rules 
   ]}
 />
 
+The Flow shows the TypeScript version; the Java tab below is the same idea for a bank.
+
 ## 6. Structure
 
 <Diagram
@@ -147,7 +164,104 @@ Think of a shipping-label generator and a printer. The generator's layout rules 
 
 ## 7. Code
 
-<Tabs items={['TypeScript']}>
+Statement type is one dimension (the Abstraction). Delivery channel is the other (the Implementor). `StatementExport` holds an `OutputChannel` field: that field is the bridge.
+
+<Tabs items={['Java (bank)', 'TypeScript']}>
+  <Tab value="Java (bank)">
+```java
+import java.time.Year;
+import java.time.YearMonth;
+import java.util.Objects;
+
+interface OutputChannel {
+    void deliver(String customerId, String fileName, String content);
+}
+
+class EmailChannel implements OutputChannel {
+    @Override
+    public void deliver(String customerId, String fileName, String content) {
+        System.out.println("Email " + fileName + " to customer " + customerId);
+    }
+}
+
+class SftpChannel implements OutputChannel {
+    private final String host;
+
+    SftpChannel(String host) {
+        this.host = Objects.requireNonNull(host);
+    }
+
+    @Override
+    public void deliver(String customerId, String fileName, String content) {
+        System.out.println("Upload " + fileName + " to " + host);
+    }
+}
+
+abstract class StatementExport {
+    private final OutputChannel channel;
+
+    protected StatementExport(OutputChannel channel) {
+        this.channel = Objects.requireNonNull(channel);
+    }
+
+    final void export(String customerId) {
+        channel.deliver(customerId, fileName(customerId), render(customerId));
+    }
+
+    protected abstract String fileName(String customerId);
+
+    protected abstract String render(String customerId);
+}
+
+class MonthlyStatement extends StatementExport {
+    private final YearMonth month;
+
+    MonthlyStatement(OutputChannel channel, YearMonth month) {
+        super(channel);
+        this.month = Objects.requireNonNull(month);
+    }
+
+    @Override
+    protected String fileName(String customerId) {
+        return customerId + "-" + month + ".pdf";
+    }
+
+    @Override
+    protected String render(String customerId) {
+        return "All transactions for " + month;
+    }
+}
+
+class AnnualStatement extends StatementExport {
+    private final Year year;
+
+    AnnualStatement(OutputChannel channel, Year year) {
+        super(channel);
+        this.year = Objects.requireNonNull(year);
+    }
+
+    @Override
+    protected String fileName(String customerId) {
+        return customerId + "-" + year + "-annual.pdf";
+    }
+
+    @Override
+    protected String render(String customerId) {
+        return "Interest earned and fees paid in " + year;
+    }
+}
+
+class StatementJobs {
+    static void run() {
+        new MonthlyStatement(new EmailChannel(), YearMonth.of(2026, 11)).export("C-1001");
+        new AnnualStatement(new SftpChannel("sftp.example.internal"), Year.of(2026)).export("C-1001");
+    }
+}
+```
+
+Two statement types and two channels give four combinations from four classes. A third channel, such as a mobile-app inbox, is one new class. With inheritance it would be two (`MonthlyAppStatement`, `AnnualAppStatement`).
+
+  </Tab>
   <Tab value="TypeScript">
 ```ts
 // Implementation interface
@@ -288,6 +402,24 @@ await csvBatch.exportBatch([
   ]}
 />
 
+## Practice: solve it, then explain it
+
+**Problem.** The bank sends monthly and annual statements by email and by SFTP. Next quarter it adds a loan statement, and a mobile-app inbox channel.
+Compliance also wants every statement PDF encrypted before it leaves the bank.
+
+1. How many concrete classes do you need with plain inheritance, and how many with Bridge?
+2. On which side of the bridge does the encryption belong?
+3. How would you explain your design in 30 seconds?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Inheritance: 3 statement types × 3 channels = 9 classes. Bridge: 3 + 3 = 6 classes, plus the `StatementExport` base and the `OutputChannel` interface.
+2. Put it in one place, not in every class. Encryption applies to every channel, so put it in `StatementExport.export()` before the call to `deliver()`. You could also wrap a channel in an encrypting [Decorator](/docs/design/decorator) that implements `OutputChannel`.
+3. "Statement type and delivery channel change for different reasons, so I made them two class trees joined by a field. A new channel or a new statement type is one class, and nothing else changes. Encryption sits in one place, so no channel can forget it."
+
+</details>
+
 ## My take
 
 <MyTake>
@@ -309,8 +441,16 @@ In TypeScript codebases, I reach for Bridge when I catch myself naming classes l
     question: "Which OOP mechanism forms the 'bridge' between Abstraction and Implementation?",
     options: [
       { label: "Composition: the Abstraction holds a reference to an Implementor interface", description: "Delegating to an injected interface lets you swap implementations without changing the abstraction.", correct: true },
-      { label: "Multiple inheritance from two concrete base classes", description: "TypeScript does not support multiple class inheritance, and Bridge specifically replaces inheritance with composition." },
-      { label: "Global singleton state", description: "Bridge injects the implementation reference into the abstraction instance." }
+      { label: "Multiple inheritance from two concrete base classes", description: "Wrong. Java and TypeScript classes can extend only one class, and Bridge replaces that inheritance with composition." },
+      { label: "Global singleton state", description: "Wrong. Bridge passes the implementation into each abstraction object, so two statements can use different channels." }
+    ]
+  },
+  {
+    question: "A FeeCalculator holds a FeeRule and you swap DomesticFee for InternationalFee at runtime. Is this Bridge or Strategy?",
+    options: [
+      { label: "Strategy: one class swaps one algorithm, and there is no second class tree on the caller's side", description: "Right. The code shape looks like Bridge, but Strategy is about choosing an algorithm. Bridge splits two hierarchies that both grow.", correct: true },
+      { label: "Bridge, because the class holds an interface field", description: "Wrong. Holding an interface field is true for both patterns. Bridge needs two dimensions that grow independently." },
+      { label: "Adapter, because FeeRule has a different interface", description: "Wrong. Nothing is being converted. Every FeeRule already has the interface the calculator expects." }
     ]
   }
 ]} />
@@ -319,3 +459,4 @@ In TypeScript codebases, I reach for Bridge when I catch myself naming classes l
 
 - [TypeScript Handbook: Classes & Interfaces](https://www.typescriptlang.org/docs/handbook/2/classes.html)
 - [Refactoring.Guru: Bridge Pattern (structure reference)](https://refactoring.guru/design-patterns/bridge)
+- [Gamma, Helm, Johnson, Vlissides: *Design Patterns: Elements of Reusable Object-Oriented Software* (Addison-Wesley, 1994)](https://www.informit.com/store/design-patterns-elements-of-reusable-object-oriented-9780201633610)

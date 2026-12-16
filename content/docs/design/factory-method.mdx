@@ -4,21 +4,22 @@ description: Delegate object instantiation to a factory method so callers work w
 kind: concept
 type: explanation
 level: intermediate
-tags: [design-patterns, oop, typescript, creational]
+tags: [design-patterns, oop, java, typescript, creational]
 tested_with:
+  java: "25"
   typescript: "7.0.2"
 status: stable
-updated: "2026-11-26"
+updated: "2026-12-16"
 verified: "2026-11-26"
 cards:
-  - q: "What problem does the Factory Method pattern solve?"
-    a: "It decouples code that uses a product from the concrete class that creates it, so new product types can be added without modifying caller logic."
+  - q: "What is the GoF intent of Factory Method?"
+    a: "Define an interface for creating an object, but let subclasses decide which class to instantiate."
   - q: "How does Factory Method differ from Abstract Factory?"
-    a: "Factory Method uses a single method (often overridden by subclasses) to create one product; Abstract Factory uses an object interface with multiple methods to create families of related products."
-  - q: "What is the Creator's primary role in Factory Method?"
-    a: "The Creator contains core workflow logic that calls its abstract createProduct() method and operates on the returned Product interface."
-  - q: "When is a simple factory function in TypeScript better than a Factory Method class hierarchy?"
-    a: "When you only need to pick an implementation based on config or environment without inheriting shared Creator workflow logic."
+    a: "Factory Method uses one method, overridden by subclasses, to create one product. Abstract Factory is an object with several methods that create a family of matching products."
+  - q: "In a StatementJob example, what does the base class do and what does the subclass do?"
+    a: "The base class runs the shared export steps and calls createWriter(). The subclass (PdfStatementJob, CsvStatementJob) only decides which StatementWriter to create."
+  - q: "Is StatementWriter.of(\"pdf\") or List.of(...) the GoF Factory Method?"
+    a: "No. Those are static factory methods: named constructors that pick a class from arguments. GoF Factory Method is an instance method that subclasses override."
 related:
   - design/bridge
   - design/strategy
@@ -30,10 +31,13 @@ sources:
     url: https://refactoring.guru/design-patterns/factory-method
   - title: "Dive Into Design Patterns — Creational Design Patterns: Factory Method (Alexander Shvets)"
     url: https://refactoring.guru/design-patterns/book
+  - title: "Gamma, Helm, Johnson, Vlissides: Design Patterns: Elements of Reusable Object-Oriented Software (Addison-Wesley, 1994)"
+    url: https://www.informit.com/store/design-patterns-elements-of-reusable-object-oriented-9780201633610
 ---
 
 ## TL;DR
-The **Factory Method** pattern lets a base creator delegate object instantiation to subclasses or concrete factories, keeping callers coupled only to the product interface.
+In **Factory Method**, a base class runs a workflow and calls an abstract `create...()` method.
+Each subclass decides which concrete class that method returns. Callers only see the product interface.
 
 ## Remember it
 
@@ -42,7 +46,7 @@ The **Factory Method** pattern lets a base creator delegate object instantiation
 | Factory Method: **"which class?" is somebody else's decision**. | A restaurant: you order "a drink of the day"; the kitchen decides what to make. |
 
 <Callout title="Say it in an interview (30 seconds)">
-"Factory Method moves the choice of which class to create out of the code that uses it. The caller works with an interface. In Java, `Collection.iterator()` is one: each collection returns its own iterator. In Spring, the container is the factory, so I rarely write one by hand."
+"Factory Method lets a subclass decide which class to create. For example, a `StatementJob` base class runs the export steps and calls `createWriter()`. `PdfStatementJob` returns a PDF writer and `CsvStatementJob` returns a CSV writer. The JDK does the same with `Collection.iterator()`. In Spring, the container creates most objects, so I use this only when a base class has a real shared workflow."
 </Callout>
 
 **Follow-up questions to expect**
@@ -50,10 +54,19 @@ The **Factory Method** pattern lets a base creator delegate object instantiation
 - Factory vs Builder? Factory picks which class; Builder assembles one complex object.
 - Factory vs Abstract Factory? Abstract Factory creates a family of matching objects.
 
+| Question | Junior answer | Senior answer |
+|---|---|---|
+| What is Factory Method? | "A method that creates objects instead of `new`." | "A base class workflow calls an abstract create method, and subclasses pick the class. The workflow never names a concrete class." |
+| When do you use it? | "Whenever I create objects." | "When a base class has shared steps and only the product varies. Otherwise a static factory or Spring injection is simpler." |
+| Is `List.of` Factory Method? | "Yes, it is a factory." | "It is a static factory method, not the GoF pattern. Nothing overrides it." |
+
 ## 1. Intent
 
+> "Define an interface for creating an object, but let subclasses decide which class to instantiate. Factory Method lets a class defer instantiation to subclasses."
+> — Gamma, Helm, Johnson, Vlissides, *Design Patterns* (1994)
+
 <Intent>
-Define an interface for creating an object in a base **Creator**, but let subclasses or concrete factories decide which **Product** class to instantiate, keeping callers coupled only to the product interface.
+The base **Creator** class uses a **Product** interface, and each subclass decides which concrete Product to create.
 </Intent>
 
 ## 2. Problem
@@ -106,7 +119,7 @@ Think of a container runtime entrypoint script. The base pipeline always runs th
   nodes={[
     { id: 'app', label: 'TelemetryApp', subtitle: 'Client', icon: 'service', category: 'client', rank: 0, order: 0 },
     { id: 'creator', label: 'ExporterCreator', subtitle: 'Factory Method', icon: 'class', category: 'abstraction', rank: 1, order: 0 },
-    { id: 'iface', label: 'LogExporter', subtitle: '«interface»', icon: 'interface', category: 'edge', rank: 2, order: 0 },
+    { id: 'iface', label: 'LogExporter', subtitle: '«interface»', icon: 'interface', category: 'abstraction', rank: 2, order: 0 },
     { id: 'stdout', label: 'StdoutExporter', subtitle: 'Dev product', icon: 'service', category: 'concrete', rank: 3, order: 0 },
     { id: 'otlp', label: 'OtlpExporter', subtitle: 'Prod product', icon: 'gateway', category: 'external', rank: 3, order: 1 },
   ]}
@@ -120,6 +133,8 @@ Think of a container runtime entrypoint script. The base pipeline always runs th
   ]}
 />
 
+The Flow shows the TypeScript version; the Java tab below is the same idea for a bank.
+
 ## 6. Structure
 
 <Diagram
@@ -130,7 +145,7 @@ Think of a container runtime entrypoint script. The base pipeline always runs th
     { id: 'base', label: 'ExporterCreator', subtitle: '+ createExporter()', icon: 'class', category: 'abstraction', rank: 0, order: 0 },
     { id: 'dev', label: 'DevCreator', subtitle: 'ConcreteCreator', icon: 'class', category: 'service', rank: 1, order: 0 },
     { id: 'prod', label: 'ProdCreator', subtitle: 'ConcreteCreator', icon: 'class', category: 'service', rank: 1, order: 1 },
-    { id: 'iface', label: 'LogExporter', subtitle: '«interface»', icon: 'interface', category: 'edge', rank: 1, order: 2 },
+    { id: 'iface', label: 'LogExporter', subtitle: '«interface»', icon: 'interface', category: 'abstraction', rank: 1, order: 2 },
     { id: 'out', label: 'StdoutExporter', icon: 'service', category: 'concrete', rank: 2, order: 0 },
     { id: 'otlp', label: 'OtlpExporter', icon: 'gateway', category: 'external', rank: 2, order: 1 },
   ]}
@@ -145,7 +160,74 @@ Think of a container runtime entrypoint script. The base pipeline always runs th
 
 ## 7. Code
 
-<Tabs items={['TypeScript (Creator Hierarchy)', 'TypeScript (Simple Factory)']}>
+<Tabs items={['Java (bank)', 'TypeScript (Creator Hierarchy)', 'TypeScript (Simple Factory)']}>
+  <Tab value="Java (bank)">
+```java
+import java.math.BigDecimal;
+import java.util.List;
+
+record StatementLine(String date, String text, BigDecimal amount) { }
+
+interface StatementWriter {
+    String header(String maskedAccount);
+    String row(StatementLine line);
+    String footer(BigDecimal total);
+}
+
+final class PdfStatementWriter implements StatementWriter {
+    public String header(String maskedAccount) { return "%PDF statement " + maskedAccount + "\n"; }
+    public String row(StatementLine l) { return l.date() + "  " + l.text() + "  " + l.amount() + "\n"; }
+    public String footer(BigDecimal total) { return "Total: " + total + "\n%%EOF"; }
+}
+
+final class CsvStatementWriter implements StatementWriter {
+    public String header(String maskedAccount) { return "account," + maskedAccount + "\ndate,text,amount\n"; }
+    public String row(StatementLine l) { return l.date() + "," + l.text() + "," + l.amount() + "\n"; }
+    public String footer(BigDecimal total) { return "total,," + total; }
+}
+
+abstract class StatementJob {
+    private StatementWriter writer;
+
+    // The factory method: subclasses decide which writer class to create.
+    protected abstract StatementWriter createWriter();
+
+    final String run(String accountNo, List<StatementLine> lines) {
+        if (writer == null) {
+            writer = createWriter();
+        }
+        String masked = "****" + accountNo.substring(accountNo.length() - 4);
+        StringBuilder out = new StringBuilder(writer.header(masked));
+        BigDecimal total = BigDecimal.ZERO;
+        for (StatementLine line : lines) {
+            out.append(writer.row(line));
+            total = total.add(line.amount());
+        }
+        return out.append(writer.footer(total)).toString();
+    }
+}
+
+final class PdfStatementJob extends StatementJob {
+    @Override
+    protected StatementWriter createWriter() { return new PdfStatementWriter(); }
+}
+
+final class CsvStatementJob extends StatementJob {
+    @Override
+    protected StatementWriter createWriter() { return new CsvStatementWriter(); }
+}
+
+final class StatementDemo {
+    public static void main(String[] args) {
+        List<StatementLine> lines = List.of(
+                new StatementLine("2026-12-01", "Salary", new BigDecimal("1200.00")),
+                new StatementLine("2026-12-03", "ATM withdrawal", new BigDecimal("-100.00")));
+        StatementJob job = new CsvStatementJob();
+        System.out.println(job.run("001234567890", lines));
+    }
+}
+```
+  </Tab>
   <Tab value="TypeScript (Creator Hierarchy)">
 ```ts
 interface LogEntry {
@@ -230,6 +312,10 @@ function createExporter(env: Env): LogExporter {
   </Tab>
 </Tabs>
 
+`StatementJob.run()` masks the account, writes rows and adds the total. It never names a writer class.
+
+Compare two simpler options. A **static factory method** such as `StatementWriter.of("pdf")` picks a class from an argument, and no subclass is involved. In **Spring**, you register both writers as beans and inject a `Map<String, StatementWriter>`, so the container creates them for you. Use the subclass version only when the shared steps in `run()` are worth a base class.
+
 ## 8. When to use / when to avoid
 
 <Checklist
@@ -311,6 +397,23 @@ Overengineering happens when you create an `AbstractCreator` and three `Concrete
   ]}
 />
 
+## Practice: solve it, then explain it
+
+**Problem.** A bank sends loan payment reminders. Every reminder job does the same steps: load overdue loans, build the message, send it, and log the result. Today it sends SMS. Next quarter, app users get push notifications instead.
+
+1. Where is the factory method, and what does it return?
+2. What stays in the base class?
+3. When would you skip the pattern?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. `ReminderJob` declares `protected abstract ReminderChannel createChannel()`. `SmsReminderJob` returns an SMS channel, and `PushReminderJob` returns a push channel.
+2. Loading loans, building the message and logging stay in `ReminderJob.run()`. Only the channel changes.
+3. Spoken answer: "The base job owns the reminder steps, and each subclass only picks the channel. If there were no shared steps, I would inject a `ReminderChannel` with Spring instead of making subclasses."
+
+</details>
+
 ## My take
 
 <MyTake>
@@ -335,6 +438,22 @@ In TypeScript, I almost always start with a plain `createExporter(config)` funct
       { label: "When you have two different environments like dev and prod", description: "Supporting multiple environments is a valid reason for a factory—just choose between a simple function and a Creator hierarchy." },
       { label: "When products implement a shared interface", description: "A shared Product interface is required for Factory Method." }
     ]
+  },
+  {
+    question: "In the Java example, what does PdfStatementJob decide?",
+    options: [
+      { label: "Only which StatementWriter class createWriter() returns", description: "Right. The steps in run() stay in the base class; the subclass only picks the product.", correct: true },
+      { label: "The order of the header, rows and footer", description: "No. The order lives in StatementJob.run(), which subclasses do not override." },
+      { label: "How the account number is masked", description: "No. Masking is a shared step in the base class workflow." }
+    ]
+  },
+  {
+    question: "A loan request has 12 optional fields and must be valid when created. Which pattern fits better than Factory Method?",
+    options: [
+      { label: "Builder", description: "Right. Builder assembles one complex object step by step. Factory Method picks which class to create.", correct: true },
+      { label: "Factory Method with 12 subclasses", description: "No. The problem is many parts of one object, not a choice between classes." },
+      { label: "Singleton", description: "No. Singleton controls how many instances exist, not how one is assembled." }
+    ]
   }
 ]} />
 
@@ -343,3 +462,4 @@ In TypeScript, I almost always start with a plain `createExporter(config)` funct
 - [TypeScript Handbook: Classes](https://www.typescriptlang.org/docs/handbook/2/classes.html)
 - [Refactoring.Guru: Factory Method Pattern](https://refactoring.guru/design-patterns/factory-method)
 - *Dive Into Design Patterns* (Alexander Shvets), chapter "Creational Design Patterns: Factory Method"
+- [Gamma, Helm, Johnson, Vlissides: *Design Patterns: Elements of Reusable Object-Oriented Software* (Addison-Wesley, 1994)](https://www.informit.com/store/design-patterns-elements-of-reusable-object-oriented-9780201633610)

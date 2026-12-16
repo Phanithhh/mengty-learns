@@ -4,11 +4,12 @@ description: Model object lifecycles explicitly with states, events, transitions
 kind: concept
 type: explanation
 level: intermediate
-tags: [design-patterns, state-machine, typescript, domain-modeling, behavioral]
+tags: [design-patterns, state-machine, java, typescript, domain-modeling, behavioral]
 tested_with:
+  java: "25"
   typescript: "7.0.2"
 status: stable
-updated: "2026-11-27"
+updated: "2026-12-16"
 verified: "2026-11-27"
 cards:
   - q: "What are the five core elements of a finite state machine?"
@@ -17,13 +18,15 @@ cards:
     a: "Independent booleans allow contradictory combinations (e.g. isPaid=true and isCancelled=true at once), whereas an explicit state machine enforces that only legal transitions between mutually exclusive states can occur."
   - q: "What is a Guard in a state machine transition?"
     a: "A predicate evaluated before a transition fires (such as checking user permission or stock availability); if the guard returns false, the transition is rejected and the state does not change."
-  - q: "How does TypeScript enforce exhaustive handling of state machine states at compile time?"
-    a: "Represent states as a discriminated union and handle them in a switch statement whose default branch assigns the state to never, causing a compile error if any state is unhandled."
+  - q: "How do you stop two requests from both moving a payment from PENDING to PAID?"
+    a: "Use a conditional update (UPDATE payment SET status='PAID' WHERE id=? AND status='PENDING') and check the row count: 0 rows means another request won. JPA @Version optimistic locking is the other common choice."
 related:
   - design/strategy
   - design/pattern-relations
   - architecture/ddd-tactical
 sources:
+  - title: "Gamma, Helm, Johnson, Vlissides: Design Patterns: Elements of Reusable Object-Oriented Software (Addison-Wesley, 1994)"
+    url: https://www.informit.com/store/design-patterns-elements-of-reusable-object-oriented-9780201633610
   - title: "TypeScript Handbook: Narrowing & Discriminated Unions"
     url: https://www.typescriptlang.org/docs/handbook/2/narrowing.html#discriminated-unions
   - title: "Refactoring.Guru: State Pattern"
@@ -52,11 +55,24 @@ A **finite state machine** models an entity's lifecycle using mutually exclusive
 - How do you stop two threads changing the status? Conditional update or optimistic locking (`@Version`).
 - State pattern vs enum with a switch? An enum is enough until each state has a lot of behaviour.
 
+**Main question: "How do you model a payment status?"**
+
+| Junior answer | Senior answer |
+|---|---|
+| "A `status` string column, and `if` checks in the service." | "An enum with the allowed transitions in one place. Methods like `markPaid()` throw on an illegal move. Terminal states have no exits." |
+| "I check the status first, then save." | "Check-then-save races. I update with `WHERE status = 'PENDING'` and check the row count, or use `@Version`, so only one request wins." |
+
 ## 1. Intent
 
+> "Allow an object to alter its behavior when its internal state changes. The object will appear to change its class."
+>
+> — Gamma, Helm, Johnson, Vlissides, *Design Patterns* (1994)
+
 <Intent>
-Make every valid lifecycle state and allowed transition explicit, so an entity can never enter an inconsistent state or skip required business checks.
+The current state decides which actions are allowed. Make every state and allowed transition explicit, so an entity can never enter an inconsistent state.
 </Intent>
+
+The GoF State pattern gives each state its own class. In most business code, an enum plus a transition table gives the same safety with less code.
 
 ## 2. Problem
 
@@ -119,6 +135,8 @@ Think of a CI/CD deployment pipeline. A release cannot jump directly from `Queue
   ]}
 />
 
+The Flow shows the TypeScript version (an order); the Java tab below is the same idea for a bank payment.
+
 ## 6. Structure
 
 In TypeScript, you can model a state machine either as a **discriminated union + pure transition function** (best for most domain entities) or as GoF **State objects** (when each state has heavy, distinct behavior).
@@ -142,6 +160,78 @@ In TypeScript, you can model a state machine either as a **discriminated union +
 
 ## 7. Code
 
+The Java tab is the payment from the interview answer. `PENDING` can become `PAID`, `FAILED` or `CANCELLED`, and only `PAID` can become `REFUNDED`.
+
+<Tabs items={['Java (bank)', 'TypeScript']}>
+  <Tab value="Java (bank)">
+```java
+import java.util.EnumSet;
+import java.util.Map;
+import java.util.Set;
+
+enum PaymentStatus {
+    PENDING, PAID, FAILED, REFUNDED, CANCELLED;
+
+    private static final Map<PaymentStatus, Set<PaymentStatus>> ALLOWED = Map.of(
+            PENDING, EnumSet.of(PAID, FAILED, CANCELLED),
+            PAID, EnumSet.of(REFUNDED),
+            FAILED, EnumSet.noneOf(PaymentStatus.class),
+            REFUNDED, EnumSet.noneOf(PaymentStatus.class),
+            CANCELLED, EnumSet.noneOf(PaymentStatus.class));
+
+    boolean canMoveTo(PaymentStatus next) {
+        return ALLOWED.get(this).contains(next);
+    }
+
+    boolean isTerminal() {
+        return ALLOWED.get(this).isEmpty();
+    }
+}
+
+final class Payment {
+    private final long id;
+    private PaymentStatus status = PaymentStatus.PENDING;
+
+    Payment(long id) {
+        this.id = id;
+    }
+
+    PaymentStatus status() { return status; }
+
+    void markPaid()   { moveTo(PaymentStatus.PAID); }
+    void markFailed() { moveTo(PaymentStatus.FAILED); }
+    void cancel()     { moveTo(PaymentStatus.CANCELLED); }
+    void refund()     { moveTo(PaymentStatus.REFUNDED); }
+
+    private void moveTo(PaymentStatus next) {
+        if (!status.canMoveTo(next)) {
+            throw new IllegalStateException(
+                    "Payment " + id + ": " + status + " -> " + next + " is not allowed");
+        }
+        status = next;
+    }
+}
+
+class PaymentDemo {
+    public static void main(String[] args) {
+        Payment payment = new Payment(42);
+        payment.markPaid();
+        payment.refund();
+        System.out.println(payment.status() + " terminal=" + payment.status().isTerminal());
+
+        try {
+            payment.markPaid();
+        } catch (IllegalStateException e) {
+            System.out.println(e.getMessage()); // Payment 42: REFUNDED -> PAID is not allowed
+        }
+    }
+}
+```
+
+All rules live in one map. Every change goes through `moveTo()`, so no caller can skip the check. A guard (for example "refunds need a manager") is one more `if` before `status = next`.
+
+  </Tab>
+  <Tab value="TypeScript">
 ```ts
 export type OrderState =
   | { status: 'draft'; items: string[] }
@@ -210,6 +300,44 @@ export function transitionOrder(state: OrderState, event: OrderEvent): OrderStat
   throw new Error(`Invalid transition: '${state.status}' cannot handle '${event.type}'`);
 }
 ```
+  </Tab>
+</Tabs>
+
+### In the database: only one request wins
+
+The Java check above protects one object in memory. Two requests (for example, a duplicate webhook) can each load the same `PENDING` payment and both call `markPaid()`. The database must make the final decision:
+
+```sql
+UPDATE payment SET status = 'PAID' WHERE id = ? AND status = 'PENDING';
+```
+
+If the update changes **1 row**, this request won. If it changes **0 rows**, another request already moved the payment, so this one must not send a receipt or post to the ledger again.
+
+```java
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+
+final class PaymentRepository {
+    private final Connection connection;
+
+    PaymentRepository(Connection connection) {
+        this.connection = connection;
+    }
+
+    boolean markPaidIfPending(long paymentId) throws SQLException {
+        String sql = "UPDATE payment SET status = 'PAID' WHERE id = ? AND status = 'PENDING'";
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, paymentId);
+            return statement.executeUpdate() == 1;
+        }
+    }
+}
+```
+
+With JPA, the usual alternative is optimistic locking. Add a `@Version` field to the entity. When two transactions save the same version, the second one fails with an `OptimisticLockException`, so it cannot overwrite the first change.
+
+A Java `switch` expression over `PaymentStatus` with no `default` must handle every constant. If you add a new status, the compiler shows you every such `switch` that needs a new case.
 
 ## 8. When to use / when to avoid
 
@@ -286,6 +414,23 @@ export function transitionOrder(state: OrderState, event: OrderEvent): OrderStat
   ]}
 />
 
+## Practice: solve it, then explain it
+
+**Problem.** The payment gateway calls your webhook when a customer pays. Sometimes it sends the same "paid" webhook twice. Once, a customer cancelled a `PENDING` payment, and then a late "paid" webhook arrived for it.
+
+1. What happens with the duplicate webhook, and what should your endpoint return?
+2. The payment is `CANCELLED`, but the gateway says the money was taken. What do you do?
+3. How would you explain your design in 30 seconds?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. The first webhook's conditional update changes 1 row and moves the payment to `PAID`. The second one changes 0 rows. Read the status: it is already `PAID`, so return success without side effects. The handler is idempotent.
+2. `CANCELLED -> PAID` is not allowed, so don't force it. Record the gateway event, and send the case to reconciliation or start a refund. Money moved, so it must never be silently ignored.
+3. "The payment status is an enum with an allowed-transitions map, and every change goes through one method that rejects illegal moves. In the database I update with `WHERE status = 'PENDING'`, so duplicates change nothing. A late event that doesn't fit the state goes to reconciliation, not into the status."
+
+</details>
+
 ## 12. Check yourself
 
 <Quiz
@@ -293,9 +438,9 @@ export function transitionOrder(state: OrderState, event: OrderEvent): OrderStat
     {
       question: "What is the main risk of tracking an order lifecycle with separate booleans (isPaid, isCancelled, isRefunded)?",
       options: [
-        { label: "Booleans take more database storage than strings", description: "Storage size is negligible; the real issue is invalid state combinations." },
-        { label: "Independent booleans allow contradictory states like paid and cancelled at the same time", description: "With N independent booleans there are 2^N combinations, most of which are illegal business states unless every caller checks every flag.", correct: true },
-        { label: "TypeScript does not support boolean fields on interfaces", description: "TypeScript supports boolean fields natively." },
+        { label: "Booleans take more database storage than strings", description: "Wrong. Storage size is negligible; the real issue is invalid state combinations." },
+        { label: "Independent booleans allow contradictory states like paid and cancelled at the same time", description: "Right. With N independent booleans there are 2^N combinations, most of which are illegal business states unless every caller checks every flag.", correct: true },
+        { label: "JPA cannot map boolean fields to database columns", description: "Wrong. JPA maps boolean fields without problems. The problem is the meaning, not the mapping." },
       ],
     },
     {
@@ -310,8 +455,16 @@ export function transitionOrder(state: OrderState, event: OrderEvent): OrderStat
       question: "Why should transition side effects (like sending a receipt or releasing stock) be idempotent?",
       options: [
         { label: "Because retries or duplicate webhook deliveries may trigger the same event more than once", description: "Network retries and at-least-once message delivery can replay events; idempotent guards and side effects prevent double charges or double stock restores.", correct: true },
-        { label: "Because TypeScript executes switch cases twice in strict mode", description: "TypeScript strict mode is compile-time type checking only." },
-        { label: "To avoid writing unit tests for terminal states", description: "Terminal states still require explicit unit tests." },
+        { label: "Because the JVM may run a method twice when a thread is slow", description: "Wrong. The JVM never replays a call. Duplicates come from network retries and at-least-once delivery." },
+        { label: "To avoid writing unit tests for terminal states", description: "Wrong. Terminal states still require explicit unit tests." },
+      ],
+    },
+    {
+      question: "Two requests both load a PENDING payment and both call markPaid(). What reliably stops a double change across several app instances?",
+      options: [
+        { label: "A conditional update (WHERE id = ? AND status = 'PENDING') that checks the row count, or JPA @Version", description: "Right. The database decides inside the transaction: only one update matches, and the other sees 0 rows or an optimistic lock error.", correct: true },
+        { label: "Make markPaid() synchronized", description: "Wrong. synchronized only works inside one JVM. A second app instance, or a second loaded copy of the entity, is not protected." },
+        { label: "Check the status in Java before calling save()", description: "Wrong. This is check-then-act: both requests can read PENDING before either one saves." },
       ],
     },
   ]}

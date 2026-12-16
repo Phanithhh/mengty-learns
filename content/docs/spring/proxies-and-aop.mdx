@@ -1,6 +1,6 @@
 ---
-title: Proxies and AOP
-description: Why @Transactional and @PreAuthorize only work through a Spring proxy, and why calling your own method skips them, proved by a test.
+title: "Proxies and AOP: How Spring Adds Behaviour Around Your Code"
+description: "The standard AOP terms, how Spring builds proxies at startup and runs advice at call time, why self-calls skip it, and how to write your own aspect."
 updated: "2026-12-16"
 verified: "2026-12-16"
 kind: concept
@@ -8,49 +8,77 @@ type: explanation
 level: intermediate
 tags: [spring, aop, proxies, transactional, interview]
 tested_with:
+  java: "25"
+  spring-framework: "7.1.0"
+  aspectj: "1.9.27"
   spring-boot: "4.2.0"
 cards:
+  - q: "What are aspect, join point, pointcut and advice? (one line each)"
+    a: "Aspect: a module for a cross-cutting concern. Join point: a point in execution (in Spring AOP, a method call). Pointcut: a rule that selects join points. Advice: the code that runs there (before, after, around)."
   - q: "How does @Transactional actually run code before and after your method?"
-    a: "Spring injects a proxy instead of your object. The proxy starts the transaction, calls your method, then commits or rolls back."
+    a: "Spring injects a proxy instead of your object. The proxy's TransactionInterceptor starts the transaction, calls your method, then commits or rolls back."
   - q: "Why does this.otherMethod() skip @Transactional on otherMethod?"
     a: "The call goes straight to the real object, not through the proxy, so no advice runs."
-  - q: "How do you fix a self-invocation problem?"
-    a: "Move the annotated method to another bean and inject it, as MiniBank does with TransferUseCase and TransferService."
-  - q: "Which annotations rely on proxies?"
-    a: "@Transactional, @PreAuthorize, @Async, @Cacheable, @Retryable and others."
+  - q: "Spring AOP vs AspectJ: the key difference?"
+    a: "Spring AOP weaves at runtime with proxies, so it only intercepts calls to Spring beans' methods from outside. AspectJ changes the bytecode, so it also catches self-calls, constructors and field access."
+  - q: "Two aspects wrap the same method. Which runs first?"
+    a: "The higher-precedence one (lower @Order number) runs first on the way in and last on the way out. Without @Order the order is undefined."
 related:
   - design/proxy
+  - design/decorator
   - spring/transactional
   - spring/dependency-injection
 sources:
-  - title: "Spring Framework: Proxying mechanisms"
+  - title: "Spring Framework Reference: AOP Concepts"
+    url: https://docs.spring.io/spring-framework/reference/core/aop/introduction-defn.html
+  - title: "Spring Framework Reference: Declaring Advice (advice ordering)"
+    url: https://docs.spring.io/spring-framework/reference/core/aop/ataspectj/advice.html
+  - title: "Spring Framework Reference: Proxying Mechanisms"
     url: https://docs.spring.io/spring-framework/reference/core/aop/proxying.html
+  - title: "Spring Framework Reference: Using AspectJ with Spring Applications"
+    url: https://docs.spring.io/spring-framework/reference/core/aop/using-aspectj.html
   - title: "Spring Framework: Using @Transactional"
     url: https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/annotations.html
 ---
 
 ## TL;DR
-The bean Spring injects is often a **proxy**: a wrapper that runs extra code (transaction, security check) around your method.
-A call from **inside the same object** bypasses the wrapper, so its annotations do nothing.
+**AOP** lets you add the same behaviour (transactions, security, audit) around many methods, written once.
+Spring does it with a **proxy**: at startup it wraps matching beans; at call time the proxy runs the advice, then your method.
+A call from **inside the same object** bypasses the proxy, so its advice does nothing.
 
 ## Intent
 <Intent>
-Know when annotations like @Transactional take effect, and spot the self-invocation bug before it saves half a transfer.
+Know the standard AOP terms, how Spring builds and runs proxies, and spot the self-invocation bug before it saves half a transfer.
 </Intent>
+
+## Key terms (Spring reference definitions)
+
+| Term | Standard meaning, in plain words | Bank example |
+|---|---|---|
+| **Cross-cutting concern** | A need that touches many classes, not one | Audit, transactions, security, timing |
+| **Aspect** | A module that holds one cross-cutting concern | `AuditAspect` |
+| **Join point** | A point during execution where advice can run. **In Spring AOP, always a method execution** | The call to `transfer(...)` |
+| **Pointcut** | A rule (predicate) that selects join points | "every method with `@Audited`" |
+| **Advice** | The action an aspect takes at a join point: before, after returning, after throwing, after (finally), around | Record "TRANSFER OK" or "FAILED" |
+| **Target object** | The real object being advised | Your `TransferService` |
+| **AOP proxy** | The object the framework creates to run the advice. In Spring: a JDK dynamic proxy or a CGLIB proxy | `TransferService$$SpringCGLIB$$0` |
+| **Weaving** | Linking aspects with objects to create the advised object: at compile time, load time, or runtime. **Spring AOP weaves at runtime** | Done when the context starts |
+
+**Memory line:** the **pointcut** says *where*, the **advice** says *what*, the **aspect** packs them together, and the **proxy** makes it happen.
 
 ## Problem
 A public method calls `this.save()`, which is `@Transactional`. In tests everything looks fine. In production a failure halfway leaves partial data, because there was never a transaction.
 
 ## Solution
-Spring creates a subclass proxy (CGLIB) or an interface proxy at startup. Callers get the proxy.
+Spring creates a subclass proxy (CGLIB) or an interface proxy (JDK) at startup. Callers get the proxy.
 
-| Call | Through the proxy? | Annotations apply? |
+| Call | Through the proxy? | Advice runs? |
 |---|---|---|
 | Controller → `transferService.transfer()` | Yes | Yes |
 | Inside `TransferService`: `this.helper()` | No | No |
-| `private` or `final` method | Can't be proxied | No |
+| `private` or `final` method | Can't be intercepted | No |
 
-Fix: put the annotated method in **another bean**. The pattern is explained in [design: proxy](/docs/design/proxy).
+Fix: put the advised method in **another bean**. The pattern behind it is explained in [design: proxy](/docs/design/proxy).
 
 ## Real-world analogy
 <Analogy>
@@ -95,7 +123,273 @@ A receptionist logs every visitor before they reach the manager. Staff already i
   ]}
 />
 
-## Code
+## How Spring builds it: the architecture
+
+Spring AOP has two phases: **startup** (decide which beans get a proxy) and **call time** (run the advice chain).
+
+### Phase 1: startup, deciding who gets a proxy
+
+<Diagram
+  id="spring-aop-startup"
+  ariaLabel="At startup, each bean passes a post-processor that matches advisors and, if any match, wraps the bean in a proxy"
+  caption="Every bean passes the auto-proxy creator. Only beans with a matching advisor are wrapped."
+  nodes={[
+    { id: 'bean', label: 'Bean instance', subtitle: 'new + injected', icon: 'class', category: 'concrete', rank: 0, order: 0 },
+    { id: 'apc', label: 'AutoProxyCreator', subtitle: 'BeanPostProcessor', icon: 'service', category: 'service', rank: 1, order: 0 },
+    { id: 'adv', label: 'Advisors', subtitle: 'pointcut + advice', icon: 'interface', category: 'abstraction', rank: 2, order: 0 },
+    { id: 'pf', label: 'ProxyFactory', subtitle: 'JDK or CGLIB', icon: 'gateway', category: 'edge', rank: 3, order: 0 },
+    { id: 'proxy', label: 'Proxy bean', subtitle: 'what others get', icon: 'interface', category: 'abstraction', rank: 4, order: 0 },
+  ]}
+  edges={[
+    { from: 'bean', to: 'apc', label: 'after init' },
+    { from: 'apc', to: 'adv', label: 'any match?' },
+    { from: 'adv', to: 'pf', label: 'yes: wrap' },
+    { from: 'pf', to: 'proxy', label: 'register' },
+  ]}
+/>
+
+1. **Turn it on.** `@EnableAspectJAutoProxy` (Spring Boot turns it on for you when AspectJ is on the classpath) registers `AnnotationAwareAspectJAutoProxyCreator`. It is a `BeanPostProcessor`: it sees every bean after the bean is created and initialised.
+2. **Collect advisors.** An **advisor** is one pointcut plus one advice. Spring turns each `@Aspect` bean's methods into advisors. Built-in features add their own: `@Transactional` brings an advisor whose advice is `TransactionInterceptor`.
+3. **Match.** For each bean, the creator asks: does any advisor's pointcut match any method of this class?
+4. **Wrap.** If yes, `ProxyFactory` builds a proxy: a **JDK dynamic proxy** (implements the bean's interfaces) or a **CGLIB proxy** (a generated subclass). Spring Boot uses CGLIB by default (`spring.aop.proxy-target-class=true`).
+5. **Register the proxy.** The container stores the proxy, not your object. Every injection point gets the proxy.
+
+**Why `final` and `private` don't work:** a CGLIB proxy is a subclass that overrides methods. Java can't override `final` or `private` methods, so the proxy can't put advice around them.
+
+### Phase 2: call time, the interceptor chain
+
+<Diagram
+  id="spring-aop-call-chain"
+  ariaLabel="A call goes into the proxy, through each interceptor in order, to the real method, and back out in reverse order"
+  caption="Each interceptor does its work and calls proceed() to reach the next one. The last proceed() calls your method."
+  nodes={[
+    { id: 'caller', label: 'Caller', subtitle: 'another bean', icon: 'user', category: 'client', rank: 0, order: 0 },
+    { id: 'proxy', label: 'Proxy', subtitle: 'builds the chain', icon: 'interface', category: 'abstraction', rank: 1, order: 0 },
+    { id: 'audit', label: 'AuditAspect', subtitle: '@Order(1)', icon: 'service', category: 'service', rank: 2, order: 0 },
+    { id: 'tx', label: 'TxInterceptor', subtitle: 'lowest precedence', icon: 'service', category: 'service', rank: 3, order: 0 },
+    { id: 'target', label: 'TransferService', subtitle: 'real method', icon: 'class', category: 'concrete', rank: 4, order: 0 },
+  ]}
+  edges={[
+    { from: 'caller', to: 'proxy', label: 'transfer()' },
+    { from: 'proxy', to: 'audit', label: 'invoke' },
+    { from: 'audit', to: 'tx', label: 'proceed()' },
+    { from: 'tx', to: 'target', label: 'proceed()' },
+  ]}
+/>
+
+1. The caller calls `transfer()` on the proxy.
+2. The proxy gets the **ordered list of interceptors** that match this method (Spring caches it per method).
+3. It creates a **method invocation** object that remembers the target, the method, the arguments and the position in the list.
+4. Each interceptor runs its code, then calls `proceed()`. `proceed()` moves to the next interceptor.
+5. After the last interceptor, `proceed()` calls **your real method** with reflection.
+6. The result (or the exception) travels **back out** through the same interceptors in reverse order.
+
+This is the **Chain of Responsibility** pattern built on the **Proxy** pattern. Each interceptor is like a **Decorator** around the call.
+
+## Build a mini AOP in plain Java
+
+The best way to understand Spring AOP is to build a tiny version. This uses only the JDK. Spring's real classes have the same shape: `MethodInterceptor` and `ReflectiveMethodInvocation`.
+
+```java title="MiniAop.java"
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.util.List;
+
+interface Interceptor {                               // like Spring's MethodInterceptor
+    Object invoke(Invocation invocation) throws Throwable;
+}
+
+final class Invocation {                              // like ReflectiveMethodInvocation
+    private final Object target;
+    private final Method method;
+    private final Object[] args;
+    private final List<Interceptor> chain;
+    private int next = 0;
+
+    Invocation(Object target, Method method, Object[] args, List<Interceptor> chain) {
+        this.target = target;
+        this.method = method;
+        this.args = args;
+        this.chain = chain;
+    }
+
+    Method method() { return method; }
+
+    Object proceed() throws Throwable {
+        if (next < chain.size()) {
+            return chain.get(next++).invoke(this);    // run the next interceptor
+        }
+        try {
+            return method.invoke(target, args);       // end of the chain: the real method
+        } catch (InvocationTargetException e) {
+            throw e.getCause();                       // give callers the real business exception
+        }
+    }
+}
+
+final class MiniAop {
+    static <T> T proxy(Class<T> type, T target, List<Interceptor> chain) {
+        InvocationHandler handler = (proxy, method, args) -> new Invocation(target, method, args, chain).proceed();
+        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] { type }, handler));
+    }
+}
+
+interface TransferApi {
+    String transfer(String from, String to, long cents);
+}
+
+class RealTransferApi implements TransferApi {
+    public String transfer(String from, String to, long cents) {
+        if (cents <= 0) throw new IllegalArgumentException("Amount must be positive");
+        return "TX-" + from + "-" + to;
+    }
+}
+
+class MiniAopDemo {
+    public static void main(String[] args) {
+        Interceptor audit = inv -> {
+            try {
+                Object result = inv.proceed();
+                System.out.println("AUDIT " + inv.method().getName() + " OK");
+                return result;
+            } catch (Throwable ex) {
+                System.out.println("AUDIT " + inv.method().getName() + " FAILED: " + ex.getMessage());
+                throw ex;
+            }
+        };
+        Interceptor timing = inv -> {
+            long start = System.nanoTime();
+            try {
+                return inv.proceed();
+            } finally {
+                System.out.println("TIME " + (System.nanoTime() - start) / 1_000 + " µs");
+            }
+        };
+
+        TransferApi api = MiniAop.proxy(TransferApi.class, new RealTransferApi(), List.of(audit, timing));
+        System.out.println(api.transfer("A-1", "B-2", 1_000));   // AUDIT runs outside, TIME inside
+    }
+}
+```
+
+**What to notice:**
+- The caller only knows `TransferApi`. It can't tell it has a proxy.
+- The order of the list is the order "on the way in". `audit` wraps `timing`, so audit finishes **last**.
+- `InvocationTargetException` is unwrapped, so callers see the real `IllegalArgumentException`. Spring does the same.
+
+## Write your own aspect in Spring
+
+A bank wants an audit record for every money operation, success **or** failure. Write it once as an aspect.
+
+**1. A marker annotation:**
+
+```java title="Audited.java"
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
+
+@Target(ElementType.METHOD)
+@Retention(RetentionPolicy.RUNTIME)      // the aspect reads it at runtime
+public @interface Audited {
+    String action();
+}
+```
+
+**2. The aspect: pointcut + around advice:**
+
+```java title="AuditAspect.java"
+import org.aspectj.lang.ProceedingJoinPoint;
+import org.aspectj.lang.annotation.Around;
+import org.aspectj.lang.annotation.Aspect;
+import org.springframework.core.annotation.Order;
+import org.springframework.stereotype.Component;
+
+@Aspect
+@Component
+@Order(1)                                  // runs first on the way in, last on the way out
+public class AuditAspect {
+    private final AuditTrail trail;
+
+    public AuditAspect(AuditTrail trail) {
+        this.trail = trail;
+    }
+
+    @Around("@annotation(audited)")        // pointcut: any method with @Audited
+    public Object audit(ProceedingJoinPoint joinPoint, Audited audited) throws Throwable {
+        try {
+            Object result = joinPoint.proceed();           // next advice, or the real method
+            trail.record(audited.action(), "OK");
+            return result;
+        } catch (Throwable ex) {
+            trail.record(audited.action(), "FAILED: " + ex.getMessage());
+            throw ex;                                      // never swallow the business error
+        }
+    }
+}
+```
+
+**3. Use it on a bean method:**
+
+```java title="TransferService.java"
+import java.math.BigDecimal;
+import org.springframework.stereotype.Service;
+
+@Service
+public class TransferService {
+
+    @Audited(action = "TRANSFER")
+    public String transfer(String from, String to, BigDecimal amount) {
+        if (amount.signum() <= 0) {
+            throw new IllegalArgumentException("Amount must be positive");
+        }
+        return "TX-" + from + "-" + to;
+    }
+
+    public void payTwoBills(String from, BigDecimal water, BigDecimal power) {
+        transfer(from, "WATER-CO", water);   // this.transfer(): skips the proxy, so no audit
+        transfer(from, "POWER-CO", power);
+    }
+}
+```
+
+**What we saw when we ran it** (Spring Framework 7.1.0, AspectJ 1.9.27, JDK 25):
+
+| Test | Result |
+|---|---|
+| Bean class at runtime | `TransferService$$SpringCGLIB$$0`, a CGLIB proxy |
+| `transfer(..., 10)` from another bean | Audit: `TRANSFER OK` |
+| `transfer(..., 0)` from another bean | Audit: `TRANSFER FAILED: Amount must be positive`; the caller still gets the exception |
+| `payTwoBills(...)` (two self-calls inside) | **No audit records**: self-invocation skipped the proxy |
+| A second aspect with `@Order(2)` | It ran **inside** the audit aspect, as the ordering rule says |
+
+### Ordering with `@Transactional`
+
+`@Transactional`'s advisor has the **lowest precedence** by default. So an aspect with `@Order(1)` runs **outside** the transaction.
+
+| Your aspect's order | Where your advice runs | Use it when |
+|---|---|---|
+| Higher precedence than the transaction (e.g. `@Order(1)`) | Outside: it sees the final commit or rollback | Audit must record failures even when the transaction rolls back |
+| Lower precedence (set the transaction's order lower, e.g. `@EnableTransactionManagement(order = 0)`) | Inside the same transaction | The audit row must commit or roll back **with** the business data |
+
+**Always set `@Order` on your aspects.** Without it, the order between two aspects is undefined.
+
+## Spring AOP vs AspectJ
+
+| | Spring AOP | AspectJ (full) |
+|---|---|---|
+| How it weaves | **Runtime proxies** | Changes bytecode at compile time or class-load time |
+| What it can intercept | Method calls on **Spring beans**, from outside | Methods, constructors, field access, any object |
+| Self-invocation (`this.x()`) | **Not** intercepted | Intercepted |
+| `private` / `final` methods | No | Yes |
+| Setup | Nothing extra | AspectJ compiler or a load-time weaving agent |
+| Use it when | Almost always in Spring apps | You need self-calls, non-bean objects or field join points |
+
+Spring AOP uses AspectJ's **annotations** (`@Aspect`, `@Around`) and **pointcut language**, but not AspectJ's weaver. That's why both names appear in your code.
+
+## Code from MiniBank
 From `SpringLessonsTest`, both assertions pass:
 
 ```java
@@ -113,36 +407,108 @@ assertThat(AopUtils.isAopProxy(transfers)).isTrue();
 
 MiniBank uses this on purpose: `TransferUseCase` (no transaction) calls `TransferService.transfer` (transactional) on **another bean**. When a transfer is refused, its transaction has already rolled back, so the `REJECTED` audit record commits on its own.
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"AOP lets me write a cross-cutting concern, like audit or transactions, once, and apply it to many methods with a pointcut. Spring does it with proxies: at startup a bean post-processor wraps any bean whose methods match an advisor, and at call time the proxy runs a chain of interceptors before calling my method. The catch is that only calls through the proxy are advised, so a self-call or a private method skips it. I put advised methods on a separate bean, and I set `@Order` so I know whether my aspect runs inside or outside the transaction."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "AOP is for logging. You put `@Aspect` on a class." | "AOP separates cross-cutting concerns. Spring weaves at runtime with JDK or CGLIB proxies created by a bean post-processor, and runs advice as an interceptor chain." |
+| "`@Transactional` sometimes doesn't work, I don't know why." | "It fails on self-calls, `private` and `final` methods, because those calls never reach the proxy. I fix the design: move the method to another bean." |
+| "The order doesn't matter." | "Order matters: higher precedence runs first in and last out. I set `@Order` so audit runs outside the transaction when it must record rollbacks." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| JDK dynamic proxy or CGLIB? | JDK proxies implement interfaces; CGLIB subclasses the class. Spring Boot defaults to CGLIB. |
+| How do you fix self-invocation? | Move the method to another bean (best). Other options: inject the bean's own proxy, or use AspectJ weaving. |
+| What's the difference between a pointcut and advice? | The pointcut says **where** (which methods). The advice says **what** runs there. |
+| Can an aspect stop the method from running? | Around advice can: it decides whether to call `proceed()`. Before advice can only stop it by throwing. |
+| Which Spring features use AOP proxies? | `@Transactional`, `@Cacheable`, `@Async`, `@PreAuthorize`, `@Retryable`, and your own `@Aspect` classes. |
+
 ## When you DON'T need this
-Plain classes created with `new` are never proxied. Keep domain logic there; annotations belong on bean boundaries.
+- Plain classes created with `new` are never proxied. Keep domain logic there; annotations belong on bean boundaries.
+- Don't hide **business rules** in aspects. "Check the daily limit" belongs in the service, where a reader can see it. Aspects are for concerns that are the same everywhere.
 
 ## Pros / Cons
 <ProsCons
   pros={[
-    "Cross-cutting concerns stay out of business code.",
-    "One annotation adds transactions or security to a method.",
+    "Cross-cutting concerns are written once, not copied into every service.",
+    "One annotation adds transactions, security, caching or audit to a method.",
+    "Business code stays clean and easy to test without the aspect.",
   ]}
   cons={[
     "Self-calls, private and final methods silently skip the behaviour.",
-    "Stack traces get longer and the real class is hidden behind a generated one.",
+    "The flow is hidden: a reader can't see the advice by reading the method.",
+    "Stack traces get longer, and the real class is hidden behind a generated one.",
   ]}
 />
 
 ## Relations
 <Relations
   items={[
-    { name: 'Proxy pattern', href: '/docs/design/proxy', summary: 'The design pattern Spring builds on.' },
-    { name: '@Transactional', href: '/docs/spring/transactional', summary: 'The most important proxy-based annotation, and its rules.' },
+    { name: 'Proxy pattern', href: '/docs/design/proxy', summary: 'The design pattern Spring AOP is built on.' },
+    { name: 'Decorator pattern', href: '/docs/design/decorator', summary: 'Each interceptor adds behaviour around the call, like a decorator.' },
+    { name: '@Transactional', href: '/docs/spring/transactional', summary: 'The most important proxy-based feature, and its rules.' },
   ]}
 />
+
+## Practice: solve it, then explain it
+
+**Problem.** A bank adds `@Audited(action = "LIMIT_CHECK")` to a `private` method `checkDailyLimit()`. `transfer()` calls it. The auditors find **no** `LIMIT_CHECK` records. Also, when a transfer rolls back, its `TRANSFER` audit row disappears too.
+
+1. Why are there no `LIMIT_CHECK` records?
+2. Why does the `TRANSFER` audit row disappear on rollback?
+3. How do you fix both? Explain it in 30 seconds.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **The proxy never sees the call.** `checkDailyLimit()` is `private` and called with `this`, so it never goes through the proxy. CGLIB can't override a private method anyway.
+2. **The audit runs inside the transaction.** The audit aspect has lower precedence than the transaction advice (or writes through the same transaction). When the transaction rolls back, the audit insert rolls back with it.
+3. **Fixes:**
+   - Move `checkDailyLimit()` to a `LimitService` bean, make it public, and call it through the injected bean.
+   - Give the audit aspect higher precedence (`@Order(1)`), so it runs outside the transaction. Or write the audit row in its own transaction (`REQUIRES_NEW`).
+
+**Say it:** "Spring AOP only advises calls that go through the proxy, so private self-calls are never audited. I moved the check to its own bean. And I ordered the audit aspect outside the transaction, so a rollback can't erase the record of the failure."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
     question: "A private method is marked @Transactional and called from a public method of the same class. Does it run in a transaction?",
     options: [
-      { label: "Only if the public method already started one; its own annotation is ignored", description: "Private methods and self-calls bypass the proxy.", correct: true },
-      { label: "Yes, always", description: "The proxy never sees the call." }
+      { label: "Only if the public method already started one; its own annotation is ignored", description: "Private methods and self-calls bypass the proxy, so the annotation on the private method never takes effect.", correct: true },
+      { label: "Yes, always", description: "The proxy never sees the call, so it can't start a transaction for it." },
+      { label: "Yes, but only with a JDK dynamic proxy", description: "Neither proxy type can intercept a private self-call." }
+    ]
+  },
+  {
+    question: "In Spring AOP, what is a join point?",
+    options: [
+      { label: "A method execution on a Spring bean", description: "Spring AOP only supports method-execution join points.", correct: true },
+      { label: "Any field read or write", description: "Field join points need full AspectJ weaving, not Spring proxies." },
+      { label: "The rule that selects which methods to advise", description: "That is a pointcut." }
+    ]
+  },
+  {
+    question: "AuditAspect has @Order(1) and TimingAspect has @Order(2). Both wrap transfer(). What happens?",
+    options: [
+      { label: "Audit runs first on the way in and finishes last on the way out", description: "Higher precedence (lower number) is the outer layer.", correct: true },
+      { label: "Timing runs first because it has the higher number", description: "A lower number means higher precedence." },
+      { label: "They run in parallel", description: "Advice runs as a nested chain on the same thread." }
+    ]
+  },
+  {
+    question: "Which pattern pair best describes how Spring runs several advices around one method?",
+    options: [
+      { label: "Proxy + Chain of Responsibility", description: "The proxy controls access, and each interceptor calls proceed() to pass to the next.", correct: true },
+      { label: "Singleton + Factory", description: "These create objects; they don't describe the call chain." },
+      { label: "Observer + Mediator", description: "Advice is not a broadcast event; it wraps the call in order." }
     ]
   }
 ]} />

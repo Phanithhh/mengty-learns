@@ -1,7 +1,7 @@
 ---
 title: Singleton Pattern & Why to Avoid It
 description: Why the GoF Singleton often introduces hidden global state and test coupling—and how dependency injection containers or module-level constants solve the same problem cleanly.
-updated: "2026-11-27"
+updated: "2026-12-16"
 verified: "2026-11-27"
 kind: note
 type: explanation
@@ -17,8 +17,10 @@ cards:
     a: "Tests share the same global instance across runs, causing order-dependent flakiness and preventing callers from substituting an in-memory fake."
   - q: "How should you achieve a single shared instance (like a database pool) without a Singleton?"
     a: "Instantiate the resource once at the application's composition root and pass it into dependents via constructor injection (or let your DI container manage its singleton lifecycle)."
-  - q: "When is a module-level or enum singleton acceptable?"
-    a: "Only for genuinely immutable configuration constants or stateless utilities where no test double is ever needed."
+  - q: "Which thread-safe Singleton would you write in Java, and why?"
+    a: "An enum singleton: the JVM creates it once and blocks reflection and serialization copies. Use the holder idiom if you need lazy loading."
+  - q: "Is a Spring singleton-scoped bean the same as a GoF Singleton?"
+    a: "No. Spring keeps one instance per container and injects it. A GoF Singleton is one per class loader and reached through a global getInstance()."
 related:
   - design/dependency-injection
   - design/anti-patterns
@@ -30,11 +32,20 @@ sources:
     url: https://martinfowler.com/articles/injection.html
   - title: "key-learning: singleton pattern (author's notes)"
     url: https://github.com/limme-learning/key-learning/blob/main/software-design/03-design-patterns/07-singleton-pattern.md
+  - title: "Gamma, Helm, Johnson, Vlissides: Design Patterns: Elements of Reusable Object-Oriented Software (Addison-Wesley, 1994)"
+    url: https://www.informit.com/store/design-patterns-elements-of-reusable-object-oriented-9780201633610
 ---
 
 ## TL;DR
 A hand-written **Singleton** (`getInstance()`) hides dependencies and leaks state between tests.
 Create one instance at startup and inject it. In Spring, beans are already one per container.
+
+## Standard definition
+
+> "Ensure a class only has one instance, and provide a global point of access to it."
+> — Gamma, Helm, Johnson, Vlissides, *Design Patterns* (1994)
+
+In plain English: one object for the whole program, and any code can reach it without being given it.
 
 ## Why it exists
 Sometimes a system genuinely needs a single shared resource—such as a PostgreSQL connection pool, a telemetry exporter, or immutable startup config. The GoF Singleton solved this in 1994 by locking the constructor and exposing a static `getInstance()` method, before dependency injection containers and ES modules were standard.
@@ -142,13 +153,26 @@ final class AuditLog {
 }
 ```
 
-<Callout title="Say it in an interview">
-"For a real Singleton I'd use an enum, or the holder idiom if I need lazy loading. Double-checked locking needs `volatile`. But in a Spring app I don't write Singletons: beans are singleton-scoped by default, one per container, and injected through constructors, so I can still replace them in tests."
-</Callout>
-
 ### When a single instance IS fine
 - **DI-managed singleton scope:** Frameworks like NestJS or Spring manage one bean per container by default while still injecting it through constructors.
 - **Frozen constants / stateless helpers:** Immutable values (`Object.freeze(...)`) or pure functions have no mutable state to corrupt tests.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"For a real Singleton I'd use an enum, or the holder idiom if I need lazy loading. Double-checked locking needs `volatile`. But in a Spring app I don't write Singletons: beans are singleton-scoped by default, one per container, and injected through constructors, so I can still replace them in tests."
+</Callout>
+
+**Follow-up questions to expect**
+- Why `volatile` in double-checked locking? Without it, another thread can see the reference before the constructor finishes.
+- Can reflection break a Singleton? Yes, for a private constructor. An enum is safe, because the JVM refuses to create enum instances by reflection.
+- Is a singleton bean thread-safe? Not by itself. One instance serves all requests, so keep it stateless or guard any shared state.
+
+| Question | Junior answer | Senior answer |
+|---|---|---|
+| How do you write a Singleton? | "Private constructor and a static `getInstance()`." | "An enum, or the holder idiom for lazy loading. In Spring I don't write one; I use a singleton-scoped bean." |
+| Why avoid it? | "It is an anti-pattern." | "It hides a dependency and keeps state between tests. Constructor injection gives one instance without that cost." |
+| Is a Spring bean a Singleton? | "Yes, the same thing." | "One per container, not per JVM. It is injected, so tests can pass a fake." |
 
 ## Gotchas
 - **Test pollution:** A mutable Singleton cache or counter populated in Test A silently breaks Test B when tests run in the same process.
@@ -159,6 +183,23 @@ final class AuditLog {
 - [ ] Never write `private constructor()` + `static getInstance()` for business services.
 - [ ] Create shared pools/clients once in `main.ts` (or a DI container) and pass them via constructor parameters.
 - [ ] Freeze any module-level config object (`Object.freeze`) so tests cannot mutate it.
+
+## Practice: solve it, then explain it
+
+**Problem.** A bank app has `FxRateService.getInstance()`. It caches exchange rates in a static map. Transfer code calls it directly. Tests pass alone but fail when run together.
+
+1. Why do the tests fail together?
+2. How do you keep one shared cache and fix the tests?
+3. Is the fixed service thread-safe?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. The static cache survives between tests, so one test's rates leak into the next.
+2. Make `FxRateService` a normal class with a constructor. Spring creates one singleton-scoped bean and injects it into the transfer service. Tests create their own instance or pass a fake.
+3. Spoken answer: "Spring gives me one instance per container, so many request threads share it. I keep the cache in a `ConcurrentHashMap` and keep no other mutable state. Tests no longer share state, because each test builds its own service."
+
+</details>
 
 ## Check yourself
 
@@ -178,6 +219,22 @@ final class AuditLog {
         { label: "Instantiate the pool once at the composition root and pass it via constructor injection", description: "Constructor injection gives you a single shared instance without global coupling.", correct: true },
         { label: "Open a new connection pool inside every HTTP request", description: "Creating pools per request exhausts database connections." },
         { label: "Store the pool on window.globalPool", description: "Attaching resources to global objects creates brittle implicit state." },
+      ],
+    },
+    {
+      question: "In Java double-checked locking, why must the instance field be volatile?",
+      options: [
+        { label: "So no thread can see a reference to a half-built object", description: "Right. volatile stops reordering, so the constructor finishes before other threads see the reference.", correct: true },
+        { label: "So the class loads faster", description: "No. volatile is about memory visibility between threads, not class loading speed." },
+        { label: "So the constructor can stay private", description: "No. The constructor can be private with or without volatile." },
+      ],
+    },
+    {
+      question: "How is a Spring singleton-scoped bean different from a GoF Singleton?",
+      options: [
+        { label: "Spring keeps one instance per container and injects it, so tests can pass a fake", description: "Right. Lifetime is managed by the container, and callers still declare the dependency in the constructor.", correct: true },
+        { label: "There is no difference; both use a static getInstance()", description: "No. Spring beans have no getInstance(); the container injects them." },
+        { label: "A Spring singleton bean is created again for every request", description: "No. That describes request scope, not singleton scope." },
       ],
     },
   ]}

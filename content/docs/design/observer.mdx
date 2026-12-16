@@ -4,11 +4,12 @@ description: Notify multiple subscribers automatically when a subject's state ch
 kind: concept
 type: explanation
 level: intermediate
-tags: [design-patterns, oop, typescript, behavioral]
+tags: [design-patterns, oop, java, typescript, behavioral]
 tested_with:
+  java: "25"
   typescript: "7.0.2"
 status: stable
-updated: "2026-11-26"
+updated: "2026-12-16"
 verified: "2026-11-26"
 cards:
   - q: "What problem does the Observer pattern solve?"
@@ -17,13 +18,17 @@ cards:
     a: "In Observer, the Subject directly holds and invokes its Observers in-process; in Pub/Sub, publishers and subscribers are decoupled through an external message broker or event bus."
   - q: "What is the most common bug when implementing Observer?"
     a: "Forgetting to unsubscribe listeners when they are no longer needed, which causes memory leaks and stale callbacks."
-  - q: "Why should a subscribe() method return an unsubscribe function or token?"
-    a: "It gives callers a safe, ergonomic way to detach listeners during teardown without needing to keep a separate reference to the original callback."
+  - q: "Why should a subscribe() method return an unsubscribe handle (a Runnable in Java)?"
+    a: "It gives callers a safe way to detach the listener during teardown without keeping a separate reference to the original listener."
+  - q: "Is @TransactionalEventListener(phase = AFTER_COMMIT) enough to never lose a transfer SMS?"
+    a: "No. The event lives only in memory, so a crash right after the commit loses it. Save the message in the same transaction (transactional outbox) and send it later."
 related:
   - design/strategy
   - design/solid
   - architecture/dependency-inversion
 sources:
+  - title: "Gamma, Helm, Johnson, Vlissides: Design Patterns: Elements of Reusable Object-Oriented Software (Addison-Wesley, 1994)"
+    url: https://www.informit.com/store/design-patterns-elements-of-reusable-object-oriented-9780201633610
   - title: "MDN: ResizeObserver"
     url: https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserver
   - title: "Refactoring.Guru: Observer Pattern"
@@ -42,7 +47,7 @@ The **Observer** pattern lets a subject notify a runtime-configurable list of su
 | Observer **announces**; others react. | SMS alerts from your bank: you subscribe once, and the bank tells you when money moves. The bank doesn't know what you do next. |
 
 <Callout title="Say it in an interview (30 seconds)">
-"Observer lets one object publish an event and many listeners react, without the publisher knowing them. In Spring I publish a `TransferCompleted` event; the SMS and audit listeners react. I use `@TransactionalEventListener` so they run only after commit."
+"Observer lets one object publish an event and many listeners react, without the publisher knowing them. In Spring I publish a `TransferCompleted` event; the SMS and audit listeners react. I use `@TransactionalEventListener` so they run only after commit. If a message must never be lost, I use an outbox table instead, because in-memory events die with the process."
 </Callout>
 
 **Follow-up questions to expect**
@@ -50,10 +55,21 @@ The **Observer** pattern lets a subject notify a runtime-configurable list of su
 - What if a listener throws? With synchronous events it breaks the publisher's call; isolate or make it async.
 - Why not `java.util.Observer`? Deprecated since Java 9.
 
+**Main question: "How do you send an SMS after a transfer?"**
+
+| Junior answer | Senior answer |
+|---|---|
+| "Call `smsService.send()` at the end of `transfer()`." | "Publish a `TransferCompleted` event. The SMS listener runs after commit, so a rolled-back transfer sends nothing. A failing listener doesn't fail the transfer." |
+| "Use Spring events, they are reliable." | "Spring events are in memory. If the SMS must never be lost, I write it to an outbox table in the same transaction and send it later." |
+
 ## 1. Intent
 
+> "Define a one-to-many dependency between objects so that when one object changes state, all its dependents are notified and updated automatically."
+>
+> — Gamma, Helm, Johnson, Vlissides, *Design Patterns* (1994)
+
 <Intent>
-Define a one-to-many subscription mechanism so a **Subject** (publisher) can notify an arbitrary, runtime-configurable list of **Observers** (subscribers) whenever an event occurs, without knowing their concrete types.
+A **Subject** keeps a list of **Observers** and tells each one when something happens. It never needs to know their concrete types.
 </Intent>
 
 ## 2. Problem
@@ -123,6 +139,8 @@ Think of a CI/CD webhook registry on a Git repository. The repository does not k
   ]}
 />
 
+The Flow shows the TypeScript version; the Java tab below is the same idea for a bank.
+
 ## 6. Structure
 
 <Diagram
@@ -146,7 +164,80 @@ Think of a CI/CD webhook registry on a Git repository. The repository does not k
 
 ## 7. Code
 
-<Tabs items={['TypeScript']}>
+The Java tab is the transfer example from the interview answer, in plain Java with no framework.
+
+<Tabs items={['Java (bank)', 'TypeScript']}>
+  <Tab value="Java (bank)">
+```java
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+record TransferCompleted(String transferId, String toAccount, BigDecimal amount, Instant completedAt) { }
+
+interface TransferListener {
+    void onTransferCompleted(TransferCompleted event);
+}
+
+final class TransferEvents {
+    private static final Logger LOG = Logger.getLogger(TransferEvents.class.getName());
+
+    // Copy-on-write lets a listener unsubscribe while publish() is looping.
+    private final List<TransferListener> listeners = new CopyOnWriteArrayList<>();
+
+    Runnable subscribe(TransferListener listener) {
+        listeners.add(listener);
+        return () -> listeners.remove(listener);
+    }
+
+    void publish(TransferCompleted event) {
+        for (TransferListener listener : listeners) {
+            try {
+                listener.onTransferCompleted(event);
+            } catch (RuntimeException e) {
+                LOG.log(Level.WARNING, "Listener failed for transfer " + event.transferId(), e);
+            }
+        }
+    }
+}
+
+final class SmsNotifier implements TransferListener {
+    @Override
+    public void onTransferCompleted(TransferCompleted event) {
+        String lastDigits = event.toAccount().substring(event.toAccount().length() - 4);
+        System.out.println("SMS: you sent USD " + event.amount() + " to ***" + lastDigits);
+    }
+}
+
+final class AuditLogger implements TransferListener {
+    @Override
+    public void onTransferCompleted(TransferCompleted event) {
+        System.out.println("AUDIT transfer=" + event.transferId() + " at=" + event.completedAt());
+    }
+}
+
+class ObserverDemo {
+    public static void main(String[] args) {
+        TransferEvents events = new TransferEvents();
+        Runnable stopSms = events.subscribe(new SmsNotifier());
+        events.subscribe(event -> { throw new IllegalStateException("loyalty service down"); });
+        events.subscribe(new AuditLogger());
+
+        // The failing listener is logged; SMS and audit still run.
+        events.publish(new TransferCompleted("T-1001", "000123456789", new BigDecimal("100.00"), Instant.now()));
+
+        stopSms.run();
+        events.publish(new TransferCompleted("T-1002", "000123456789", new BigDecimal("25.00"), Instant.now()));
+    }
+}
+```
+
+`TransferEvents` knows only the `TransferListener` interface. It catches each listener's exception, so one broken listener can't stop the others or fail the transfer.
+
+  </Tab>
   <Tab value="TypeScript">
 ```ts
 type BuildStatus = 'started' | 'succeeded' | 'failed';
@@ -221,6 +312,21 @@ unsubscribeSlack(); // clean detach when no longer needed
   </Tab>
 </Tabs>
 
+### The same idea in Spring
+
+In a Spring Boot service you don't write `TransferEvents` yourself:
+
+| Plain Java (above) | Spring |
+|---|---|
+| `events.publish(event)` | `ApplicationEventPublisher.publishEvent(event)` |
+| A class that implements `TransferListener` | A `@Component` with an `@EventListener` method that takes `TransferCompleted` |
+| Listener runs at once, inside the transfer | `@TransactionalEventListener(phase = AFTER_COMMIT)` runs it only after the commit |
+| `try/catch` around each listener | Catch inside the listener, or run it with `@Async` |
+
+By default a Spring `@EventListener` runs synchronously in the publisher's thread. If it throws, the exception reaches the transfer code.
+
+`AFTER_COMMIT` means you never send an SMS for a transfer that rolled back. **But** the event lives only in memory: if the app crashes right after the commit, the SMS is lost. When a message must not be lost, save it in the same transaction and send it later. This is the [transactional outbox](/docs/architecture/event-driven-outbox).
+
 ## 8. When to use / when to avoid
 
 <Checklist
@@ -243,7 +349,7 @@ Overengineering happens when you wire an event emitter between two modules that 
 ### Real-world examples in Java and Spring
 
 - Spring events: a service calls `ApplicationEventPublisher.publishEvent(new TransferCompleted(...))` and any `@EventListener` method reacts. The publisher doesn't know the listeners.
-- `@TransactionalEventListener(phase = AFTER_COMMIT)` runs the listener only after the database commit. Use it for SMS or email, so you never notify about a transfer that rolled back.
+- `@TransactionalEventListener(phase = AFTER_COMMIT)` runs the listener only after the database commit, so you never notify about a transfer that rolled back. **But** the event lives only in memory: if the app crashes right after the commit, the SMS is lost. When a message must not be lost, save it in the same transaction and send it later. This is the [transactional outbox](/docs/architecture/event-driven-outbox).
 - `java.util.Observer` and `Observable` exist but are deprecated since Java 9. Use your own listener interface, Spring events, or a message broker.
 - In the browser, `IntersectionObserver` notifies code when an element scrolls into view. This site's `<Flow>` player uses it to load the canvas only when needed.
 
@@ -304,6 +410,25 @@ Overengineering happens when you wire an event emitter between two modules that 
   ]}
 />
 
+## Practice: solve it, then explain it
+
+**Problem.** After each transfer, your bank sends an SMS, writes an audit record and adds loyalty points. All three are `@EventListener` methods. Last week the SMS gateway was down. Customers saw "transfer failed", but some of the money had moved.
+
+1. Why did customers see an error?
+2. How do you fix it?
+3. Which of the three reactions should not be an after-commit event at all?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. A plain `@EventListener` runs synchronously in the transfer's thread. The SMS exception went back up into the transfer code. Where the event was published inside the transaction, the transfer rolled back because of an SMS. Where it was published after the commit, the money moved but the API still returned an error. Both are wrong.
+2. Make SMS and loyalty `@TransactionalEventListener(phase = AFTER_COMMIT)` listeners, and catch errors inside them (or run them with `@Async`). If the SMS must never be lost, write it to an outbox table in the same transaction.
+3. The audit record. It must exist exactly when the transfer exists, so write it in the same transaction as the transfer.
+
+**Say it:** "Side effects that can fail, like SMS, run after commit and can't break the transfer. If they must not be lost, they go through an outbox. Anything that must be consistent with the money, like the audit record, stays inside the transaction."
+
+</details>
+
 ## My take
 
 <MyTake>
@@ -322,17 +447,34 @@ Always return an `unsubscribe` function from `subscribe()`, and wrap each observ
     ]
   },
   {
-    question: "Why is returning an unsubscribe function from subscribe() a good practice in TypeScript?",
+    question: "Why should subscribe() return an unsubscribe handle (a Runnable in Java, a function in TypeScript)?",
     options: [
-      { label: "Callers can detach the listener cleanly during teardown without holding a separate reference to the observer", description: "This prevents memory leaks and stale notifications when components or jobs shut down.", correct: true },
-      { label: "It forces all observers to run asynchronously", description: "Returning a cleanup closure does not change synchronous vs asynchronous execution." },
-      { label: "It guarantees observers run in alphabetical order", description: "Set iteration order follows insertion order, not alphabetical order." }
+      { label: "Callers can detach the listener cleanly during teardown without holding a separate reference to the observer", description: "Right. This prevents memory leaks and stale notifications when components or jobs shut down.", correct: true },
+      { label: "It forces all observers to run asynchronously", description: "Wrong. Returning a cleanup handle does not change synchronous vs asynchronous execution." },
+      { label: "It guarantees observers run in alphabetical order", description: "Wrong. A list or Set runs listeners in the order they subscribed, not in alphabetical order." }
+    ]
+  },
+  {
+    question: "Your SMS listener uses @TransactionalEventListener(phase = AFTER_COMMIT). The app crashes one millisecond after the transfer commits. What happens to the SMS?",
+    options: [
+      { label: "It is lost, because the event existed only in memory", description: "Right. AFTER_COMMIT avoids SMS for rolled-back transfers, but it is not durable. Use a transactional outbox when the message must arrive.", correct: true },
+      { label: "Spring saves the event and replays it on restart", description: "Wrong. Spring application events are not persisted anywhere." },
+      { label: "The transfer rolls back, because the listener did not run", description: "Wrong. The commit already happened; a listener cannot undo it." }
+    ]
+  },
+  {
+    question: "In the plain-Java TransferEvents, one listener throws a RuntimeException. What does publish() do?",
+    options: [
+      { label: "Logs the error and keeps notifying the other listeners", description: "Right. The try/catch around each call isolates a broken listener, so SMS and audit still run.", correct: true },
+      { label: "Stops the loop and throws the exception to the transfer code", description: "Wrong. That is what happens without the try/catch, and it is the bug this code avoids." },
+      { label: "Retries the failing listener until it succeeds", description: "Wrong. There is no retry here. Retries and durability need an outbox or a message broker." }
     ]
   }
 ]} />
 
 ### Sources
 
+- [Gamma, Helm, Johnson, Vlissides: *Design Patterns: Elements of Reusable Object-Oriented Software* (Addison-Wesley, 1994)](https://www.informit.com/store/design-patterns-elements-of-reusable-object-oriented-9780201633610)
 - [MDN: ResizeObserver API](https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserver)
 - [Refactoring.Guru: Observer Pattern](https://refactoring.guru/design-patterns/observer)
 - *Dive Into Design Patterns* (Alexander Shvets), chapter "Behavioral Design Patterns: Observer"

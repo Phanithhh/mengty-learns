@@ -1,29 +1,34 @@
 ---
 title: YAGNI, KISS, and the Two Kinds of DRY
-description: Build for today's real requirements (YAGNI), keep designs understandable (KISS), and deduplicate shared business knowledge rather than coincidental code shape (DRY).
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Build for today's real requirements (YAGNI), keep designs easy to read (KISS), and remove duplicated business knowledge, not code that only looks alike (DRY). Java bank examples and interview answers.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: note
 type: explanation
 level: beginner
-tags: [design-principles, yagni, kiss, dry, typescript, maintainability]
+tags: [design-principles, yagni, kiss, dry, java, typescript, maintainability, interview]
 tested_with:
+  java: "25"
   typescript: "7.0.2"
   zod: "4.6.7"
 cards:
   - q: "What does YAGNI warn against?"
-    a: "Building abstractions, hooks, or configuration engines for speculative future requirements that have not been specified yet."
-  - q: "What is the difference between genuine DRY and false DRY?"
-    a: "Genuine DRY deduplicates a single source of business knowledge (like a shared validation schema), whereas false DRY merges two functions that only happen to look similar today but change for different reasons."
+    a: "Building abstractions, hooks or configuration engines for future requirements that nobody has asked for yet."
+  - q: "What is the difference between real DRY and false DRY?"
+    a: "Real DRY keeps one place for each piece of business knowledge (one interest rule). False DRY merges two rules that only look alike today but change for different reasons (ATM fee and transfer fee)."
+  - q: "Who defined DRY, and how?"
+    a: "Andy Hunt and Dave Thomas, The Pragmatic Programmer: every piece of knowledge must have a single, unambiguous, authoritative representation within a system."
   - q: "What is the Rule of Three for extracting an abstraction?"
-    a: "Write the concrete code the first time, note the duplication the second time, and extract an abstraction on the third occurrence when the real axis of variation is visible."
+    a: "Write the code the first time, note the duplication the second time, and extract an abstraction on the third case, when you can see what really varies."
   - q: "What does KISS mean in practice?"
-    a: "Choosing the simplest solution that solves the actual problem clearly so the next engineer can understand and modify it without a guided tour."
+    a: "Choose the simplest solution that solves the real problem, so the next engineer can read and change it without a guided tour."
 related:
   - design/solid
   - design/anti-patterns
   - design/composition-vs-inheritance
 sources:
+  - title: "Andrew Hunt and David Thomas: The Pragmatic Programmer, 20th Anniversary Edition"
+    url: https://pragprog.com/titles/tpp20/the-pragmatic-programmer-20th-anniversary-edition/
   - title: "Martin Fowler: Yagni"
     url: https://martinfowler.com/bliki/Yagni.html
   - title: "Zod Documentation: Schema Definition & Inference"
@@ -37,10 +42,12 @@ sources:
 **DRY**: one place for each business rule, not merging code that only looks alike.
 
 ## Why it exists
-Duplication is visible and cheap to fix later. A **wrong abstraction** is invisible and expensive to undo because every caller has already coupled to it—forcing future requirements through boolean flags and escape-hatch maps.
+Duplicated code is easy to see and cheap to fix later.
+A **wrong abstraction** is hard to see and expensive to undo. Every caller already depends on it.
+Each new requirement then has to squeeze through boolean flags and special cases.
 
 ## Mental model
-Before merging two similar code blocks, ask: *"If rule A changes tomorrow, must rule B change identically?"*
+Before you merge two similar blocks of code, ask: *"If rule A changes tomorrow, must rule B change in the same way?"*
 
 <Diagram
   id="dry-decision-tree"
@@ -63,19 +70,95 @@ Before merging two similar code blocks, ask: *"If rule A changes tomorrow, must 
 ## Do it
 
 ### 1. YAGNI (You Aren't Gonna Need It)
-Build for the requirement you have. Adding flexibility *after* a second real requirement arrives is usually cheaper than guessing upfront, because by then you know what actually varies.
+YAGNI comes from **Extreme Programming (XP)**, the method of Kent Beck, Ron Jeffries and others in the late 1990s.
+Martin Fowler explains it on his [Yagni bliki page](https://martinfowler.com/bliki/Yagni.html).
+
+Build for the requirement you have. Add flexibility when a second **real** requirement arrives.
+By then you know what actually varies, so the design fits.
+
+**Bank example.** The task is "send an SMS when a transfer completes". Don't build a `NotificationChannelFactory` for email, push and Telegram.
+Write one `SmsSender`. Add an interface when the second channel is really on the roadmap.
 
 ### 2. KISS (Keep It Simple, Stupid)
-"Simple" does not mean clever or terse—it means the next engineer can trace the behavior in two minutes without decoding a custom YAML rules engine or five layers of generics.
+"Simple" does not mean clever or short. It means the next engineer can follow the behaviour in two minutes.
+They should not need to decode a custom YAML rules engine or five layers of generics.
 
-### 3. The Two Kinds of DRY (Don't Repeat Yourself)
-- **False DRY (merging by shape):** Two email validators—one for public signups and one for internal staff—happen to share the same regex today. Merging them into `validateEmail(email, { requireCorpDomain?: boolean })` couples unrelated rules. When staff rules change, every caller has to inspect flags.
-- **Genuine DRY (single source of truth):** A validation schema shared between frontend form and backend API ensures they never drift.
+### 3. The two kinds of DRY (Don't Repeat Yourself)
+DRY comes from Andy Hunt and Dave Thomas, *The Pragmatic Programmer*:
+
+> "Every piece of knowledge must have a single, unambiguous, authoritative representation within a system."
+> — Hunt and Thomas, *The Pragmatic Programmer* (20th anniversary edition)
+
+The key word is **knowledge**, not code. Two lines can look the same and still be two different pieces of knowledge.
+
+- **False DRY (merging by shape):** two rules share code only because they look alike today. When one changes, flags appear.
+- **Real DRY (one source of truth):** one business rule lives in one place, and every use calls it.
+
+#### In Java: two fee rules vs one interest rule
+
+The ATM fee and the interbank transfer fee are both "1%, minimum $1" today. Merging them looks clean:
+
+```java
+// ❌ False DRY: two rules from two teams share one method
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+
+class SharedFee {
+    static BigDecimal fee(BigDecimal amount, boolean isAtm) {   // the flag is the warning sign
+        BigDecimal percent = amount.multiply(new BigDecimal("0.01")).setScale(2, RoundingMode.HALF_UP);
+        if (isAtm) {
+            return new BigDecimal("0.50");   // card team changed the ATM fee; transfer callers must now pass a flag
+        }
+        return percent.max(new BigDecimal("1.00"));
+    }
+}
+```
+
+The card team owns the ATM fee. The payments team owns the transfer fee. They change for different reasons, so keep them apart.
+The savings interest rate is different: the app's estimate and the month-end posting **must** use the same rule.
+
+```java
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+
+final class AtmWithdrawalFee {
+    static BigDecimal of(BigDecimal amount) {
+        return amount.multiply(new BigDecimal("0.01")).setScale(2, RoundingMode.HALF_UP).max(new BigDecimal("1.00"));
+    }
+}
+
+final class InterbankTransferFee {
+    static BigDecimal of(BigDecimal amount) {
+        return amount.multiply(new BigDecimal("0.01")).setScale(2, RoundingMode.HALF_UP).max(new BigDecimal("1.00"));
+    }
+}
+
+// Real DRY: one interest rule, so the app estimate and the posted interest can never differ
+final class SavingsInterest {
+    private static final BigDecimal ANNUAL_RATE = new BigDecimal("0.0350");
+
+    static BigDecimal forOneMonth(BigDecimal balance) {
+        return balance.multiply(ANNUAL_RATE).divide(BigDecimal.valueOf(12), 2, RoundingMode.HALF_EVEN);
+    }
+}
+
+class MobileInterestEstimate {
+    BigDecimal estimate(BigDecimal balance) { return SavingsInterest.forOneMonth(balance); }
+}
+
+class MonthEndInterestPosting {
+    BigDecimal amountToPost(BigDecimal balance) { return SavingsInterest.forOneMonth(balance); }
+}
+```
+
+If the interest rule were copied into both classes, one day the app would show $2.92 and the customer would receive $2.91. That is a real bug and a complaint.
+
+#### In TypeScript: one shared schema
 
 ```ts
 import { z } from 'zod';
 
-// Genuine DRY: one schema shared by client form and server handler
+// Real DRY: one schema shared by client form and server handler
 export const deployRequestSchema = z.object({
   service: z.string().min(2),
   environment: z.enum(['staging', 'production']),
@@ -100,16 +183,52 @@ export function isValidStaffEmail(email: string, allowedDomains: readonly string
 }
 ```
 
+<Callout title="Say it in an interview">
+"DRY is about knowledge, not code shape. Hunt and Thomas say each piece of knowledge needs one authoritative place. So our interest rule lives in one class that the app and the month-end job both call. But the ATM fee and the transfer fee stay separate, even though they look the same, because different teams change them. YAGNI keeps me from building for features nobody asked for."
+</Callout>
+
+### Junior answer vs senior answer
+
+| Question | Junior answer | Senior answer |
+|---|---|---|
+| What is DRY? | "Never write the same code twice." | "One authoritative place for each piece of knowledge. Code that only looks alike can stay duplicated." |
+| What is YAGNI? | "Don't write extra code." | "Don't build for speculative needs. It does not mean skipping validation, security or tests." |
+| When do you abstract? | "As soon as I see duplication." | "When the third real case shows what varies, or right away if it is one business rule in two places." |
+
+### Follow-up questions
+
+1. **"Doesn't YAGNI lead to rewrites?"** Small rewrites, yes. A small change with tests is cheaper than carrying a wrong abstraction for years.
+2. **"How do you spot false DRY in a code review?"** A shared method grows boolean or `mode` parameters, and each caller uses a different branch.
+3. **"Where does DRY matter most in a bank?"** Money rules: interest, fees, rounding, limits and status lists. Two copies of a rule will drift and cause a reconciliation break.
+
+## Practice: solve it, then explain it
+
+**Problem.** A bank shows the daily transfer limit ($5,000) in three places: the mobile app screen, the API validator and the nightly risk report.
+Each place has its own `5000` constant. Separately, a developer wants to merge `LoanApplicationValidator` and `AccountOpeningValidator` because both check that the customer's age is at least 18.
+
+1. Which case is real DRY, and which might be false DRY?
+2. What would you change?
+3. How would you explain it in 30 seconds?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. The transfer limit is **real DRY**: it is one business rule, and three copies will drift. The age check **might be false DRY**: loan rules and account rules belong to different teams and may change on their own (for example, a loan may later need age 21).
+2. Put the limit in one place, such as a `TransferLimits` class or a config value that the API returns to the app and the report reads. Keep the two validators separate. If you want, share only a tiny helper such as `ageOn(date)`, not the rule.
+3. "The limit is one piece of knowledge, so it gets one source of truth. The age checks look alike but belong to different rules owned by different teams, so I keep them apart and only share the date math."
+
+</details>
+
 ## Gotchas
-- **Flag-parameter creep:** A shared helper accumulating `isAdmin`, `skipCheck`, or `mode` flags is a sign of false DRY—split it back into two explicit functions.
-- **Abstracting on case #1:** Creating `BaseNotifier` + `NotifierFactory` when you only send Slack messages locks in the wrong interface before you know what email or PagerDuty actually need.
-- **Using YAGNI as an excuse to skip fundamentals:** YAGNI applies to speculative features, *not* to input validation, auth checks, or parameterized SQL.
+- **Flag-parameter creep:** a shared helper that collects `isAdmin`, `skipCheck` or `mode` flags is false DRY. Split it back into two clear methods.
+- **Abstracting on case #1:** a `BaseNotifier` + `NotifierFactory` when you only send SMS locks in the wrong interface before you know what email needs.
+- **Using YAGNI as an excuse:** YAGNI is about speculative features, **not** input validation, auth checks or parameterized SQL.
 
 ## Production checklist
 - [ ] Apply the **Rule of Three**: duplicate once, note it twice, abstract on the third real case.
-- [ ] Keep shared validation schemas, status enums, and API contracts in one source of truth (genuine DRY).
-- [ ] Split shared helpers that accumulate boolean mode flags for different callers.
-- [ ] Prefer explicit, readable functions over clever generic frameworks.
+- [ ] Keep money rules (interest, fees, limits, rounding) and status enums in one source of truth.
+- [ ] Split shared helpers that collect boolean mode flags for different callers.
+- [ ] Prefer clear, readable methods over clever generic frameworks.
 
 ## Check yourself
 
@@ -119,25 +238,30 @@ export function isValidStaffEmail(email: string, allowedDomains: readonly string
       question: "When should you extract a shared abstraction according to the Rule of Three?",
       options: [
         { label: "Before writing the first implementation", description: "Abstracting before the first case means guessing what varies without real evidence." },
-        { label: "On the third real occurrence, when you can see what actually varies versus what stays fixed", description: "Waiting until the third occurrence gives you real examples of variation so the abstraction fits the actual domain.", correct: true },
-        { label: "Only after a production outage", description: "Refactoring should happen during normal development, not only after outages." },
+        { label: "On the third real case, when you can see what actually varies", description: "Real examples of variation make the abstraction fit the domain.", correct: true },
+        { label: "Only after a production outage", description: "Refactoring belongs in normal development, not only after outages." },
       ],
     },
     {
-      question: "Why is merging two functions solely because they currently look identical often a mistake?",
+      question: "The ATM fee and the interbank transfer fee are both 1% with a $1 minimum today. Different teams own them. What should you do?",
       options: [
-        { label: "Because TypeScript forbids sharing regexes", description: "Constants and pure helpers can be shared safely." },
-        { label: "If they represent different business rules, future changes force boolean flags and couple unrelated callers", description: "DRY is about single source of truth for knowledge; coincidental similarity should stay separate so each rule can evolve independently.", correct: true },
-        { label: "Because identical functions cannot be unit tested", description: "Identical functions are easy to test, but coupled flags make testing exponential." },
+        { label: "Keep two separate rules, because they change for different reasons", description: "They look alike but are different knowledge. Merging them leads to flags later.", correct: true },
+        { label: "Merge them into one fee method to follow DRY", description: "That is false DRY: merging by shape couples two teams' rules." },
+        { label: "Build a configurable fee rules engine", description: "A rules engine for two simple fees breaks YAGNI and KISS." },
       ],
     },
     {
-      question: "Which of the following is an example of genuine DRY?",
+      question: "Which of the following is an example of real DRY?",
       options: [
-        { label: "Sharing one Zod schema between the frontend form and backend API route", description: "Client and server enforcing the same input contract is one piece of knowledge that must not drift.", correct: true },
-        { label: "Merging customer billing logic and admin audit logging into one function", description: "Billing and auditing change for different reasons and should stay decoupled." },
-        { label: "Adding a YAML rule engine for a single static tax rate", description: "Building a rule engine for one static value violates YAGNI and KISS." },
+        { label: "One SavingsInterest class used by both the app estimate and the month-end posting", description: "The interest rule is one piece of knowledge, so the estimate and the posted amount can never differ.", correct: true },
+        { label: "Merging billing logic and audit logging into one method", description: "Billing and auditing change for different reasons and should stay apart." },
+        { label: "Adding a YAML rule engine for a single static tax rate", description: "A rule engine for one static value breaks YAGNI and KISS." },
       ],
     },
   ]}
 />
+
+## Sources
+- [Hunt and Thomas: *The Pragmatic Programmer*, 20th Anniversary Edition](https://pragprog.com/titles/tpp20/the-pragmatic-programmer-20th-anniversary-edition/)
+- [Martin Fowler: Yagni](https://martinfowler.com/bliki/Yagni.html)
+- [Zod Documentation](https://zod.dev/)

@@ -289,6 +289,20 @@ class BillPayer {
 **Three signs of an LSP problem:** the child throws `UnsupportedOperationException`, the child leaves a method empty, or callers check `instanceof` before they call a method.
 The classic textbook example is `Square extends Rectangle`: setting the width of a square also changes its height, which surprises callers.
 
+### The four promise rules (Liskov and Wing, 1994)
+
+"Keep the promise" has four exact parts. Barbara Liskov and Jeannette Wing defined them as **behavioural subtyping**.
+Senior interviewers often ask for them by name.
+
+| Rule | Plain words | Java line that breaks it (bank example) |
+|---|---|---|
+| 1. Preconditions can't be stronger | The child can't demand more from the caller than the parent did | `if (amount.compareTo(MIN_100_USD) < 0) throw new IllegalArgumentException();` in `PremiumAccount.withdraw`, when `Account.withdraw` accepts any positive amount |
+| 2. Postconditions can't be weaker | The child must deliver at least what the parent promised | `void withdraw(BigDecimal amount) { pending.add(amount); }` when the parent promised "the balance is lower when the method returns" |
+| 3. Invariants are kept | What is always true for the parent stays true in the child | `balance = balance.subtract(amount);` with no check, when `Account` promises "balance is never negative" |
+| 4. History constraint | The child can't allow state changes the parent forbids | `void setRate(BigDecimal rate)` added in `AdjustableRate extends FixedRate`, when a fixed rate must never change |
+
+**Memory line:** the child may **ask for less** and **give more**, but never the other way around.
+
 ## I — Interface Segregation: small menus
 
 **Rule.** Don't force a class to depend on methods it doesn't use.
@@ -348,6 +362,13 @@ class BalanceReport {
 ## D — Dependency Inversion: business owns the plug
 
 **Rule.** Business code should not depend on technical details. **Both** depend on an interface, and the **business side owns it**.
+
+> "High-level modules should not depend on low-level modules. Both should depend on abstractions."
+> "Abstractions should not depend on details. Details should depend on abstractions."
+> — Robert C. Martin
+
+**Clause 2 in practice.** The interface itself must not mention database types.
+`void save(TransferEntity entity);` with a JPA `@Entity`, or `ResultSet findAll();` from JDBC, breaks it. Use business types: `void save(Transfer transfer);`.
 
 **Spot it.** The service creates its database class itself. You can't test it without MySQL, and you can't switch databases without editing business code.
 
@@ -466,9 +487,9 @@ await new TransferService(new InMemoryTransfers()).transfer('A', 'B', 500);
 
 Patterns are SOLID in action. [Strategy](/docs/design/strategy) is OCP, [Adapter](/docs/design/adapter) is DIP at a system border, and [Decorator](/docs/design/decorator) is OCP plus SRP.
 
-## Practice: find the violations
+## Practice: solve it, then explain it
 
-Read this class and name the principles it breaks. Then say how you would fix it in 3 sentences.
+**Problem.** Read this loan class and name the principles it breaks. Then say how you would fix it in 3 sentences.
 
 ```java
 import java.math.BigDecimal;
@@ -530,6 +551,14 @@ class LoanManager {
       { label: "In the business (transfer) package that uses it", description: "Then the infrastructure depends on the business, not the other way around.", correct: true },
       { label: "In the database package next to the JPA class", description: "Then business code still imports from the database package." },
       { label: "It doesn't matter if Spring injects it", description: "Injection is DI. DIP is about which side owns the interface." }
+    ]
+  },
+  {
+    question: "Account.withdraw accepts any positive amount. PremiumAccount.withdraw rejects amounts under $100. Which Liskov rule is broken?",
+    options: [
+      { label: "The precondition is stronger in the subtype", description: "The child demands more from the caller, so code written for Account fails with a PremiumAccount.", correct: true },
+      { label: "The postcondition is weaker in the subtype", description: "A weaker postcondition means the child delivers less after the call, not that it accepts less input." },
+      { label: "No rule: a subclass may add any validation it likes", description: "Extra input checks make the child ask for more, which breaks substitution." }
     ]
   }
 ]} />

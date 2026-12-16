@@ -6,9 +6,10 @@ type: explanation
 level: intermediate
 tags: [design-patterns, oop, typescript, structural]
 tested_with:
+  java: "25"
   typescript: "7.0.2"
 status: stable
-updated: "2026-11-26"
+updated: "2026-12-16"
 verified: "2026-11-26"
 cards:
   - q: "What problem does the Decorator pattern solve?"
@@ -30,10 +31,13 @@ sources:
     url: https://refactoring.guru/design-patterns/decorator
   - title: "Dive Into Design Patterns — Structural Design Patterns: Decorator (Alexander Shvets)"
     url: https://refactoring.guru/design-patterns/book
+  - title: "Gamma, Helm, Johnson, Vlissides: Design Patterns: Elements of Reusable Object-Oriented Software (Addison-Wesley, 1994)"
+    url: https://www.informit.com/store/design-patterns-elements-of-reusable-object-oriented-9780201633610
 ---
 
 ## TL;DR
-The **Decorator** pattern wraps an object in layers that implement the same interface (such as retries, caching, and logging around `HttpClient`), avoiding subclass explosion.
+The **Decorator** pattern wraps an object in layers that keep the same interface, and each layer adds one behaviour.
+Bank example: retry, timing and logging around a core-banking client, with no subclass for each combination.
 
 ## Remember it
 
@@ -50,10 +54,22 @@ The **Decorator** pattern wraps an object in layers that implement the same inte
 - Decorator vs inheritance? Decorators combine at runtime; subclasses for every combination explode.
 - Does wrapping order matter? Yes: logging outside retry logs once; inside retry logs every attempt.
 
+### Junior answer vs senior answer
+
+**Question:** "How would you add retry and logging to a core-banking client?"
+
+| Junior answer | Senior answer |
+|---|---|
+| "Extend the client class and override the method." | "Wrap it in decorators that implement the same `CoreBankingClient` interface. Each one adds one thing, and I pick the order at startup." |
+| "Retry every error three times." | "Retry only transient errors, and only idempotent calls like a balance read. I reject `maxAttempts` below 1 in the constructor." |
+
 ## 1. Intent
 
+> "Attach additional responsibilities to an object dynamically. Decorators provide a flexible alternative to subclassing for extending functionality."
+> — Gamma, Helm, Johnson, Vlissides, *Design Patterns* (1994)
+
 <Intent>
-Attach additional responsibilities to an object dynamically by wrapping it inside one or more **Decorator** objects that implement the exact same interface as the core component.
+Wrap an object in another object with the **same interface**, and add one behaviour before or after the call.
 </Intent>
 
 ## 2. Problem
@@ -117,6 +133,8 @@ Think of HTTP reverse-proxy middleware (or Russian nesting dolls). A request ent
   ]}
 />
 
+The Flow shows the TypeScript version; the Java tab below is the same idea for a bank.
+
 ## 6. Structure
 
 <Diagram
@@ -138,7 +156,111 @@ Think of HTTP reverse-proxy middleware (or Russian nesting dolls). A request ent
 
 ## 7. Code
 
-<Tabs items={['TypeScript']}>
+<Tabs items={['Java (bank)', 'TypeScript']}>
+  <Tab value="Java (bank)">
+```java
+import java.util.Objects;
+
+interface CoreBankingClient {
+    String balance(String accountId);
+}
+
+class TransientException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+
+    TransientException(String message) {
+        super(message);
+    }
+}
+
+class RealCoreBankingClient implements CoreBankingClient {
+    @Override
+    public String balance(String accountId) {
+        return "USD 1250.00";
+    }
+}
+
+class RetryingClient implements CoreBankingClient {
+    private final CoreBankingClient inner;
+    private final int maxAttempts;
+
+    RetryingClient(CoreBankingClient inner, int maxAttempts) {
+        if (maxAttempts < 1) {
+            throw new IllegalArgumentException("maxAttempts must be at least 1");
+        }
+        this.inner = Objects.requireNonNull(inner);
+        this.maxAttempts = maxAttempts;
+    }
+
+    @Override
+    public String balance(String accountId) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return inner.balance(accountId);
+            } catch (TransientException e) {
+                if (attempt >= maxAttempts) {
+                    throw e;
+                }
+            }
+        }
+    }
+}
+
+class TimingClient implements CoreBankingClient {
+    private final CoreBankingClient inner;
+
+    TimingClient(CoreBankingClient inner) {
+        this.inner = Objects.requireNonNull(inner);
+    }
+
+    @Override
+    public String balance(String accountId) {
+        long start = System.nanoTime();
+        try {
+            return inner.balance(accountId);
+        } finally {
+            long ms = (System.nanoTime() - start) / 1_000_000;
+            System.out.println("balance took " + ms + " ms");
+        }
+    }
+}
+
+class LoggingClient implements CoreBankingClient {
+    private final CoreBankingClient inner;
+
+    LoggingClient(CoreBankingClient inner) {
+        this.inner = Objects.requireNonNull(inner);
+    }
+
+    @Override
+    public String balance(String accountId) {
+        // Never log a full account number or the balance itself.
+        String masked = "****" + accountId.substring(Math.max(0, accountId.length() - 4));
+        System.out.println("balance request for " + masked);
+        try {
+            String result = inner.balance(accountId);
+            System.out.println("balance ok for " + masked);
+            return result;
+        } catch (RuntimeException e) {
+            System.out.println("balance failed for " + masked + ": " + e.getMessage());
+            throw e;
+        }
+    }
+}
+
+class CoreBankingWiring {
+    static CoreBankingClient client() {
+        return new LoggingClient(
+                new TimingClient(
+                        new RetryingClient(new RealCoreBankingClient(), 3)));
+    }
+}
+```
+
+Order matters: `RetryingClient` is the innermost layer, so `TimingClient` measures all attempts together and `LoggingClient` writes one line per call, not one per attempt.
+This retry has no wait between attempts. A real client would add backoff, for example with Resilience4j in Spring.
+
+  </Tab>
   <Tab value="TypeScript">
 ```ts
 interface HttpRequest {
@@ -168,7 +290,11 @@ class RetryHttpClient implements HttpClient {
   constructor(
     private readonly inner: HttpClient,
     private readonly maxAttempts = 3,
-  ) {}
+  ) {
+    if (!Number.isInteger(maxAttempts) || maxAttempts < 1) {
+      throw new RangeError('maxAttempts must be an integer >= 1');
+    }
+  }
 
   async request(req: HttpRequest): Promise<HttpResponse> {
     let lastError: unknown;
@@ -310,6 +436,24 @@ Overengineering occurs when you wrap a single concrete class in three decorators
   ]}
 />
 
+## Practice: solve it, then explain it
+
+**Problem.** The mobile banking app calls the core-banking system for balances and transfers. About 1% of calls time out. Operations wants an audit line for every call and the time each call takes.
+A teammate wants to wrap the whole client, including `transfer()`, in `RetryingClient(client, 3)`.
+
+1. In which order do you wrap `LoggingClient`, `TimingClient` and `RetryingClient`, and why?
+2. Is it safe to retry `transfer()` the same way as `balance()`?
+3. How would you explain your design in 30 seconds?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. `LoggingClient(TimingClient(RetryingClient(real)))`. Retry is innermost, so the log shows one line per customer request and the timing includes all attempts. If you want to see each attempt too, add a second logger inside the retry.
+2. No. A timeout does not tell you whether the transfer happened, so a blind retry can move money twice. Retry `transfer()` only if the core system accepts an idempotency key, so a repeated request is ignored.
+3. "I keep the real client simple and add retry, timing and logging as decorators with the same interface. The order is chosen in one wiring method. I retry only transient errors on idempotent calls like a balance read; transfers need an idempotency key first."
+
+</details>
+
 ## My take
 
 <MyTake>
@@ -334,6 +478,22 @@ Pay close attention to wrapper order. Putting `Cache` *outside* `Retry` means ca
       { label: "Decorator requires class inheritance, whereas Adapter uses composition", description: "Both Object Adapter and Decorator rely on composition." },
       { label: "Adapter supports recursive stacking, whereas Decorator only wraps once", description: "It is the other way around: Decorator supports recursive stacking." }
     ]
+  },
+  {
+    question: "A class implements ExchangeRateService and refuses the call unless the user has the RATE_VIEWER role. Is it a Decorator or a Proxy?",
+    options: [
+      { label: "A Proxy: its main job is to control access to the real service", description: "Right. Both keep the same interface, but a Proxy decides whether the call reaches the real object. A Decorator adds behaviour and always delegates.", correct: true },
+      { label: "A Decorator, because it has the same interface", description: "Wrong. Same interface is true for both patterns, so it cannot tell them apart. The intent (access control) makes it a Proxy." },
+      { label: "An Adapter, because it changes how the service is called", description: "Wrong. The method signature stays the same. An Adapter changes the interface." }
+    ]
+  },
+  {
+    question: "new RetryingClient(real, 0) is called. What should happen?",
+    options: [
+      { label: "The constructor throws IllegalArgumentException at startup", description: "Right. Rejecting a bad setting early is safer than failing later inside a customer request.", correct: true },
+      { label: "The client makes zero calls and returns null", description: "Wrong. Returning null for a balance hides the bug and can crash the caller later." },
+      { label: "The client ignores the value and retries forever", description: "Wrong. Endless retries can overload the core-banking system during an outage." }
+    ]
   }
 ]} />
 
@@ -342,3 +502,4 @@ Pay close attention to wrapper order. Putting `Cache` *outside* `Retry` means ca
 - [TypeScript Handbook: Classes](https://www.typescriptlang.org/docs/handbook/2/classes.html)
 - [Refactoring.Guru: Decorator Pattern](https://refactoring.guru/design-patterns/decorator)
 - *Dive Into Design Patterns* (Alexander Shvets), chapter "Structural Design Patterns: Decorator"
+- [Gamma, Helm, Johnson, Vlissides: *Design Patterns: Elements of Reusable Object-Oriented Software* (Addison-Wesley, 1994)](https://www.informit.com/store/design-patterns-elements-of-reusable-object-oriented-9780201633610)
