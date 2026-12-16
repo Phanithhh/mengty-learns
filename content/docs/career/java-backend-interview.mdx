@@ -1,0 +1,92 @@
+---
+title: The Java backend interview at a bank
+description: The usual rounds - written test, technical panel, scenario and behavioural - what each checks, how to prepare with this site, and a rubric to score your practice.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: note
+type: how-to
+level: intermediate
+tags: [career, interview, java, spring, banking]
+cards:
+  - q: "What does a written SQL test at a bank usually check?"
+    a: "Joins, grouping with HAVING, window functions, NULL handling and a safe update, written without help in a time limit."
+  - q: "What is the strongest answer shape for a technical question?"
+    a: "A one-sentence definition, why it matters for money, and an example from your own code."
+  - q: "How should you answer 'two requests withdraw at the same time'?"
+    a: "Name the race (lost update), then the fix (conditional update or row lock), then how you'd test it (parallel test on a real database)."
+related:
+  - java/java-interview-cheatsheet
+  - career/interview-loop
+  - career/system-design-framework
+sources:
+  - title: "PostgreSQL docs: Explicit locking"
+    url: https://www.postgresql.org/docs/current/explicit-locking.html
+  - title: "OWASP API Security Top 10 2023: API1 BOLA"
+    url: https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/
+---
+
+## TL;DR
+Bank backend interviews mix a **written test** (Java and SQL), a **technical panel**, a **scenario** round about money and failures, and **behavioural** questions.
+Practise each without AI, out loud, and score yourself with the rubric below.
+
+<YouWillLearn items={[
+  "What each round checks",
+  "Which pages on this site prepare each one",
+  "A rubric to score practice answers",
+]} />
+
+## Why it matters
+Each bank runs its own process, but the topics repeat: correctness with money, concurrency, SQL, security and calm under incidents. The general loop is in [interview loop](/docs/career/interview-loop).
+
+## Mental model
+Interviewers want to know: **can you be trusted with other people's money?** Every answer should show care, evidence and trade-offs.
+
+## Do it
+
+| Round | Checks | Prepare with |
+|---|---|---|
+| Written test | Java basics, collections, `BigDecimal`; SQL joins, windows, NULLs | [Java cheatsheet](/docs/java/java-interview-cheatsheet), [ten banking queries](/docs/sql/ten-banking-queries) |
+| Technical panel | Spring, transactions, JPA, security, testing | [@Transactional](/docs/spring/transactional), [persistence context](/docs/spring/jpa-persistence-context), [object-level authorization](/docs/spring/object-level-authorization) |
+| Scenario | "Two withdrawals at once", "the partner timed out", "the balance is wrong" | [Safe transfer](/docs/banking/safe-money-transfer), [payment states](/docs/banking/payment-states-and-timeouts), [reconciliation](/docs/banking/reconciliation) |
+| System design | A fund transfer service | [System design framework](/docs/career/system-design-framework) |
+| Behavioural | Incidents, mistakes, working with others | [Story bank](/docs/career/story-bank) |
+
+**Scoring rubric** for a recorded practice answer (0–2 each, aim for 8+):
+
+| Criterion | 0 | 1 | 2 |
+|---|---|---|---|
+| Correct | Wrong or vague | Mostly right | Right, with the edge case |
+| Money-safe | Ignores races or rounding | Mentions them | Names the fix and how to test it |
+| Evidence | No example | Generic example | From your own code or lab |
+| Trade-off | One option only | Lists options | Chooses and says why |
+| Clear | Rambles | Understandable | Short, ordered, ≤2 minutes |
+
+## Gotchas
+- **Reciting definitions** without an example scores low. Bring the [MiniBank lab](https://github.com/mt-learns/mengty-learns/tree/main/labs/minibank) tests.
+- **Saying "I'd use a distributed lock"** for a balance: the database row is already the lock.
+- **Guessing in the written test.** Write the query, check it against a small example, then move on.
+- **Claiming code you didn't write.** Agent-drafted pages and labs help you learn; explain only what you can rebuild yourself.
+
+## Production checklist
+- [ ] Ten SQL exercises done without help, timed
+- [ ] Each Spring page's quiz answered out loud
+- [ ] Fund-transfer design explained in 30 minutes
+- [ ] Three incident stories in the story bank
+- [ ] One mock interview scored with the rubric
+
+<KeyTakeaways items={[
+  "Definition, why it matters for money, your own example.",
+  "Practise every round without AI, out loud.",
+  "Score yourself; fix the lowest criterion first.",
+]} />
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "The panel asks how you'd stop double payments when a mobile client retries. Best first sentence?",
+    options: [
+      { label: "The client sends an idempotency key; the server stores it with a UNIQUE constraint and returns the first result on repeats", description: "Mechanism, guarantee and behaviour in one sentence.", correct: true },
+      { label: "I'd make the network more reliable", description: "Networks fail; the design must expect it." }
+    ]
+  }
+]} />

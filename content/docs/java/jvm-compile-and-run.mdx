@@ -1,0 +1,124 @@
+---
+title: How Java code runs on the JVM
+description: Source to bytecode to machine code, plus the stack, the heap and garbage collection at interview depth.
+updated: "2026-12-15"
+verified: "2026-12-15"
+kind: concept
+type: explanation
+level: beginner
+tags: [java, jvm, gc, memory]
+cards:
+  - q: "What does javac produce, and what runs it?"
+    a: "javac turns .java source into .class bytecode. The JVM loads the bytecode, interprets it, and compiles hot code to machine code with the JIT compiler."
+  - q: "What lives on the stack and what lives on the heap?"
+    a: "Each thread's stack holds method frames: local variables and references. Objects live on the heap, shared by all threads."
+  - q: "When can the garbage collector free an object?"
+    a: "When no live thread can reach it any more through references."
+  - q: "Why is Java code often slow for the first few seconds?"
+    a: "The JIT compiles methods only after they run often. Until then they are interpreted."
+related:
+  - java/java-for-typescript-developers
+  - java/debugging-stack-traces
+  - java/concurrency-basics
+sources:
+  - title: "Dev.java: Getting to know the JVM"
+    url: https://dev.java/learn/jvm/
+  - title: "HotSpot Virtual Machine Garbage Collection Tuning Guide (Java 25)"
+    url: https://docs.oracle.com/en/java/javase/25/gctuning/
+  - title: "Java SE 25 Troubleshooting Guide"
+    url: https://docs.oracle.com/en/java/javase/25/troubleshoot/
+---
+
+## TL;DR
+`javac` compiles source to **bytecode**. The **JVM** runs bytecode and the **JIT** compiles hot methods to machine code.
+Objects live on the shared **heap**. Each thread has its own **stack**, and the **GC** frees objects nobody can reach.
+
+## Intent
+<Intent>
+Explain what happens between `mvn package` and a running service, so memory errors and slow starts make sense.
+</Intent>
+
+## Problem
+"It works on my machine" becomes "it ran out of memory after three days in production."
+Without a model of the heap and the GC, you can't read an `OutOfMemoryError` or a heap dump.
+
+## Solution
+
+| Part | What it does | You notice it when |
+|---|---|---|
+| `javac` | Checks types, writes `.class` bytecode | Compile errors |
+| Class loader | Loads classes when first used | `ClassNotFoundException`, `NoSuchMethodError` after a bad upgrade |
+| Interpreter + JIT | Runs bytecode, then compiles hot code | The first requests are slower ("warm-up") |
+| Stack (one per thread) | Method frames and local variables | `StackOverflowError` from endless recursion |
+| Heap (shared) | All objects | `OutOfMemoryError: Java heap space` |
+| Garbage collector | Frees unreachable objects | Pauses, high CPU when the heap is nearly full |
+
+The default collector on servers is G1. Containers matter: set the heap as a share of the container's memory, as the MiniBank `Dockerfile` does with `-XX:MaxRAMPercentage=75`.
+
+## Real-world analogy
+<Analogy>
+The heap is a shared warehouse and each thread's stack is a worker's clipboard. The clipboard lists which shelves the worker is using. The cleaner (GC) throws out anything no clipboard points to.
+</Analogy>
+
+## ▶ Flow: watch it work
+<Flow
+  id="jvm-compile-and-run"
+  title="From source file to running code"
+  nodes={[
+    { id: 'src', label: 'Source (.java)', subtitle: 'What you write', icon: 'class', category: 'client', rank: 0, order: 0 },
+    { id: 'javac', label: 'javac', subtitle: 'Compiler', icon: 'ci', category: 'service', rank: 1, order: 0 },
+    { id: 'jvm', label: 'JVM', subtitle: 'Interpreter + JIT', icon: 'service', category: 'service', rank: 2, order: 0 },
+    { id: 'heap', label: 'Heap', subtitle: 'Objects, cleaned by GC', icon: 'db', category: 'data', rank: 3, order: 0 },
+  ]}
+  steps={[
+    { edge: 'src->javac', title: 'Compile', text: 'javac checks types and writes bytecode to .class files.', label: 'compile' },
+    { edge: 'javac->jvm', title: 'Load classes', text: 'The JVM loads each class the first time code uses it.', label: 'bytecode' },
+    { edge: 'jvm->heap', title: 'Create objects', text: 'new allocates on the heap; locals and references sit on the thread stack.', label: 'new' },
+    { edge: 'heap->jvm', title: 'Collect garbage', text: 'Objects no thread can reach are freed. Hot methods become machine code.', kind: 'response', label: 'GC' },
+  ]}
+/>
+
+## Code
+See the heap limit inside a container, and take a heap dump when memory leaks (not run here; standard JDK tools):
+
+```bash
+java -XX:MaxRAMPercentage=75 -XX:+PrintFlagsFinal -version | grep MaxHeapSize
+jcmd <pid> GC.heap_dump /tmp/heap.hprof    # open it in a profiler such as Eclipse MAT
+```
+
+## When you DON'T need this
+Day to day you rarely tune the JVM. Leave GC settings at their defaults until a measurement says otherwise.
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "One build runs on any OS with a JVM.",
+    "The JIT makes long-running services fast.",
+    "Memory is freed for you, so use-after-free bugs can't happen.",
+  ]}
+  cons={[
+    "Warm-up: the first requests are slower.",
+    "Memory leaks still happen when something keeps a reference, such as an unbounded cache.",
+    "GC pauses can add latency under memory pressure.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'Reading stack traces', href: '/docs/java/debugging-stack-traces', summary: 'Use thread and heap dumps when this model meets a real incident.' },
+    { name: 'Concurrency basics', href: '/docs/java/concurrency-basics', summary: 'Threads share the heap, which is where races come from.' },
+  ]}
+/>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "A service runs out of memory every three days. The heap dump shows millions of entries in one HashMap. What is the likely cause?",
+    options: [
+      { label: "An unbounded cache keeps references, so the GC can't free them", description: "Reachable objects are never collected.", correct: true },
+      { label: "The GC is switched off", description: "The JVM always runs a collector." },
+      { label: "A StackOverflowError", description: "That comes from deep recursion, not from heap growth." }
+    ]
+  }
+]} />

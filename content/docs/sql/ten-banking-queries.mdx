@@ -1,0 +1,205 @@
+---
+title: Ten banking SQL exercises
+description: Ten written-test style queries on the MiniBank schema, with hidden solutions that pass automated tests against PostgreSQL 18.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: lab
+type: tutorial
+level: intermediate
+tags: [sql, postgresql, exercises, interview, banking]
+tested_with:
+  postgresql: "18 (postgres:18-alpine)"
+cards:
+  - q: "How do you find customers with no transfer in 90 days?"
+    a: "NOT EXISTS (SELECT 1 FROM transfer WHERE requested_by = c.id AND created_at >= now() - interval '90 days')."
+  - q: "How do you include days with zero transfers in a daily report?"
+    a: "Generate the days with generate_series and LEFT JOIN the transfers onto them."
+  - q: "Which query finds postings whose debits and credits don't match?"
+    a: "GROUP BY posting_id HAVING SUM(credits minus debits) <> 0."
+related:
+  - sql/joins-and-grouping
+  - sql/window-functions
+  - banking/reconciliation
+sources:
+  - title: "PostgreSQL docs: Window functions"
+    url: https://www.postgresql.org/docs/current/functions-window.html
+  - title: "PostgreSQL docs: Aggregate functions"
+    url: https://www.postgresql.org/docs/current/tutorial-agg.html
+---
+
+## TL;DR
+Write each query **without AI and without looking**, run it, then open the solution. Every solution passes `SqlLessonsTest.theTenQueries` in the [MiniBank lab](https://github.com/mt-learns/mengty-learns/tree/main/labs/minibank).
+
+## Setup
+```bash
+cd labs/minibank
+mvn -B test -Dtest=SqlLessonsTest      # starts PostgreSQL 18 in Docker and checks all ten
+```
+
+The fake data is in `src/test/resources/queries/seed.sql`: three customers, five accounts (one internal `CASH`), and four transfers. "Now" is **2026-03-10 12:00 in Phnom Penh**.
+Tables: `customer`, `account`, `transfer`, `ledger_entry` (`direction` is `DEBIT` or `CREDIT`).
+
+<Steps>
+<Step>
+### 1. Balance per customer over 1,000
+Total USD balance per customer, only totals above 1,000. **Expected:** `Dara Test | 1145.00`.
+
+<details>
+<summary>Solution</summary>
+
+```sql
+SELECT c.full_name, SUM(a.balance) AS total
+FROM customer c JOIN account a ON a.customer_id = c.id
+WHERE a.currency = 'USD'
+GROUP BY c.id, c.full_name
+HAVING SUM(a.balance) > 1000
+ORDER BY total DESC;
+```
+</details>
+</Step>
+<Step>
+### 2. Last 10 entries with a running balance
+For account `a0000000-...-0001`, newest first. **Expected first row:** `16 | CREDIT | 25.00 | 845.00`.
+
+<details>
+<summary>Solution</summary>
+
+```sql
+SELECT id, direction, amount,
+       SUM(CASE direction WHEN 'CREDIT' THEN amount ELSE -amount END) OVER (ORDER BY id) AS running_balance
+FROM ledger_entry
+WHERE account_id = 'a0000000-0000-0000-0000-000000000001'
+ORDER BY id DESC
+LIMIT 10;
+```
+</details>
+</Step>
+<Step>
+### 3. Customers with no transfer in 90 days
+**Expected:** `Mealea Test`.
+
+<details>
+<summary>Solution</summary>
+
+```sql
+SELECT c.full_name FROM customer c
+WHERE NOT EXISTS (
+  SELECT 1 FROM transfer t
+  WHERE t.requested_by = c.id
+    AND t.created_at >= timestamptz '2026-03-10 12:00+07' - interval '90 days');
+```
+</details>
+</Step>
+<Step>
+### 4. Daily total for the last 7 days, zeros included
+Outgoing from account `...0001`, 2026-03-04 to 2026-03-10, by Phnom Penh date. **Expected:** 0, 0, 100.00, 0, 80.00, 0, 0.
+
+<details>
+<summary>Solution</summary>
+
+```sql
+SELECT d::date AS day, COALESCE(SUM(t.amount), 0) AS total
+FROM generate_series(date '2026-03-04', date '2026-03-10', interval '1 day') AS d
+LEFT JOIN transfer t
+  ON (t.created_at AT TIME ZONE 'Asia/Phnom_Penh')::date = d::date
+ AND t.from_account_id = 'a0000000-0000-0000-0000-000000000001'
+GROUP BY d ORDER BY d;
+```
+</details>
+</Step>
+<Step>
+### 5. Stored balance doesn't match the ledger
+**Expected:** `003-001 | 500.50 | 500.00` (planted on purpose).
+
+<details>
+<summary>Solution</summary>
+
+```sql
+SELECT a.account_no, a.balance AS stored, COALESCE(l.total, 0) AS from_ledger
+FROM account a
+LEFT JOIN (
+  SELECT account_id, SUM(CASE direction WHEN 'CREDIT' THEN amount ELSE -amount END) AS total
+  FROM ledger_entry GROUP BY account_id
+) l ON l.account_id = a.id
+WHERE a.balance <> COALESCE(l.total, 0);
+```
+</details>
+</Step>
+<Step>
+### 6. Second-highest transfer per customer
+**Expected:** `Dara Test | 40.00`.
+
+<details>
+<summary>Solution</summary>
+
+```sql
+SELECT full_name, amount FROM (
+  SELECT c.full_name, t.amount,
+         DENSE_RANK() OVER (PARTITION BY t.requested_by ORDER BY t.amount DESC) AS place
+  FROM transfer t JOIN customer c ON c.id = t.requested_by
+) ranked
+WHERE place = 2
+GROUP BY full_name, amount;
+```
+</details>
+</Step>
+<Step>
+### 7. Possible duplicates within five minutes
+Same from, to and amount. **Expected:** transfer `...0003`, previous `...0002`.
+
+<details>
+<summary>Solution</summary>
+
+```sql
+SELECT id, previous_id FROM (
+  SELECT id, created_at, LAG(id) OVER w AS previous_id, LAG(created_at) OVER w AS previous_at
+  FROM transfer
+  WINDOW w AS (PARTITION BY from_account_id, to_account_id, amount ORDER BY created_at)
+) t
+WHERE created_at - previous_at <= interval '5 minutes';
+```
+</details>
+</Step>
+<Step>
+### 8. Postings that don't balance · 9. Latest entry per account · 10. Safe debit
+8: **Expected:** no rows. 9: one row per customer account. 10: debit 50.00 from account `...0002` only if active and covered; **expected** 1 row updated.
+
+<details>
+<summary>Solutions</summary>
+
+```sql
+-- 8
+SELECT posting_id FROM ledger_entry GROUP BY posting_id
+HAVING SUM(CASE direction WHEN 'CREDIT' THEN amount ELSE -amount END) <> 0;
+
+-- 9
+SELECT account_no, direction, amount FROM (
+  SELECT a.account_no, l.direction, l.amount,
+         ROW_NUMBER() OVER (PARTITION BY l.account_id ORDER BY l.id DESC) AS n
+  FROM ledger_entry l JOIN account a ON a.id = l.account_id
+  WHERE a.kind = 'CUSTOMER'
+) latest WHERE n = 1 ORDER BY account_no;
+
+-- 10
+UPDATE account SET balance = balance - 50.00, version = version + 1
+WHERE id = 'a0000000-0000-0000-0000-000000000002' AND status = 'ACTIVE' AND balance >= 50.00;
+```
+</details>
+</Step>
+</Steps>
+
+## Going further
+- Run `EXPLAIN (ANALYZE, BUFFERS)` on query 2 before and after dropping `ix_ledger_history` ([reading EXPLAIN](/docs/sql/reading-explain)).
+- Open two `psql` sessions and run query 10's `UPDATE` with `FOR UPDATE` in both ([lost updates](/docs/sql/lost-update-and-locks)).
+- Rewrite 2 and 6 for Oracle ([Oracle for PostgreSQL users](/docs/sql/oracle-for-postgres-users)).
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "Exercise 4 without generate_series returns only 2 rows. Why?",
+    options: [
+      { label: "GROUP BY on transfer only produces days that have transfers", description: "Generate the days first, then LEFT JOIN.", correct: true },
+      { label: "The time zone is wrong", description: "That shifts days; it doesn't remove empty ones." }
+    ]
+  }
+]} />

@@ -1,0 +1,154 @@
+---
+title: Deadlocks
+description: Two transfers lock two accounts in opposite order and PostgreSQL kills one; then the fix that ran 60 opposite transfers without a single deadlock.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: concept
+type: explanation
+level: intermediate
+tags: [sql, postgresql, deadlocks, locking, banking]
+tested_with:
+  postgresql: "18 (postgres:18-alpine)"
+cards:
+  - q: "What is a deadlock?"
+    a: "Two transactions each hold a lock the other needs, so neither can continue."
+  - q: "What does PostgreSQL do when it detects a deadlock?"
+    a: "After deadlock_timeout (1 second by default) it aborts one transaction with SQLSTATE 40P01. The other continues."
+  - q: "How do you prevent deadlocks between transfers?"
+    a: "Lock all rows in one global order, for example by account id ascending, in one statement."
+  - q: "Should the application retry a 40P01 error?"
+    a: "Yes, with a small bounded retry. But a consistent lock order should make it rare."
+related:
+  - sql/lost-update-and-locks
+  - architecture/transactions-isolation
+  - banking/safe-money-transfer
+sources:
+  - title: "PostgreSQL docs: Explicit locking (deadlocks)"
+    url: https://www.postgresql.org/docs/current/explicit-locking.html
+  - title: "PostgreSQL docs: Error codes"
+    url: https://www.postgresql.org/docs/current/errcodes-appendix.html
+---
+
+## TL;DR
+A→B and B→A transfers at the same time: each locks its source account, then waits for the other. PostgreSQL aborts one with **`40P01`**.
+Prevent it by **locking in one global order** (smallest id first). Keep a small retry for the rare case left.
+
+## Intent
+<Intent>
+Make concurrent transfers between the same accounts wait in line instead of killing each other.
+</Intent>
+
+## Problem
+The lab test `oppositeLockOrderDeadlocks` runs two sessions:
+
+1. A debits account 1 (locks row 1). B debits account 2 (locks row 2).
+2. A now needs row 2 and waits. B needs row 1 and waits.
+3. PostgreSQL detects the cycle and aborts **exactly one** session with `40P01`.
+
+## Solution
+Lock every row the transaction needs **up front, in a fixed order**. MiniBank does it in one query:
+
+```java
+@Lock(LockModeType.PESSIMISTIC_WRITE)
+@Query("select a from Account a where a.id in :ids order by a.id")
+List<Account> lockAllInIdOrder(Collection<UUID> ids);
+```
+
+Now both transfers try row 1 first. One waits there, holding nothing, so no cycle can form.
+Tested: **60 transfers in opposite directions at once, all succeed, balances unchanged, no deadlock** (`transfersInOppositeDirectionsNeverDeadlock`).
+
+## Real-world analogy
+<Analogy>
+Two people need both the stapler and the tape. Each grabs one and waits for the other. The rule "always take the stapler first" ends it: whoever lacks the stapler waits with empty hands.
+</Analogy>
+
+## ▶ Flow: watch it work
+<Flow
+  id="deadlocks"
+  title="Opposite order vs one order"
+  variants={[
+    {
+      id: 'deadlock',
+      label: 'Opposite order',
+      nodes: [
+        { id: 'a', label: 'Transfer A to B', subtitle: 'Locks 1, then 2', icon: 'pod', category: 'service', rank: 0, order: 0 },
+        { id: 'r1', label: 'Account 1', subtitle: 'Row lock', icon: 'db', category: 'data', rank: 1, order: 0 },
+        { id: 'r2', label: 'Account 2', subtitle: 'Row lock', icon: 'db', category: 'data', rank: 1, order: 1 },
+        { id: 'b', label: 'Transfer B to A', subtitle: 'Locks 2, then 1', icon: 'pod', category: 'service', rank: 2, order: 0 },
+      ],
+      steps: [
+        { edge: 'a->r1', title: 'A locks account 1', text: 'A debits its source and holds the row lock.', label: 'lock 1' },
+        { edge: 'b->r2', title: 'B locks account 2', text: 'B debits its source and holds the row lock.', label: 'lock 2' },
+        { edge: 'a->r2', title: 'A waits for 2', text: 'Account 2 is held by B.', label: 'waits' },
+        { edge: 'b->r1', title: 'B waits for 1: cycle', text: 'Each waits for the other. PostgreSQL aborts one with 40P01.', kind: 'error', label: '40P01' },
+      ],
+    },
+    {
+      id: 'ordered',
+      label: 'Lock by id order',
+      nodes: [
+        { id: 'a', label: 'Transfer A to B', subtitle: 'Locks 1, then 2', icon: 'pod', category: 'service', rank: 0, order: 0 },
+        { id: 'r1', label: 'Account 1', subtitle: 'Locked first', icon: 'db', category: 'data', rank: 1, order: 0 },
+        { id: 'r2', label: 'Account 2', subtitle: 'Locked second', icon: 'db', category: 'data', rank: 1, order: 1 },
+        { id: 'b', label: 'Transfer B to A', subtitle: 'Also 1, then 2', icon: 'pod', category: 'service', rank: 2, order: 0 },
+      ],
+      steps: [
+        { edge: 'a->r1', title: 'A locks account 1', text: 'Lowest id first.', label: 'lock 1' },
+        { edge: 'b->r1', title: 'B waits for 1', text: 'B also starts with account 1, and holds nothing while waiting.', label: 'waits' },
+        { edge: 'a->r2', title: 'A locks 2 and commits', text: 'A finishes and releases both locks.', label: 'lock 2' },
+        { edge: 'r1->b', title: 'B continues', text: 'B gets both locks in turn. No cycle, no abort.', kind: 'response', label: 'granted' },
+      ],
+    },
+  ]}
+/>
+
+## Code
+Retry the rare deadlock or serialization failure, a few times, with jitter (sketch, not run):
+
+```java
+for (int attempt = 1; ; attempt++) {
+    try {
+        return transfers.transfer(cmd, caller);          // a new transaction each time
+    } catch (CannotAcquireLockException | PessimisticLockingFailureException e) {
+        if (attempt == 3) throw e;
+        Thread.sleep(ThreadLocalRandom.current().nextLong(20, 100));
+    }
+}
+```
+
+Retrying a transfer is only safe because the [idempotency key](/docs/banking/idempotency-keys) stops a repeat from paying twice.
+
+## When you DON'T need this
+Transactions that lock a single row, or always the same set in the same statement, can't form a cycle.
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "One ORDER BY removes the whole class of bug.",
+    "PostgreSQL detects real deadlocks and keeps one side alive.",
+  ]}
+  cons={[
+    "Every code path must follow the same order, including scripts and batch jobs.",
+    "Detection costs a deadlock_timeout wait before the abort.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'Lost updates and locks', href: '/docs/sql/lost-update-and-locks', summary: 'The locks that make deadlocks possible in the first place.' },
+    { name: 'Safe money transfer', href: '/docs/banking/safe-money-transfer', summary: 'Where the ordered lock sits in the full transfer.' },
+  ]}
+/>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "Transfer X locks account 9 then 3. Transfer Y locks 3 then 9. How do you fix it?",
+    options: [
+      { label: "Both lock the lower id first: 3, then 9", description: "One global order means no cycle.", correct: true },
+      { label: "Raise deadlock_timeout", description: "That only delays the abort." },
+      { label: "Use Serializable isolation", description: "Row locks can still deadlock under any isolation level." }
+    ]
+  }
+]} />

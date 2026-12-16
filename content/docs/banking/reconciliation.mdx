@@ -1,0 +1,104 @@
+---
+title: Reconciliation
+description: Prove your records agree - stored balances against the ledger, postings against zero, your payments against the partner's report - and report differences without auto-fixing them.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: note
+type: how-to
+level: intermediate
+tags: [banking, reconciliation, batch, sql]
+tested_with:
+  spring-boot: "4.2.0"
+  postgresql: "18 (postgres:18-alpine)"
+cards:
+  - q: "What does reconciliation check?"
+    a: "That two records of the same money agree: stored balance vs ledger, debits vs credits, our payments vs the partner's report."
+  - q: "Should a reconciliation job fix the differences it finds?"
+    a: "No. It reports them. A person investigates and corrects with a reviewed posting."
+  - q: "Why run the balance check as one SQL statement?"
+    a: "Both sides come from the same snapshot, so transfers running at the time can't create false differences."
+related:
+  - banking/double-entry-ledger
+  - banking/payment-states-and-timeouts
+  - sql/ten-banking-queries
+sources:
+  - title: "PostgreSQL docs: Aggregate functions"
+    url: https://www.postgresql.org/docs/current/tutorial-agg.html
+  - title: "PostgreSQL docs: Transaction isolation"
+    url: https://www.postgresql.org/docs/current/transaction-iso.html
+---
+
+## TL;DR
+Regularly compare **two records of the same money**: cached balances vs the ledger, each posting vs zero, your payments vs the partner's settlement report.
+**Report** every difference; never silently repair it.
+
+<YouWillLearn items={[
+  "The three checks every ledger needs",
+  "Why one statement gives a consistent answer",
+  "What to do with a difference",
+]} />
+
+## Why it matters
+Bugs, partial outages and partner errors happen. Reconciliation is how a bank finds them the same day, instead of from a customer complaint months later.
+
+## Mental model
+Two independent counts of the same thing. Agreement is evidence; a difference is a lead.
+
+## Do it
+MiniBank's `Reconciliation` runs two checks as single statements:
+
+```sql
+-- 1. Stored balance vs the ledger
+SELECT a.account_no, a.balance AS stored, COALESCE(l.total, 0) AS from_ledger
+FROM account a
+LEFT JOIN (
+  SELECT account_id, SUM(CASE direction WHEN 'CREDIT' THEN amount ELSE -amount END) AS total
+  FROM ledger_entry GROUP BY account_id
+) l ON l.account_id = a.id
+WHERE a.balance <> COALESCE(l.total, 0);
+
+-- 2. Every posting sums to zero
+SELECT posting_id FROM ledger_entry
+GROUP BY posting_id
+HAVING SUM(CASE direction WHEN 'CREDIT' THEN amount ELSE -amount END) <> 0;
+```
+
+A scheduled job runs them and logs any result. Tests (`JobsTest`): `aPlantedDifferenceIsFound` (a balance edited behind the app's back) and `aPostingWithOnlyOneSideIsFound`. The parallel transfer tests also assert both lists are empty afterwards.
+
+**The third check** (not in the lab): match your outgoing payments to the partner's daily report by reference.
+
+| Our record | Partner report | Meaning | Action |
+|---|---|---|---|
+| SUCCEEDED | Present | Match | None |
+| UNKNOWN | Present | It went through | Mark SUCCEEDED |
+| UNKNOWN | Absent | It did not | Mark FAILED, refund |
+| Absent | Present | Money left without our record | Incident |
+
+## Gotchas
+- **Time windows**: a transfer at 23:59:59 may sit in tomorrow's partner report. Match on a window and re-check the edges.
+- **Auto-fixing** hides the bug that caused the difference, and changes money without review.
+- **Big tables**: run the full check off-peak or on a replica, and a recent-only check more often.
+- **Rounding** differences mean a currency scale is wrong somewhere; don't "tolerate" them.
+
+## Production checklist
+- [ ] Balance and posting checks run at least daily, with alerts
+- [ ] Partner reports matched by reference, including UNKNOWN payments
+- [ ] Differences go to a queue with an owner, not just a log line
+- [ ] Corrections are reviewed postings ([maker-checker](/docs/banking/maker-checker))
+
+<KeyTakeaways items={[
+  "Compare two independent records of the same money.",
+  "One statement = one consistent snapshot.",
+  "Report differences; people correct them with reviewed postings.",
+]} />
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "The nightly job finds a stored balance 0.50 higher than the ledger. What should it do?",
+    options: [
+      { label: "Raise an alert with the account and both numbers", description: "Someone finds the cause and corrects it with a reviewed posting.", correct: true },
+      { label: "Set the balance to the ledger value", description: "The cause stays hidden, and money changed without review." }
+    ]
+  }
+]} />

@@ -1,0 +1,83 @@
+---
+title: Java interview cheatsheet
+description: Fifteen short answers to common Java backend interview questions, and what changed in Java 8, 11, 17, 21 and 25.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: cheatsheet
+type: reference
+level: intermediate
+tags: [java, interview, cheatsheet]
+cards:
+  - q: "Which Java version introduced records and which made them final?"
+    a: "Records were previewed in 14 and 15 and became final in Java 16 (JEP 395)."
+  - q: "Which LTS version made virtual threads final?"
+    a: "Java 21 (JEP 444)."
+  - q: "Name three things added in Java 8."
+    a: "Lambdas, streams and java.time. Also Optional and default methods."
+related:
+  - career/interview-loop
+  - java/java-for-typescript-developers
+  - java/money-with-bigdecimal
+sources:
+  - title: "JEP 395: Records"
+    url: https://openjdk.org/jeps/395
+  - title: "JEP 409: Sealed classes"
+    url: https://openjdk.org/jeps/409
+  - title: "JEP 441: Pattern matching for switch"
+    url: https://openjdk.org/jeps/441
+  - title: "JEP 444: Virtual threads"
+    url: https://openjdk.org/jeps/444
+  - title: "JEP 512: Compact source files and instance main methods"
+    url: https://openjdk.org/jeps/512
+---
+
+## TL;DR
+Answer in two sentences, then give one example from your own code. Each answer below links to the page that explains it.
+
+## Fifteen short answers
+
+| Question | Short answer | More |
+|---|---|---|
+| `==` vs `equals`? | `==` compares identity for objects; `equals` compares content | [Equality](/docs/java/types-strings-and-equality) |
+| Pass-by-value or reference? | Always value; for objects the value is a reference | [Equality](/docs/java/types-strings-and-equality) |
+| Why is `String` immutable? | Safe to share, cache and use as a map key | [Equality](/docs/java/types-strings-and-equality) |
+| Why not `double` for money? | Binary can't hold 0.1; use `BigDecimal` with a rounding rule | [Money](/docs/java/money-with-bigdecimal) |
+| equals/hashCode contract? | Equal objects must have equal hashes | [Records](/docs/java/equals-hashcode-records) |
+| How does `HashMap` work? | hash picks a bucket, equals picks the entry; O(1) average | [HashMap](/docs/java/collections-and-hashmap) |
+| `ArrayList` vs `LinkedList`? | `ArrayList` almost always: fast index and cache-friendly | [Collections](/docs/java/collections-and-hashmap) |
+| Checked vs unchecked? | Checked must be handled or declared; unchecked need not | [Exceptions](/docs/java/exceptions) |
+| What is a record? | Immutable data class with generated equals/hashCode/toString | [Records](/docs/java/equals-hashcode-records) |
+| Stack vs heap? | Stack: frames per thread. Heap: shared objects, cleaned by GC | [JVM](/docs/java/jvm-compile-and-run) |
+| What is a race condition? | Result depends on timing of threads sharing data | [Concurrency](/docs/java/concurrency-basics) |
+| `synchronized` vs `AtomicInteger`? | Lock for several fields; atomic for one counter | [Concurrency](/docs/java/concurrency-basics) |
+| Virtual threads? | Cheap threads for blocking I/O; not faster for CPU work | [Concurrency](/docs/java/concurrency-basics) |
+| `Optional` rules? | Return values only; `orElseGet` for costly defaults | [Optional](/docs/java/generics-streams-optional) |
+| Type erasure? | Generic types don't exist at runtime | [Generics](/docs/java/generics-streams-optional) |
+
+## What changed across LTS versions
+
+| Version | Worth knowing |
+|---|---|
+| 8 (2014) | Lambdas, streams, `Optional`, `java.time` |
+| 11 (2018) | `var` in lambdas, `HttpClient`, `String.isBlank/strip/lines`, run a single file with `java File.java` |
+| 17 (2021) | Records, sealed classes, text blocks, switch expressions, `instanceof` patterns |
+| 21 (2023) | Virtual threads, pattern matching for `switch`, record patterns, sequenced collections (`getFirst`, `getLast`) |
+| 25 (2025) | Compact source files and instance `main` (JEP 512), and the features from 22–24 |
+
+Banks often run 17 or 21. Say which version your example uses.
+
+## Answer shape
+1. **Definition** in one sentence.
+2. **Why it matters** in a bank: money, concurrency or audit.
+3. **Example** from your own project, ideally the [MiniBank lab](https://github.com/mt-learns/mengty-learns/tree/main/labs/minibank).
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "An interviewer asks which LTS version first had final virtual threads. What do you say?",
+    options: [
+      { label: "Java 21", description: "JEP 444 delivered them in 21.", correct: true },
+      { label: "Java 17", description: "17 had records and sealed classes, not virtual threads." }
+    ]
+  }
+]} />

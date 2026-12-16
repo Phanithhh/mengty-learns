@@ -166,6 +166,7 @@ Software lifecycle verbs · DevOps and incident vocabulary · security vocabular
 - **E2:** G4–G5, plus Pattern banks 1–6, plus Presentations.
 - **E3:** G6–G7, plus Pattern banks 7–12, plus Meetings.
 - **E4:** G8, plus Writing, plus Pronunciation and listening, plus Vocabulary, plus group cheatsheets.
+- **E3–E4 additions (banking backend track):** phrases to walk an interviewer through a project ("The main risk was…", "I chose X over Y because…") and to state trade-offs ("This is faster, but…", "If load grows, I would…"). Add them to the existing Meetings and pattern-bank pages, not a new section.
 - **E5:** English content audit: grammar accuracy (checked against Cambridge/Oxford/Merriam-Webster dictionary and grammar references), natural-sounding examples, CEFR levels, and quiz answers.
 
 **Quality rules for English content:**

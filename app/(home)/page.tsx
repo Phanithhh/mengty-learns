@@ -190,15 +190,15 @@ export default function HomePage() {
           <SectionHeading
             id="paths-title"
             title="Learning paths"
-            lede="Four tracks from Git basics and production ops to craft, security, and communication. Progress is saved in this browser."
+            lede="Five tracks from Git basics and production ops to craft, banking backends, security, and communication. Progress is saved in this browser."
           />
 
-          {/* 4 track cards: 1 col mobile, 2x2 from md up so rows stay balanced at 360/768/1280/1920 */}
+          {/* Track cards: 1 col mobile, 2 cols from md; an odd last card spans both columns so no row is half empty */}
           <StaggerGrid className="grid gap-5 md:grid-cols-2">
             {tracks.map((track, index) => (
               <li
                 key={track.id}
-                className="flex"
+                className="flex md:odd:last:col-span-2"
                 style={{ '--stagger-i': index } as CSSProperties}
               >
                 <article className="flex w-full flex-col rounded-card border border-border bg-card p-6 transition-[border-color,box-shadow] duration-200 ease-[var(--ease-ios)] hover:border-primary/40 hover:shadow-[0_2px_4px_rgb(var(--shadow-color)/0.04),0_12px_24px_-12px_rgb(var(--shadow-color)/0.14)] motion-reduce:transition-none">

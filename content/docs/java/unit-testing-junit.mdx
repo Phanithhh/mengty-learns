@@ -1,0 +1,136 @@
+---
+title: Unit testing with JUnit
+description: JUnit, AssertJ and Mockito basics, naming tests by behaviour, parameterized tests, and what not to mock.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: note
+type: how-to
+level: beginner
+tags: [java, testing, junit, mockito]
+tested_with:
+  java: "25.0.5 (Temurin)"
+  junit: "6.1.3"
+cards:
+  - q: "What is a good name for a unit test?"
+    a: "A sentence about behaviour, such as oneCentTooMuchIsRefusedAndChangesNothing, not testDebit2."
+  - q: "What does @ParameterizedTest with @ValueSource give you?"
+    a: "One test method run once per input value, each reported separately."
+  - q: "When should you not use a mock?"
+    a: "For value objects and for the database in data-access tests. Mock slow or outside things, such as an SMS provider."
+  - q: "What should a test check after a refused operation?"
+    a: "The error, and that nothing changed: the balance is the same."
+related:
+  - process/testing-strategy
+  - spring/testing-with-testcontainers
+  - java/money-with-bigdecimal
+sources:
+  - title: "JUnit User Guide"
+    url: https://docs.junit.org/current/user-guide/
+  - title: "Mockito framework site"
+    url: https://site.mockito.org/
+---
+
+## TL;DR
+Write small tests named after **behaviour**, using **JUnit** to run them, **AssertJ** for readable checks, and **Mockito** only for slow or outside things.
+For every refusal, test the error *and* that nothing changed.
+
+<YouWillLearn items={[
+  "The shape of a good unit test",
+  "Parameterized tests for edge cases",
+  "What to mock and what to run for real",
+]} />
+
+## Why it matters
+Bank interviews often ask you to write tests live. Tests are also your proof when someone asks "how do you know the balance can't go negative?"
+
+## Mental model
+**Arrange, act, assert.** One behaviour per test. The name is the sentence you'd say in a code review.
+
+## Do it
+From `AccountTest` in the [MiniBank lab](https://github.com/mt-learns/mengty-learns/tree/main/labs/minibank):
+
+```java
+class AccountTest {
+    private static Account accountWith(String balance) {
+        Account account = new Account(UUID.randomUUID(), "000-001", USD);
+        account.credit(Money.of(balance, USD));
+        return account;
+    }
+
+    @Test
+    void oneCentTooMuchIsRefusedAndChangesNothing() {
+        Account account = accountWith("100.00");                         // arrange
+
+        assertThatThrownBy(() -> account.debit(Money.of("100.01", USD)))  // act + assert the error
+                .isInstanceOfSatisfying(BusinessRuleException.class,
+                        e -> assertThat(e.code()).isEqualTo("insufficient-funds"));
+        assertThat(account.balance()).isEqualTo(Money.of("100.00", USD)); // assert nothing changed
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-5.00"})
+    void zeroAndNegativeAmountsAreRefused(String amount) {
+        assertThatThrownBy(() -> accountWith("100.00").debit(Money.of(amount, USD)))
+                .isInstanceOf(BusinessRuleException.class);
+    }
+}
+```
+
+**Edge cases to test for money:** exactly the balance, one cent more, zero, negative, wrong currency, too many decimals, frozen account.
+
+**Mocking:** replace what is slow or outside your control. Here a test swaps the SMS sender for a fake that can fail on purpose (`JobsTest`):
+
+```java
+@Bean @Primary
+Notifier notifier() {
+    return (id, type, payload) -> {
+        if (providerDown) throw new IllegalStateException("provider down");
+        sent.add(id);
+    };
+}
+```
+
+A hand-written fake like this is often clearer than `Mockito.when(...)`. Use Mockito when you need to check that a call happened, or to stub a large interface.
+
+## What to mock
+
+| Real | Fake or mock |
+|---|---|
+| Value objects (`Money`), domain classes (`Account`) | SMS, email and payment providers |
+| The database in repository and transfer tests ([Testcontainers](/docs/spring/testing-with-testcontainers)) | The clock, when time matters (inject a `Clock`) |
+
+## Gotchas
+- **Mocking the database hides SQL bugs.** The lab's lost-update and deadlock tests only work against real PostgreSQL.
+- **Tests that share state fail in a different order.** MiniBank empties every table before each test.
+- **`assertEquals(expected, actual)` order** is easy to swap. AssertJ's `assertThat(actual).isEqualTo(expected)` reads clearly.
+- **Don't test private methods.** Test the behaviour they support.
+
+## Production checklist
+- [ ] Each business rule has a passing case and a refused case
+- [ ] Refused cases also check that nothing changed
+- [ ] Time comes from an injected `Clock`
+- [ ] Tests run on every push and block the merge when red
+
+<KeyTakeaways items={[
+  "Name tests by behaviour; one behaviour per test.",
+  "After a refusal, assert the error and the unchanged state.",
+  "Run domain objects and the database for real; fake only outside services.",
+]} />
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "Which test name is best?",
+    options: [
+      { label: "frozenAccountRefusesDebit", description: "It states the behaviour.", correct: true },
+      { label: "testDebit3", description: "Says nothing about what broke when it fails." }
+    ]
+  },
+  {
+    question: "What should you mock when testing a transfer service?",
+    options: [
+      { label: "The SMS provider it notifies", description: "Outside, slow, and not what you are testing.", correct: true },
+      { label: "Money and Account", description: "These are the logic under test; use them for real." }
+    ]
+  }
+]} />

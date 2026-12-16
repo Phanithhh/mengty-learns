@@ -1,0 +1,128 @@
+---
+title: Exceptions in Java
+description: Checked vs unchecked exceptions, try-with-resources, and domain errors that roll back a transfer and become a clear API response.
+updated: "2026-12-15"
+verified: "2026-12-15"
+kind: note
+type: explanation
+level: intermediate
+tags: [java, exceptions, errors, interview]
+tested_with:
+  java: "25.0.5 (Temurin)"
+  spring-boot: "4.2.0"
+cards:
+  - q: "What is the difference between a checked and an unchecked exception?"
+    a: "Checked exceptions (subclasses of Exception but not RuntimeException) must be caught or declared. Unchecked ones (RuntimeException) don't have to be."
+  - q: "What does try-with-resources do if both the work and close() throw?"
+    a: "It always calls close(). The first exception is thrown, and the close() failure is attached as a suppressed exception."
+  - q: "Why does MiniBank's BusinessRuleException extend RuntimeException?"
+    a: "Spring rolls back a transaction for unchecked exceptions by default. A checked exception would commit unless you add rollbackFor."
+  - q: "What is wrong with catch (Exception e) { }?"
+    a: "It hides the failure. The caller continues as if the work succeeded, and nobody learns why data is wrong."
+related:
+  - craft/error-handling-patterns
+  - spring/transactional
+  - spring/validation-and-problem-details
+sources:
+  - title: "The Java Tutorials: Unchecked exceptions, the controversy"
+    url: https://docs.oracle.com/javase/tutorial/essential/exceptions/runtime.html
+  - title: "Spring Framework: Rolling back a declarative transaction"
+    url: https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/rolling-back.html
+  - title: "RFC 9457: Problem details for HTTP APIs"
+    url: https://www.rfc-editor.org/rfc/rfc9457
+---
+
+## TL;DR
+**Checked** exceptions must be caught or declared; **unchecked** ones (`RuntimeException`) don't. Use unchecked exceptions for refused business rules, so Spring rolls the transaction back.
+Close resources with **try-with-resources**, never swallow an exception, and turn errors into responses in one place.
+
+<YouWillLearn items={[
+  "Which kind of exception to throw for which problem",
+  "What try-with-resources guarantees (tested)",
+  "How MiniBank turns a refused transfer into a 422 response",
+]} />
+
+## Why it matters
+An exception decides whether a transfer commits or rolls back. Throw the wrong kind and half a transfer can be saved.
+The general patterns are in [error handling patterns](/docs/craft/error-handling-patterns). This page covers the Java details.
+
+## Mental model
+
+| Kind | Examples | Use it for |
+|---|---|---|
+| Unchecked (`RuntimeException`) | `IllegalArgumentException`, `BusinessRuleException` | Bugs, and business rules the caller can't fix by retrying |
+| Checked (`Exception`) | `IOException`, `SQLException` | Outside failures a caller may handle: files, networks |
+| `Error` | `OutOfMemoryError` | The JVM is in trouble. Don't catch it |
+
+## Do it
+**Domain errors carry a code.** The API maps the code to a status; the message is safe to show:
+
+```java
+public class BusinessRuleException extends RuntimeException {
+    private final String code;
+    public BusinessRuleException(String code, String message) {
+        super(message);
+        this.code = code;
+    }
+    public String code() { return code; }
+}
+
+// in Account.debit(...)
+if (kind == Kind.CUSTOMER && amount.isGreaterThan(balance())) {
+    throw new BusinessRuleException("insufficient-funds", "Insufficient funds");
+}
+```
+
+One `@RestControllerAdvice` turns it into an [RFC 9457 problem response](/docs/spring/validation-and-problem-details) with status 422.
+
+**try-with-resources closes even on failure** and keeps the first error. Tested:
+
+```java
+assertThatThrownBy(() -> {
+    try (var connection = new Connection(log)) {     // close() also throws
+        log.add("work");
+        throw new IllegalArgumentException("work failed");
+    }
+}).hasMessage("work failed")
+  .hasSuppressedException(new IllegalStateException("close failed"));
+// log: open, work, close
+```
+
+**Wrap, don't lose, the cause.** `throw new InvalidAmountException("...", tooPrecise)` keeps the original exception as "Caused by" in the [stack trace](/docs/java/debugging-stack-traces).
+
+## Gotchas
+- **A checked exception commits a Spring transaction by default.** Tested in `SpringLessonsTest`: a method that throws `IOException` keeps its insert. Use unchecked exceptions, or `@Transactional(rollbackFor = Exception.class)`.
+- **Don't use exceptions for normal flow** in hot loops. Return `Optional` or a result type instead.
+- **Never log and rethrow at every layer.** One error then appears five times in the logs. Log once, where you handle it.
+- **Never put secrets or full card numbers in exception messages.** They end up in logs.
+
+## Production checklist
+- [ ] Business refusals are unchecked and carry a stable code
+- [ ] No empty `catch` blocks; each catch handles, wraps or rethrows
+- [ ] Every stream, connection and file uses try-with-resources
+- [ ] One global handler maps exceptions to responses; unexpected ones become 500 without internals
+- [ ] Refused operations are still audited (MiniBank's `TransferUseCase` does this)
+
+<KeyTakeaways items={[
+  "Unchecked for business rules and bugs; checked for outside failures a caller can handle.",
+  "try-with-resources always closes and keeps the first error.",
+  "In Spring, the exception type decides commit or rollback.",
+]} />
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "A @Transactional method inserts a row, then throws IOException. With default settings, what is in the database?",
+    options: [
+      { label: "The row: checked exceptions commit by default", description: "Spring rolls back only on RuntimeException and Error unless told otherwise.", correct: true },
+      { label: "Nothing: every exception rolls back", description: "Not by default. Add rollbackFor to change it." }
+    ]
+  },
+  {
+    question: "Where should an exception become an HTTP status code?",
+    options: [
+      { label: "In one global handler", description: "Services throw domain errors; one place maps them to responses.", correct: true },
+      { label: "In every service method", description: "That mixes HTTP into business code and repeats the mapping." }
+    ]
+  }
+]} />

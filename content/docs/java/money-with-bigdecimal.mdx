@@ -1,0 +1,141 @@
+---
+title: Money with BigDecimal
+description: Why double loses cents, how scale and rounding work, and how to split an amount without losing a cent or a riel.
+updated: "2026-12-15"
+verified: "2026-12-15"
+kind: note
+type: how-to
+level: beginner
+tags: [java, money, bigdecimal, banking, interview]
+tested_with:
+  java: "25.0.5 (Temurin)"
+cards:
+  - q: "Why does 0.1 + 0.2 give 0.30000000000000004 in Java?"
+    a: "double is binary floating point and can't store 0.1 or 0.2 exactly. Use BigDecimal for money."
+  - q: "Why must you create BigDecimal from a String, not a double?"
+    a: "new BigDecimal(0.1) copies the double's error: 0.1000000000000000055... BigDecimal(\"0.1\") is exact."
+  - q: "new BigDecimal(\"10.0\").equals(new BigDecimal(\"10.00\")): true or false?"
+    a: "False, because equals also compares the scale. Use compareTo(...) == 0, or normalise the scale first."
+  - q: "How do you split $100.00 into 3 parts without losing a cent?"
+    a: "Divide rounding down (33.33), then give the leftover cent to the first part: 33.34, 33.33, 33.33."
+  - q: "How many decimals does a KHR amount have in the MiniBank lab, and why does it matter?"
+    a: "Zero. The currency sets the scale, so 100.5 riel is refused instead of rounded silently."
+related:
+  - java/types-strings-and-equality
+  - java/equals-hashcode-records
+  - banking/double-entry-ledger
+sources:
+  - title: "Java SE 25 API: BigDecimal"
+    url: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/math/BigDecimal.html
+  - title: "Java SE 25 API: RoundingMode"
+    url: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/math/RoundingMode.html
+  - title: "PostgreSQL docs: Numeric types"
+    url: https://www.postgresql.org/docs/current/datatype-numeric.html
+---
+
+## TL;DR
+Never use `double` for money. Use `BigDecimal`, built from a **String**, and let the **currency set the scale**: two decimals for USD, none for KHR here.
+Every division needs a rounding rule, and a split must hand out the leftover cent.
+
+<YouWillLearn items={[
+  "Why double loses cents",
+  "What scale and RoundingMode mean",
+  "How the MiniBank Money type refuses bad amounts and splits without loss",
+]} />
+
+## Why it matters
+A rounding error of one cent per transfer is a reconciliation failure by the end of the day.
+"Implement a Money type and split $100 three ways" is also a classic written-test question.
+
+## Mental model
+A `BigDecimal` is an integer plus a **scale** (how many digits sit after the point). `25.50` is `2550` with scale 2.
+
+| Expression | Result | Why |
+|---|---|---|
+| `0.1 + 0.2` (double) | `0.30000000000000004` | Binary can't hold 0.1 |
+| `new BigDecimal(0.1)` | `0.1000000000000000055...` | Copies the double's error |
+| `new BigDecimal("0.1").add(new BigDecimal("0.2"))` | `0.3` | Exact |
+| `new BigDecimal("10.0").equals(new BigDecimal("10.00"))` | `false` | Different scale |
+| `new BigDecimal("100.00").divide(new BigDecimal("3"))` | throws `ArithmeticException` | 33.333... never ends |
+
+## Do it
+The lab's `Money` record ties the amount to a currency and **refuses** amounts with too many decimals, instead of rounding them silently:
+
+```java
+public enum Currency {
+    USD(2), KHR(0);
+    // ...scale() returns the number
+}
+
+public record Money(BigDecimal amount, Currency currency) {
+    public Money {
+        try {
+            // Normalise 10, 10.0 and 10.00 to one form. Refuse to round silently.
+            amount = amount.setScale(currency.scale(), RoundingMode.UNNECESSARY);
+        } catch (ArithmeticException tooPrecise) {
+            throw new InvalidAmountException(currency + " allows " + currency.scale() + " decimals: " + amount, tooPrecise);
+        }
+    }
+}
+```
+
+Because the constructor normalises the scale, `Money.of("10", USD)` equals `Money.of("10.00", USD)`. Records get `equals` for free.
+
+**Splitting without loss.** Divide rounding down, then give the leftover units to the first parts:
+
+```java
+BigDecimal unit = BigDecimal.ONE.movePointLeft(currency.scale());              // 0.01 or 1
+BigDecimal base = amount.divide(BigDecimal.valueOf(parts), currency.scale(), RoundingMode.DOWN);
+int leftover = amount.subtract(base.multiply(BigDecimal.valueOf(parts))).divide(unit).intValueExact();
+// parts get base + unit while i < leftover
+```
+
+Tested results: `$100.00 / 3 = 33.34, 33.33, 33.33` and `1000 KHR / 3 = 334, 333, 333`.
+
+**Rounding rules.** When you must round (interest, fees, FX), name the mode. Banks often use `HALF_EVEN` because it doesn't drift upward over many values:
+
+```java
+new BigDecimal("2.345").setScale(2, RoundingMode.HALF_EVEN);  // 2.34
+new BigDecimal("2.345").setScale(2, RoundingMode.HALF_UP);    // 2.35
+```
+
+## Gotchas
+- **`compareTo`, not `equals`, for raw `BigDecimal` values** with different scales.
+- **Don't send money as a JSON number.** JavaScript and many clients parse it as a double. MiniBank sends `"25.50"` as a string.
+- **Match the database.** `numeric(19,2)` in PostgreSQL stores exact decimals, and `CHECK (currency <> 'KHR' OR balance = trunc(balance))` keeps riel whole.
+- **Mixed currencies.** `Money.plus` throws on USD + KHR. Converting needs a rate and a rounding rule, which is a business decision.
+
+## Production checklist
+- [ ] No `double`/`float` for amounts, rates or fees
+- [ ] `BigDecimal` built from strings or `valueOf(long)`, never `new BigDecimal(double)`
+- [ ] Scale set by the currency, with a test for each currency
+- [ ] Every division and rounding names its `RoundingMode`
+- [ ] Amounts in APIs as strings; `numeric` in the database
+
+<KeyTakeaways items={[
+  "double can't hold most decimal fractions exactly.",
+  "BigDecimal = digits + scale; equals compares both.",
+  "Refuse amounts that don't fit the currency instead of rounding silently.",
+  "A split hands the leftover units to some parts so the total stays exact.",
+]} />
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "A customer sends amount 100.5 for a KHR transfer. What should MiniBank do?",
+    options: [
+      { label: "Refuse it with a 400 error: KHR allows no decimals here", description: "RoundingMode.UNNECESSARY throws, and the API turns that into a clear error.", correct: true },
+      { label: "Round to 101 and continue", description: "Silent rounding moves money the customer didn't ask for." },
+      { label: "Store 100.5", description: "The database CHECK would refuse it anyway." }
+    ]
+  },
+  {
+    question: "Which expression creates exactly ten cents?",
+    options: [
+      { label: "new BigDecimal(\"0.10\")", description: "Built from text, so it is exact.", correct: true },
+      { label: "new BigDecimal(0.10)", description: "Copies the double's binary error." },
+      { label: "BigDecimal.valueOf(0.1f)", description: "A float is even less precise." }
+    ]
+  }
+]} />
+

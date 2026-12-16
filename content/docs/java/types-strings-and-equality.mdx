@@ -1,0 +1,116 @@
+---
+title: Types, strings and equality
+description: Primitives vs objects, == vs equals, the Integer cache, pass-by-value and why strings never change.
+updated: "2026-12-15"
+verified: "2026-12-15"
+kind: note
+type: explanation
+level: beginner
+tags: [java, equality, strings, interview]
+tested_with:
+  java: "25.0.5 (Temurin)"
+cards:
+  - q: "new String(\"USD\") == new String(\"USD\"): true or false, and why?"
+    a: "False. == compares references, and these are two objects. equals() compares the text and returns true."
+  - q: "Why is Integer 127 == 127 true but 128 == 128 not reliable?"
+    a: "Java caches Integer objects from -128 to 127, so small values share one object. Larger values are separate objects. Always use equals."
+  - q: "Is Java pass-by-value or pass-by-reference?"
+    a: "Always pass-by-value. For objects the value copied is the reference, so a method can change the object but can't make the caller's variable point elsewhere."
+  - q: "What does name.toUpperCase() do to name?"
+    a: "Nothing. Strings are immutable; the method returns a new string."
+related:
+  - java/equals-hashcode-records
+  - java/money-with-bigdecimal
+  - java/java-for-typescript-developers
+sources:
+  - title: "Java Language Specification SE 25, chapter 4: Types, values and variables"
+    url: https://docs.oracle.com/javase/specs/jls/se25/html/jls-4.html
+  - title: "Java SE 25 API: Object.equals and hashCode"
+    url: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html
+---
+
+## TL;DR
+Java has **primitives** (`int`, `long`, `boolean`, `double`) and **objects**. `==` on objects compares *identity*, not content: use `equals`.
+Java is always **pass-by-value**; for objects the copied value is a reference. Strings never change.
+
+<YouWillLearn items={[
+  "When == works and when it lies",
+  "Why small Integers compare equal and large ones may not",
+  "What a method can and can't change about its arguments",
+]} />
+
+## Why it matters
+"`==` vs `equals`" and "pass-by-value" are among the most common Java interview questions.
+In a bank, comparing two currency codes or account numbers with `==` is a real bug: it may pass in tests and fail in production.
+
+## Mental model
+A variable of an object type holds an **arrow** to an object. `==` asks "same arrow target?" and `equals` asks "same content?".
+
+| Type | `==` compares | Default value of a field |
+|---|---|---|
+| `int`, `long`, `boolean`, `double` | The value | `0`, `0L`, `false`, `0.0` |
+| `String`, `Integer`, any object | Which object | `null` |
+
+## Do it
+All of these assertions pass in `JavaLessonsTest` in the [MiniBank lab](https://github.com/mt-learns/mengty-learns/tree/main/labs/minibank):
+
+```java
+String a = new String("USD");
+String b = new String("USD");
+assertThat(a == b).isFalse();          // two objects
+assertThat(a.equals(b)).isTrue();      // same text
+
+Integer small1 = 127, small2 = 127;
+Integer big1 = 128, big2 = 128;
+assertThat(small1 == small2).isTrue(); // shared from a cache of -128..127
+assertThat(big1.equals(big2)).isTrue(); // == here is not reliable
+```
+
+**Pass-by-value.** A method gets a copy of the arrow. It can change the object the arrow points to, but it can't re-point your variable:
+
+```java
+static void tryToReplace(StringBuilder text) { text = new StringBuilder("replaced"); }
+static void change(StringBuilder text) { text.append(" changed"); }
+
+StringBuilder text = new StringBuilder("original");
+tryToReplace(text);   // still "original"
+change(text);         // now "original changed"
+```
+
+**Strings are immutable.** `name.toUpperCase();` on its own changes nothing. Write `name = name.toUpperCase();`.
+
+## Gotchas
+- **`==` on strings sometimes works.** String literals are shared ("interned"), so `"USD" == "USD"` is true. Values read from a request or database are new objects, so the same comparison fails there.
+- **Unboxing `null` throws.** `Integer limit = null; int x = limit;` throws `NullPointerException`.
+- **`equals` on `BigDecimal` checks the scale too.** `10.0` and `10.00` are not equal. See [Money with BigDecimal](/docs/java/money-with-bigdecimal).
+- **Comparing an enum with `==` is fine.** Each enum value exists exactly once.
+
+## Production checklist
+- [ ] `equals` (or `Objects.equals` when either side may be `null`) for every object comparison
+- [ ] Enums for fixed sets such as currency and status, so `==` is safe
+- [ ] No mutable arguments changed behind the caller's back; return a new value instead
+
+<KeyTakeaways items={[
+  "== compares values for primitives and identity for objects.",
+  "Java copies the reference; the method can change the object, not your variable.",
+  "Strings never change; methods return new strings.",
+]} />
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "Account numbers read from two different requests are compared with ==. Both are \"000-001\". What is the result?",
+    options: [
+      { label: "Usually false: they are two different String objects", description: "Values built at runtime are new objects. Use equals.", correct: true },
+      { label: "Always true: the text is the same", description: "== doesn't look at the text." },
+      { label: "A compile error", description: "== on objects compiles; that is why the bug is easy to write." }
+    ]
+  },
+  {
+    question: "A method runs list = new ArrayList<>() on its parameter. What does the caller see?",
+    options: [
+      { label: "Nothing changes for the caller", description: "The method only re-pointed its own copy of the reference.", correct: true },
+      { label: "The caller's list is now empty", description: "That would need pass-by-reference, which Java doesn't have." }
+    ]
+  }
+]} />

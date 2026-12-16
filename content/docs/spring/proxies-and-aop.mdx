@@ -1,0 +1,148 @@
+---
+title: Proxies and AOP
+description: Why @Transactional and @PreAuthorize only work through a Spring proxy, and why calling your own method skips them, proved by a test.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: concept
+type: explanation
+level: intermediate
+tags: [spring, aop, proxies, transactional, interview]
+tested_with:
+  spring-boot: "4.2.0"
+cards:
+  - q: "How does @Transactional actually run code before and after your method?"
+    a: "Spring injects a proxy instead of your object. The proxy starts the transaction, calls your method, then commits or rolls back."
+  - q: "Why does this.otherMethod() skip @Transactional on otherMethod?"
+    a: "The call goes straight to the real object, not through the proxy, so no advice runs."
+  - q: "How do you fix a self-invocation problem?"
+    a: "Move the annotated method to another bean and inject it, as MiniBank does with TransferUseCase and TransferService."
+  - q: "Which annotations rely on proxies?"
+    a: "@Transactional, @PreAuthorize, @Async, @Cacheable, @Retryable and others."
+related:
+  - design/proxy
+  - spring/transactional
+  - spring/dependency-injection
+sources:
+  - title: "Spring Framework: Proxying mechanisms"
+    url: https://docs.spring.io/spring-framework/reference/core/aop/proxying.html
+  - title: "Spring Framework: Using @Transactional"
+    url: https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/annotations.html
+---
+
+## TL;DR
+The bean Spring injects is often a **proxy**: a wrapper that runs extra code (transaction, security check) around your method.
+A call from **inside the same object** bypasses the wrapper, so its annotations do nothing.
+
+## Intent
+<Intent>
+Know when annotations like @Transactional take effect, and spot the self-invocation bug before it saves half a transfer.
+</Intent>
+
+## Problem
+A public method calls `this.save()`, which is `@Transactional`. In tests everything looks fine. In production a failure halfway leaves partial data, because there was never a transaction.
+
+## Solution
+Spring creates a subclass proxy (CGLIB) or an interface proxy at startup. Callers get the proxy.
+
+| Call | Through the proxy? | Annotations apply? |
+|---|---|---|
+| Controller → `transferService.transfer()` | Yes | Yes |
+| Inside `TransferService`: `this.helper()` | No | No |
+| `private` or `final` method | Can't be proxied | No |
+
+Fix: put the annotated method in **another bean**. The pattern is explained in [design: proxy](/docs/design/proxy).
+
+## Real-world analogy
+<Analogy>
+A receptionist logs every visitor before they reach the manager. Staff already inside walk straight into the manager's office, and nobody logs them.
+</Analogy>
+
+## ▶ Flow: watch it work
+<Flow
+  id="spring-proxies-and-aop"
+  title="Through the proxy vs calling yourself"
+  variants={[
+    {
+      id: 'outside',
+      label: 'Call from another bean',
+      nodes: [
+        { id: 'caller', label: 'Controller', subtitle: 'Another bean', icon: 'class', category: 'service', rank: 0, order: 0 },
+        { id: 'proxy', label: 'Proxy', subtitle: 'Starts transaction', icon: 'interface', category: 'abstraction', rank: 1, order: 0 },
+        { id: 'target', label: 'TransferService', subtitle: 'Your code', icon: 'class', category: 'concrete', rank: 2, order: 0 },
+      ],
+      steps: [
+        { edge: 'caller->proxy', title: 'Call the bean', text: 'The injected reference is the proxy.', label: 'transfer()' },
+        { edge: 'proxy->target', title: 'Advice, then your code', text: 'The proxy opens a transaction and calls the real method.', label: 'BEGIN' },
+        { edge: 'target->proxy', title: 'Commit or roll back', text: 'On return the proxy commits; on an unchecked exception it rolls back.', kind: 'response', label: 'COMMIT' },
+        { edge: 'proxy->caller', title: 'Result', text: 'The caller gets the result inside a finished transaction.', kind: 'response', label: 'result' },
+      ],
+    },
+    {
+      id: 'self',
+      label: 'this.method()',
+      nodes: [
+        { id: 'caller', label: 'Controller', subtitle: 'Another bean', icon: 'class', category: 'service', rank: 0, order: 0 },
+        { id: 'proxy', label: 'Proxy', subtitle: 'No annotation here', icon: 'interface', category: 'abstraction', rank: 1, order: 0 },
+        { id: 'outer', label: 'callsItself()', subtitle: 'Plain method', icon: 'class', category: 'concrete', rank: 2, order: 0 },
+        { id: 'inner', label: 'hasTransaction()', subtitle: '@Transactional', icon: 'class', category: 'concrete', rank: 3, order: 0, variant: 'problem' },
+      ],
+      steps: [
+        { edge: 'caller->proxy', title: 'Call callsItself()', text: 'callsItself() has no annotation, so the proxy adds nothing.', label: 'call' },
+        { edge: 'proxy->outer', title: 'Run the method', text: 'The real object runs callsItself().', label: 'call' },
+        { edge: 'outer->inner', title: 'Skips the proxy', text: 'this.hasTransaction() calls the real object directly: no transaction starts.', kind: 'error', label: 'this.' },
+      ],
+    },
+  ]}
+/>
+
+## Code
+From `SpringLessonsTest`, both assertions pass:
+
+```java
+static class Demo {
+    public boolean callsItself() { return hasTransaction(); }
+
+    @Transactional
+    public boolean hasTransaction() { return TransactionSynchronizationManager.isActualTransactionActive(); }
+}
+
+assertThat(demo.hasTransaction()).isTrue();    // through the proxy
+assertThat(demo.callsItself()).isFalse();      // this.hasTransaction(): no proxy, no transaction
+assertThat(AopUtils.isAopProxy(transfers)).isTrue();
+```
+
+MiniBank uses this on purpose: `TransferUseCase` (no transaction) calls `TransferService.transfer` (transactional) on **another bean**. When a transfer is refused, its transaction has already rolled back, so the `REJECTED` audit record commits on its own.
+
+## When you DON'T need this
+Plain classes created with `new` are never proxied. Keep domain logic there; annotations belong on bean boundaries.
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "Cross-cutting concerns stay out of business code.",
+    "One annotation adds transactions or security to a method.",
+  ]}
+  cons={[
+    "Self-calls, private and final methods silently skip the behaviour.",
+    "Stack traces get longer and the real class is hidden behind a generated one.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'Proxy pattern', href: '/docs/design/proxy', summary: 'The design pattern Spring builds on.' },
+    { name: '@Transactional', href: '/docs/spring/transactional', summary: 'The most important proxy-based annotation, and its rules.' },
+  ]}
+/>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "A private method is marked @Transactional and called from a public method of the same class. Does it run in a transaction?",
+    options: [
+      { label: "Only if the public method already started one; its own annotation is ignored", description: "Private methods and self-calls bypass the proxy.", correct: true },
+      { label: "Yes, always", description: "The proxy never sees the call." }
+    ]
+  }
+]} />

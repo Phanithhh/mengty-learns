@@ -1,0 +1,135 @@
+---
+title: Reading EXPLAIN plans
+description: Read a PostgreSQL plan, spot a sequential scan, add the right index, and measure again with real numbers from the lab.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: concept
+type: explanation
+level: intermediate
+tags: [sql, postgresql, explain, indexes, performance]
+tested_with:
+  postgresql: "18 (postgres:18-alpine)"
+cards:
+  - q: "What does EXPLAIN ANALYZE add to EXPLAIN?"
+    a: "It runs the query and shows actual rows and times next to the planner's estimates."
+  - q: "What does 'Rows Removed by Filter: 99002' tell you?"
+    a: "The database read many rows only to throw them away. An index on the filter column may help."
+  - q: "Which index serves WHERE account_id = ? ORDER BY id DESC LIMIT 20?"
+    a: "A multicolumn index on (account_id, id DESC). It filters and returns rows already in order, so it can stop after 20."
+  - q: "Why must you run ANALYZE after loading data in a test?"
+    a: "The planner chooses plans from table statistics. Without fresh statistics it may pick a bad plan."
+related:
+  - architecture/database-indexing
+  - sql/keyset-pagination
+  - sql/window-functions
+sources:
+  - title: "PostgreSQL docs: Using EXPLAIN"
+    url: https://www.postgresql.org/docs/current/using-explain.html
+  - title: "PostgreSQL docs: Multicolumn indexes"
+    url: https://www.postgresql.org/docs/current/indexes-multicolumn.html
+---
+
+## TL;DR
+Run `EXPLAIN (ANALYZE, BUFFERS)`, read the plan **inside out**, and look for `Seq Scan` with many "Rows Removed by Filter", or a big `Sort`.
+Add an index that matches the **filter and the order**, then measure again. In the lab, 30.1 ms became 0.10 ms.
+
+## Intent
+<Intent>
+Find out why a query is slow from evidence, not guesses, and prove the fix worked.
+</Intent>
+
+## Problem
+A statement screen shows the latest 20 entries for one account. On 200,000 ledger rows it reads everything, sorts, and keeps 20.
+
+## Solution
+1. Run `EXPLAIN (ANALYZE, BUFFERS)` on the real query with realistic data.
+2. Read the deepest node first: how rows are fetched (`Seq Scan`, `Index Scan`).
+3. Compare estimated and actual rows. A big gap means stale statistics: run `ANALYZE`.
+4. Add the smallest index that serves both the `WHERE` and the `ORDER BY`.
+5. Run the plan again and compare time and buffers.
+
+The general index theory is in [database indexing](/docs/architecture/database-indexing).
+
+## Real-world analogy
+<Analogy>
+Without an index you read the whole phone book to find one family, then sort their numbers. With an index sorted by family and date, you open at the right page and read the first 20 lines.
+</Analogy>
+
+## ▶ Flow: watch it work
+<Flow
+  id="reading-explain"
+  title="Measure, index, measure again"
+  nodes={[
+    { id: 'dev', label: 'You', subtitle: 'Slow query', icon: 'user', category: 'client', rank: 0, order: 0 },
+    { id: 'planner', label: 'Planner', subtitle: 'EXPLAIN ANALYZE', icon: 'service', category: 'service', rank: 1, order: 0 },
+    { id: 'table', label: 'ledger_entry', subtitle: '200,000 rows', icon: 'db', category: 'data', rank: 2, order: 0 },
+    { id: 'index', label: 'Index', subtitle: '(account_id, id DESC)', icon: 'db', category: 'data', rank: 2, order: 1 },
+  ]}
+  steps={[
+    { edge: 'dev->planner', title: 'Ask for the plan', text: 'EXPLAIN (ANALYZE, BUFFERS) runs the query and reports.', label: 'EXPLAIN' },
+    { edge: 'planner->table', title: 'Full scan, then sort', text: 'Seq Scan reads all rows, removes 99,002 per worker, sorts. 30.1 ms.', kind: 'error', label: 'Seq Scan' },
+    { edge: 'dev->index', title: 'Add a matching index', text: 'One index covers the filter column and the order.', label: 'CREATE' },
+    { edge: 'planner->index', title: 'Index scan, stop at 20', text: 'Rows come out in order; the scan stops after 20. 0.10 ms.', label: 'Index Scan' },
+    { edge: 'planner->dev', title: 'Compare', text: 'Buffers fall from 2,513 to 23. Keep the index.', kind: 'response', label: 'faster' },
+  ]}
+/>
+
+## Code
+The query and the real plans from `SqlLessonsTest` (trimmed):
+
+```sql
+SELECT * FROM ledger_entry WHERE account_id = $1 ORDER BY id DESC LIMIT 20;
+```
+
+```text
+-- index dropped; this run ordered by created_at, so the sort shows that key
+Limit (actual time=26.267..29.986 rows=20)
+  Buffers: shared hit=2513
+  ->  Gather Merge
+        ->  Sort  Sort Key: created_at DESC  Sort Method: top-N heapsort
+              ->  Parallel Seq Scan on ledger_entry
+                    Filter: (account_id = '...'::uuid)
+                    Rows Removed by Filter: 99002
+Execution Time: 30.089 ms
+
+-- with CREATE INDEX ix_ledger_history ON ledger_entry (account_id, id DESC)
+Limit (actual time=0.035..0.061 rows=20)
+  Buffers: shared hit=23
+  ->  Index Scan using ix_ledger_history on ledger_entry
+        Index Cond: (account_id = '...'::uuid)
+Execution Time: 0.099 ms
+```
+
+## When you DON'T need this
+Small tables (a few thousand rows) are fast with a sequential scan. Every index slows writes a little, so add one for a measured reason.
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "Shows real rows, time and memory, not guesses.",
+    "Small changes, such as column order in an index, show up clearly.",
+  ]}
+  cons={[
+    "ANALYZE runs the query: wrap writes in BEGIN ... ROLLBACK.",
+    "Plans on tiny test data can differ from production.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'Database indexing', href: '/docs/architecture/database-indexing', summary: 'B-trees, selectivity and when an index is ignored.' },
+    { name: 'Keyset pagination', href: '/docs/sql/keyset-pagination', summary: 'The same index makes page 100 as fast as page 1.' },
+  ]}
+/>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "A plan shows Seq Scan with 'Rows Removed by Filter: 99002' and returns 20 rows. What is the first fix to try?",
+    options: [
+      { label: "An index on the filtered column, plus the ORDER BY column", description: "Then the database reads only the rows it returns.", correct: true },
+      { label: "More memory for sorting", description: "That speeds the sort, not the wasted reads." }
+    ]
+  }
+]} />

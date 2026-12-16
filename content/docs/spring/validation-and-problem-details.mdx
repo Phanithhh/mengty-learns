@@ -1,0 +1,126 @@
+---
+title: Validation and problem details
+description: Format rules vs business rules, 400 vs 422, and one handler that returns RFC 9457 problem details, including a Spring 7 surprise found by a test.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: note
+type: how-to
+level: intermediate
+tags: [spring, validation, errors, rfc9457, api]
+tested_with:
+  spring-boot: "4.2.0"
+cards:
+  - q: "Format rule or business rule: 'amount must be a decimal'? 'balance must cover the amount'?"
+    a: "The first is format (400, checked with @Valid). The second is business (422, checked in the service)."
+  - q: "What is RFC 9457?"
+    a: "The standard JSON shape for HTTP API errors: type, title, status, detail, instance, plus your own fields. Media type application/problem+json."
+  - q: "Why did MiniBank's field errors vanish when a header had @NotBlank?"
+    a: "Spring then validates the whole method and raises HandlerMethodValidationException instead of MethodArgumentNotValidException. Both must be handled."
+  - q: "What must an error response never contain?"
+    a: "Stack traces, SQL, internal class names or secrets."
+related:
+  - architecture/api-design
+  - java/exceptions
+  - spring/request-lifecycle
+sources:
+  - title: "RFC 9457: Problem details for HTTP APIs"
+    url: https://www.rfc-editor.org/rfc/rfc9457
+  - title: "Spring Framework: Error responses"
+    url: https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-ann-rest-exceptions.html
+  - title: "Spring Framework: Java Bean Validation"
+    url: https://docs.spring.io/spring-framework/reference/core/validation/beanvalidation.html
+---
+
+## TL;DR
+Check **format** with annotations (`@NotNull`, `@Pattern`) → **400**. Check **business rules** in the service → **422**.
+Turn every error into **RFC 9457 problem details** in one `@RestControllerAdvice`, and test the shape.
+
+<YouWillLearn items={[
+  "Which check belongs where",
+  "A handler that maps domain codes to statuses",
+  "The validation exception Spring 7 raises when a header is validated",
+]} />
+
+## Why it matters
+Clients act on error codes: "show the field error", "ask for a stronger login", "don't retry". Inconsistent errors cause wrong client behaviour and support calls.
+
+## Mental model
+
+| Problem | Example | Status | Where |
+|---|---|---|---|
+| Malformed input | `"amount": "ten"` | 400 | `@Valid` on the request record |
+| Wrong decimals for currency | `10.5` KHR | 400 | `Money` constructor |
+| Not found or not yours | Someone else's account | 404 | Service |
+| Business rule refused | Insufficient funds, frozen account | 422 | Domain object |
+| Needs a stronger login | Over the step-up limit | 401 + `WWW-Authenticate` | Service → handler |
+| Conflict | Request already decided | 409 | Service |
+
+## Do it
+**Format rules on the request record:**
+
+```java
+record TransferRequest(
+        @NotNull UUID fromAccountId,
+        @NotBlank @Size(max = 34) String toAccountNo,
+        @NotNull @Pattern(regexp = "\\d{1,15}(\\.\\d{1,2})?", message = "must be a plain decimal such as 25.00") String amount,
+        @NotNull Currency currency) {}
+```
+
+**One handler** (`ApiErrors`), mapping domain codes to statuses:
+
+```java
+@ExceptionHandler
+ProblemDetail refused(BusinessRuleException e) {
+    HttpStatus status = switch (e.code()) {
+        case "already-decided" -> HttpStatus.CONFLICT;
+        case "same-person" -> HttpStatus.FORBIDDEN;
+        default -> HttpStatus.UNPROCESSABLE_CONTENT;
+    };
+    ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, e.getMessage());
+    problem.setType(URI.create("urn:minibank:problem:" + e.code()));
+    return problem;
+}
+```
+
+**The surprise.** The test `badFormatIs400AndNamesTheField` failed at first: the response had no `errors` list.
+Because the `Idempotency-Key` header has `@NotBlank`, Spring validates the whole method and raises `HandlerMethodValidationException`, not `MethodArgumentNotValidException`. The fix was to handle both and build the same `errors` list. Result:
+
+```json
+{
+  "type": "urn:minibank:problem:invalid-request",
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "Some fields are not valid",
+  "errors": [{ "field": "amount", "message": "must be a plain decimal such as 25.00" }]
+}
+```
+
+## Gotchas
+- **A catch-all `@ExceptionHandler(Exception.class)` also catches `AccessDeniedException`**, turning a 403 into a 500. MiniBank rethrows it so Spring Security answers.
+- **Don't validate business rules with annotations** that need the database. They belong in the service, inside the transaction.
+- **Money as a JSON number** loses precision in many clients. Accept and return strings.
+- **The same message for "not found" and "not yours"** is deliberate. See [object-level authorization](/docs/spring/object-level-authorization).
+
+## Production checklist
+- [ ] Every error has `type`, `status`, `detail`; field errors list the field
+- [ ] Domain codes are stable and documented for clients
+- [ ] Unexpected errors log the stack trace and return a generic 500
+- [ ] Tests assert status, `type` and media type for each error kind
+
+<KeyTakeaways items={[
+  "Format → 400 at the edge; business rule → 422 in the service.",
+  "One handler, one error shape: RFC 9457.",
+  "Test the error responses, not only the happy path.",
+]} />
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "A transfer is refused because the account is frozen. Which status fits best?",
+    options: [
+      { label: "422 Unprocessable Content", description: "The request is valid; the business rule refuses it.", correct: true },
+      { label: "400 Bad Request", description: "The request itself is well formed." },
+      { label: "500 Internal Server Error", description: "Nothing is broken on the server." }
+    ]
+  }
+]} />

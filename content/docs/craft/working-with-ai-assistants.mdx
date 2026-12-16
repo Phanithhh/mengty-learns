@@ -1,7 +1,7 @@
 ---
 title: "Working with AI Coding Assistants"
 description: Use AI coding tools for faster drafts and exploration while verifying every line, keeping diffs small, and never leaking secrets.
-updated: "2026-11-27"
+updated: "2026-12-16"
 verified: "2026-11-27"
 kind: note
 type: how-to
@@ -106,6 +106,15 @@ Notice what the human caught:
 | Drafting repetitive TypeScript types or schemas | High | Confirm field names match the actual API |
 | Security-sensitive auth, crypto, or SQL | Low (verify closely) | Check OWASP rules, parameterization, and auth boundaries |
 | Brand-new major library versions | Medium | Verify method names in `node_modules`—training data may be stale |
+
+## Keep your own skills
+
+An assistant can make you faster and, used carelessly, weaker. Interviews and incidents happen without it.
+
+- **The 15/30-minute stuck rule.** Work alone for 15 minutes. Then write down what you tried. After 30 minutes, ask for help, from a person or an assistant.
+- **Ask for hints, not answers.** For example: "Don't write the code. Give me one hint about why this query returns duplicates."
+- **Rebuild before you trust.** If you can't rewrite the assistant's solution from a blank file, you don't own it yet.
+- **Practise without it.** Do written tests, such as the [ten banking queries](/docs/sql/ten-banking-queries), with the assistant closed.
 
 ## Gotchas
 

@@ -1,0 +1,61 @@
+# Local demo only. ./start.sh creates .env with random passwords first.
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: minibank
+      POSTGRES_USER: minibank_owner
+      POSTGRES_PASSWORD: ${DB_OWNER_PASSWORD:?run ./start.sh}
+      APP_PASSWORD: ${DB_APP_PASSWORD:?run ./start.sh}
+    volumes:
+      - ./deploy/postgres/01-app-role.sh:/docker-entrypoint-initdb.d/01-app-role.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U minibank_owner -d minibank"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: start-dev --import-realm          # development mode: never use it in production
+    environment:
+      KC_HOSTNAME: http://localhost:8081
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?run ./start.sh}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:?run ./start.sh}
+    ports: ["127.0.0.1:8081:8080"]
+    volumes:
+      - ./deploy/keycloak/realm.json:/opt/keycloak/data/import/realm.json:ro
+
+  app:
+    build: .
+    environment:
+      SPRING_PROFILES_ACTIVE: demo
+      DB_URL: jdbc:postgresql://db:5432/minibank
+      DB_USER: minibank_app
+      DB_PASSWORD: ${DB_APP_PASSWORD}
+      SPRING_FLYWAY_URL: jdbc:postgresql://db:5432/minibank
+      SPRING_FLYWAY_USER: minibank_owner
+      SPRING_FLYWAY_PASSWORD: ${DB_OWNER_PASSWORD}
+      OIDC_ISSUER: http://localhost:8081/realms/minibank
+      OIDC_JWKS: http://keycloak:8080/realms/minibank/protocol/openid-connect/certs
+    depends_on:
+      db: { condition: service_healthy }
+      keycloak: { condition: service_started }
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/actuator/health/readiness"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+
+  nginx:
+    image: nginx:1.30-alpine
+    ports: ["127.0.0.1:8080:80"]
+    volumes:
+      - ./deploy/nginx/minibank.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      app: { condition: service_healthy }

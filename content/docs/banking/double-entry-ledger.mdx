@@ -1,0 +1,134 @@
+---
+title: The double-entry ledger
+description: Every movement is two or more entries that sum to zero; balances are derived and history is never edited. MiniBank's schema and checks.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: concept
+type: explanation
+level: beginner
+tags: [banking, ledger, accounting, schema]
+tested_with:
+  postgresql: "18 (postgres:18-alpine)"
+cards:
+  - q: "What is double-entry bookkeeping in one sentence?"
+    a: "Every movement debits at least one account and credits another by the same total, so all entries of a posting sum to zero."
+  - q: "How do you fix a wrong ledger entry?"
+    a: "Never edit it. Add a reversing posting, then post the correct one."
+  - q: "Where does money for a customer's opening balance come from in MiniBank?"
+    a: "From an internal cash account, which goes negative. Every posting still balances."
+  - q: "Why store balance_after on each entry?"
+    a: "Statements can show running balances quickly, and a gap in the sequence reveals tampering or bugs."
+related:
+  - banking/reconciliation
+  - sql/constraints-and-schema
+  - banking/safe-money-transfer
+sources:
+  - title: "Martin Fowler: Accounting narrative"
+    url: https://martinfowler.com/eaaDev/AccountingNarrative.html
+  - title: "PostgreSQL docs: Constraints"
+    url: https://www.postgresql.org/docs/current/ddl-constraints.html
+---
+
+## TL;DR
+Money is never created or destroyed: each **posting** has entries whose debits and credits **sum to zero**.
+History is **append-only**. A mistake is fixed with a **reversal**, never an `UPDATE`.
+
+## Intent
+<Intent>
+Record every movement so the books always balance and every number can be traced to its cause.
+</Intent>
+
+## Problem
+A table with just `balance` can't answer "why is this 845.00?" An `UPDATE balance = ...` bug leaves no trace, and nobody can prove the totals are right.
+
+## Solution
+1. One **posting** per business event (a transfer), with a `posting_id`.
+2. Two or more **entries**: `DEBIT` or `CREDIT`, a positive amount, the account, `balance_after`.
+3. For each posting, credits minus debits equals **zero**.
+4. The stored `account.balance` is a cache; the ledger is the truth, checked by [reconciliation](/docs/banking/reconciliation).
+5. Entries can't be updated or deleted (trigger + database role).
+
+MiniBank keeps one direction convention for every account: **credit increases** the balance, **debit decreases** it. Real accounting flips this by account type (an asset vs a liability); say so in an interview.
+
+## Real-world analogy
+<Analogy>
+A shop till: each sale writes "cash +5" and "stock −5" in the same line of the book. If a page doesn't balance, someone made a mistake, and the crossed-out line stays visible.
+</Analogy>
+
+## ▶ Flow: watch it work
+<Flow
+  id="double-entry-ledger"
+  title="One transfer, one balanced posting"
+  nodes={[
+    { id: 'svc', label: 'Transfer', subtitle: '25.00 USD', icon: 'service', category: 'service', rank: 0, order: 0 },
+    { id: 'debit', label: 'Entry: DEBIT', subtitle: 'Dara  -25.00', icon: 'db', category: 'data', rank: 1, order: 0 },
+    { id: 'credit', label: 'Entry: CREDIT', subtitle: 'Sophea  +25.00', icon: 'db', category: 'data', rank: 1, order: 1 },
+    { id: 'check', label: 'Posting check', subtitle: 'Sum = 0', icon: 'class', category: 'abstraction', rank: 2, order: 0 },
+  ]}
+  steps={[
+    { edge: 'svc->debit', title: 'Write the debit', text: 'Same posting_id, balance_after = 820.00.', label: 'DEBIT' },
+    { edge: 'svc->credit', title: 'Write the credit', text: 'Same posting_id, balance_after on the other account.', label: 'CREDIT' },
+    { edge: 'debit->check', title: 'Debits counted', text: 'Reconciliation groups entries by posting_id.', label: '-25.00' },
+    { edge: 'credit->check', title: 'Credits counted', text: 'Credits minus debits = 0. A one-sided posting would show up here.', label: '+25.00' },
+  ]}
+/>
+
+## Code
+The lab's table (`V1__schema.sql`):
+
+```sql
+CREATE TABLE ledger_entry (
+  id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  posting_id    uuid NOT NULL,
+  account_id    uuid NOT NULL REFERENCES account(id),
+  direction     text NOT NULL CHECK (direction IN ('DEBIT', 'CREDIT')),
+  amount        numeric(19,2) NOT NULL CHECK (amount > 0),
+  balance_after numeric(19,2) NOT NULL,
+  created_at    timestamptz NOT NULL
+);
+```
+
+The balance check every posting must pass (also exercise 8 in [ten banking queries](/docs/sql/ten-banking-queries)):
+
+```sql
+SELECT posting_id FROM ledger_entry
+GROUP BY posting_id
+HAVING SUM(CASE direction WHEN 'CREDIT' THEN amount ELSE -amount END) <> 0;   -- expect no rows
+```
+
+`JobsTest.aPostingWithOnlyOneSideIsFound` plants a one-sided posting and checks this query finds it.
+
+## When you DON'T need this
+Non-money counters (likes, stock in a demo app) don't need double entry. Anything a regulator or auditor might ask about does.
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "Every balance can be explained entry by entry.",
+    "Bugs that create or lose money show up as unbalanced postings.",
+    "Append-only history satisfies audit needs.",
+  ]}
+  cons={[
+    "More rows and more writes than a single balance column.",
+    "Corrections need reversals, which users must understand.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'Reconciliation', href: '/docs/banking/reconciliation', summary: 'Checking the cached balances against the ledger.' },
+    { name: 'Constraints and schema', href: '/docs/sql/constraints-and-schema', summary: 'The triggers and grants that keep history append-only.' },
+  ]}
+/>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "A transfer of 25.00 was posted to the wrong account. How do you fix it?",
+    options: [
+      { label: "Post a reversal of the wrong posting, then post the correct one", description: "History stays complete and balanced.", correct: true },
+      { label: "UPDATE the entry's account_id", description: "History is lost, and the append-only trigger refuses it anyway." }
+    ]
+  }
+]} />

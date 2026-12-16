@@ -1,0 +1,18 @@
+{
+  "title": "Banking",
+  "icon": "banking",
+  "pages": [
+    "how-a-bank-system-fits-together",
+    "double-entry-ledger",
+    "safe-money-transfer",
+    "idempotency-keys",
+    "payment-states-and-timeouts",
+    "reconciliation",
+    "audit-trail",
+    "maker-checker",
+    "step-up-authentication",
+    "khqr-and-bakong-overview",
+    "change-and-release",
+    "regulation-for-developers"
+  ]
+}

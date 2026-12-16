@@ -1,0 +1,160 @@
+---
+title: "@Transactional: boundaries, rollback and propagation"
+description: Where a transaction starts and ends, which exceptions roll back, what REQUIRES_NEW and MANDATORY do, and why no remote call belongs inside.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: concept
+type: explanation
+level: intermediate
+tags: [spring, transactions, banking, interview]
+tested_with:
+  spring-boot: "4.2.0"
+  postgresql: "18 (postgres:18-alpine)"
+cards:
+  - q: "Which exceptions roll back a @Transactional method by default?"
+    a: "RuntimeException and Error. Checked exceptions commit unless you set rollbackFor."
+  - q: "What does REQUIRES_NEW do?"
+    a: "Suspends the current transaction and runs in a new one that commits or rolls back on its own."
+  - q: "What does MANDATORY do, and where does MiniBank use it?"
+    a: "It throws if no transaction is active. The outbox uses it, so an event can't be saved without its business change."
+  - q: "Why must you not call an SMS or partner API inside a transfer transaction?"
+    a: "It holds row locks and a pool connection while waiting, and the call can't be rolled back if the commit later fails."
+related:
+  - architecture/transactions-isolation
+  - spring/proxies-and-aop
+  - banking/safe-money-transfer
+sources:
+  - title: "Spring Framework: Using @Transactional"
+    url: https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/annotations.html
+  - title: "Spring Framework: Rolling back a declarative transaction"
+    url: https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/rolling-back.html
+  - title: "Spring Framework: Transaction propagation"
+    url: https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/tx-propagation.html
+---
+
+## TL;DR
+Put `@Transactional` on the **service method** that is one business operation. **Unchecked** exceptions roll back; checked ones **commit** by default.
+Keep it short: no HTTP calls inside. Use an **outbox** for anything that must happen after the commit.
+
+## Intent
+<Intent>
+Make each money movement all-or-nothing, and know exactly what commits when something fails.
+</Intent>
+
+## Problem
+A transfer debits one account, then fails before the credit. Without one transaction around both, money disappears.
+And a transaction that waits on a slow SMS provider holds locks and connections until the pool runs dry.
+
+## Solution
+
+| Setting | Behaviour | Use |
+|---|---|---|
+| `REQUIRED` (default) | Join the current transaction or start one | Almost everything |
+| `REQUIRES_NEW` | Pause the caller's, run a separate one | Rare: a record that must survive the caller's rollback |
+| `MANDATORY` | Fail if there is no transaction | Writes that only make sense with a business change (outbox) |
+| `readOnly = true` | Hint for reads | Query services |
+| `rollbackFor = Exception.class` | Roll back on checked exceptions too | When you must throw checked ones |
+
+The isolation levels and locks underneath are in [transactions and isolation](/docs/architecture/transactions-isolation).
+
+## Real-world analogy
+<Analogy>
+A notary signs a property transfer only when every page is complete. If one page is missing, nothing is signed, and the house never belongs to two people. Phoning the buyer happens after signing.
+</Analogy>
+
+## ▶ Flow: watch it work
+<Flow
+  id="spring-transactional"
+  title="One transfer, one transaction"
+  variants={[
+    {
+      id: 'commit',
+      label: 'Success',
+      nodes: [
+        { id: 'proxy', label: 'Proxy', subtitle: '@Transactional', icon: 'interface', category: 'abstraction', rank: 0, order: 0 },
+        { id: 'svc', label: 'TransferService', subtitle: 'Business rules', icon: 'class', category: 'concrete', rank: 1, order: 0 },
+        { id: 'db', label: 'PostgreSQL', subtitle: 'One transaction', icon: 'db', category: 'data', rank: 2, order: 0 },
+      ],
+      steps: [
+        { edge: 'proxy->svc', title: 'BEGIN', text: 'The proxy takes a connection and starts a transaction.', label: 'BEGIN' },
+        { edge: 'svc->db', title: 'Lock and write', text: 'Lock accounts, debit, credit, two ledger entries, audit, outbox row.', label: 'SQL' },
+        { edge: 'db->svc', title: 'All statements OK', text: 'Nothing is visible to others yet.', kind: 'response', label: 'ok' },
+        { edge: 'svc->proxy', title: 'COMMIT', text: 'Everything becomes visible at once; locks are released.', kind: 'response', label: 'COMMIT' },
+      ],
+    },
+    {
+      id: 'rollback',
+      label: 'Refused',
+      nodes: [
+        { id: 'proxy', label: 'Proxy', subtitle: '@Transactional', icon: 'interface', category: 'abstraction', rank: 0, order: 0 },
+        { id: 'svc', label: 'TransferService', subtitle: 'Business rules', icon: 'class', category: 'concrete', rank: 1, order: 0 },
+        { id: 'db', label: 'PostgreSQL', subtitle: 'One transaction', icon: 'db', category: 'data', rank: 2, order: 0 },
+      ],
+      steps: [
+        { edge: 'proxy->svc', title: 'BEGIN', text: 'Same start.', label: 'BEGIN' },
+        { edge: 'svc->db', title: 'Lock, then check', text: 'The debit finds too little money.', label: 'SQL' },
+        { edge: 'svc->proxy', title: 'Unchecked exception', text: 'BusinessRuleException leaves the method.', kind: 'error', label: 'throw' },
+        { edge: 'proxy->db', title: 'ROLLBACK', text: 'Every change in this transaction is undone.', kind: 'error', label: 'ROLLBACK' },
+      ],
+    },
+  ]}
+/>
+
+## Code
+Tested in `SpringLessonsTest`. Three methods insert a row, then throw. Only the checked exception's row survives:
+
+```java
+@Transactional
+public void checked() throws IOException { note("checked"); throw new IOException("file"); }       // commits!
+
+@Transactional(rollbackFor = Exception.class)
+public void checkedWithRule() throws IOException { note("rule"); throw new IOException("file"); }  // rolls back
+
+@Transactional
+public void unchecked() { note("unchecked"); throw new IllegalStateException("bug"); }             // rolls back
+
+assertThat(saved()).containsExactly("checked");
+```
+
+`REQUIRES_NEW` survives the outer rollback (`requiresNewSurvivesTheOuterRollback`). And the outbox refuses to run alone:
+
+```java
+@Transactional(propagation = Propagation.MANDATORY)
+public void add(String type, String payload) { ... }
+// called with no transaction: IllegalTransactionStateException (tested)
+```
+
+## When you DON'T need this
+A single SQL statement is already atomic. Read-only endpoints need at most `readOnly = true`.
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "All-or-nothing money movement with one annotation.",
+    "Clear, testable rollback rules.",
+  ]}
+  cons={[
+    "Only works through the proxy (no self-calls).",
+    "Long transactions hold locks and pool connections.",
+    "Checked exceptions commit by default, which surprises people.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'Proxies and AOP', href: '/docs/spring/proxies-and-aop', summary: 'Why the annotation only works on calls from another bean.' },
+    { name: 'Safe money transfer', href: '/docs/banking/safe-money-transfer', summary: 'Everything that goes inside this one transaction.' },
+  ]}
+/>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "Where should the SMS 'You sent $25' be triggered?",
+    options: [
+      { label: "From an outbox row written in the transaction, sent after commit", description: "The SMS only happens if the transfer really committed, and it can be retried.", correct: true },
+      { label: "Inside the @Transactional method, before return", description: "If the commit then fails, the SMS was a lie, and locks were held during the call." }
+    ]
+  }
+]} />

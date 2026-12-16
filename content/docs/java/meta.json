@@ -1,0 +1,18 @@
+{
+  "title": "Java",
+  "icon": "java",
+  "pages": [
+    "java-for-typescript-developers",
+    "jvm-compile-and-run",
+    "types-strings-and-equality",
+    "money-with-bigdecimal",
+    "collections-and-hashmap",
+    "equals-hashcode-records",
+    "exceptions",
+    "generics-streams-optional",
+    "concurrency-basics",
+    "unit-testing-junit",
+    "debugging-stack-traces",
+    "java-interview-cheatsheet"
+  ]
+}

@@ -5,7 +5,7 @@ kind: concept
 type: explanation
 level: advanced
 tags: [career, interviews, system-design, architecture]
-updated: "2026-11-28"
+updated: "2026-12-16"
 status: stable
 cards:
   - q: "What should you do in the first five minutes of a system design interview?"
@@ -161,6 +161,20 @@ Reserve the last few minutes. Summarize:
 - The two or three risks you would watch.
 - The metrics that would tell you the system is unhealthy.
 - The next step you would take with another hour.
+
+### A second worked example: fund transfer
+
+A bank-style prompt: "Design a service that moves money between customer accounts."
+
+| Step | What to say |
+|---|---|
+| Clarify | Internal transfers only, or other banks too? Currencies? Limits and step-up? |
+| Estimate | Peak transfers per second; a few hot merchant accounts receive most payments |
+| Sketch | API with an `Idempotency-Key`, one database transaction, a ledger, an outbox, a payment hub for other banks |
+| Deep dive | Two requests on one account: row locks in id order, a conditional update, a UNIQUE key; a partner timeout becomes UNKNOWN, never a resend |
+| Risks | Hot accounts as lock queues; unknown payments; reconciliation differences |
+
+Each row links to a tested page: [safe money transfer](/docs/banking/safe-money-transfer), [idempotency keys](/docs/banking/idempotency-keys), [payment states](/docs/banking/payment-states-and-timeouts) and [reconciliation](/docs/banking/reconciliation).
 
 ## 8. A sample opening
 

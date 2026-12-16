@@ -1,0 +1,19 @@
+{
+  "title": "Spring",
+  "icon": "spring",
+  "pages": [
+    "dependency-injection",
+    "auto-configuration-and-config",
+    "request-lifecycle",
+    "validation-and-problem-details",
+    "proxies-and-aop",
+    "transactional",
+    "jpa-persistence-context",
+    "jpa-fetching-n-plus-one",
+    "connection-pool",
+    "flyway-migrations",
+    "security-filter-chain",
+    "object-level-authorization",
+    "testing-with-testcontainers"
+  ]
+}

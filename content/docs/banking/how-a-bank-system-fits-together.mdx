@@ -1,0 +1,116 @@
+---
+title: How a bank's systems fit together
+description: Channels, API layer, core banking, payment rails, ledger and back office - a map of where a backend developer's code sits and what it touches.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: concept
+type: explanation
+level: beginner
+tags: [banking, architecture, overview]
+cards:
+  - q: "What is the core banking system?"
+    a: "The system of record for customers, accounts, balances and products. Other systems ask it, or post to it."
+  - q: "Why do mobile apps rarely call the core banking system directly?"
+    a: "An API layer in between adds security, limits, idempotency and a stable contract, and protects the core from load."
+  - q: "What is a payment rail?"
+    a: "The network that moves money between institutions, such as a national real-time system or card networks."
+  - q: "Which records must agree at the end of the day?"
+    a: "The bank's ledger, the payment rail's settlement report, and the stored balances. Reconciliation checks them."
+related:
+  - banking/double-entry-ledger
+  - banking/safe-money-transfer
+  - architecture/monolith-vs-microservices
+sources:
+  - title: "National Bank of Cambodia"
+    url: https://www.nbc.gov.kh/
+  - title: "Martin Fowler: Accounting narrative"
+    url: https://martinfowler.com/eaaDev/AccountingNarrative.html
+---
+
+## TL;DR
+Customers use **channels** (app, web, branch). Requests pass an **API layer** to **core banking**, the system of record. Money leaving the bank goes over a **payment rail**.
+Every movement is a **ledger** entry, and back-office jobs **reconcile** the records.
+
+## Intent
+<Intent>
+Know where your service sits, what it may call, and which record is the truth.
+</Intent>
+
+## Problem
+A new developer sees dozens of systems with three-letter names. Without a map, it is hard to see why a "simple" transfer needs limits, audit, an outbox and a reconciliation job.
+
+## Solution
+A generic picture; every bank names and splits these differently:
+
+| Part | Owns | Examples of your work there |
+|---|---|---|
+| Channels | Screens, sessions | Mobile backend-for-frontend |
+| API layer | Auth, limits, idempotency, contracts | Transfer API, account API |
+| Identity provider | Logins, MFA, tokens | Keycloak or a vendor product |
+| Core banking | Accounts, balances, products | Integrations, batch jobs |
+| Payment hub / rails | Outgoing and incoming payments | Status checks, retries, settlement files |
+| Ledger | Double-entry postings | Posting rules, reports |
+| Back office | Reconciliation, audit, reports | Nightly jobs, dashboards |
+
+[MiniBank](https://github.com/mt-learns/mengty-learns/tree/main/labs/minibank) squeezes the API layer, a small core and the ledger into one Spring Boot app.
+
+## Real-world analogy
+<Analogy>
+An airport: check-in desks (channels), security (API layer), the airline system that owns your booking (core), the runway to other airports (payment rails), and the logbook every flight writes to (ledger).
+</Analogy>
+
+## ▶ Flow: watch it work
+<Flow
+  id="bank-system-map"
+  title="A transfer to another bank"
+  nodes={[
+    { id: 'app', label: 'Mobile app', subtitle: 'Channel', icon: 'user', category: 'client', rank: 0, order: 0 },
+    { id: 'idp', label: 'Identity', subtitle: 'Login, MFA', icon: 'gateway', category: 'edge', rank: 1, order: 1 },
+    { id: 'api', label: 'Transfer API', subtitle: 'Limits, idempotency', icon: 'service', category: 'service', rank: 1, order: 0 },
+    { id: 'core', label: 'Core banking', subtitle: 'Accounts, ledger', icon: 'db', category: 'data', rank: 2, order: 0 },
+    { id: 'hub', label: 'Payment hub', subtitle: 'Outgoing payments', icon: 'queue', category: 'service', rank: 3, order: 0 },
+    { id: 'rail', label: 'Payment rail', subtitle: 'Other banks', icon: 'service', category: 'external', rank: 4, order: 0 },
+  ]}
+  steps={[
+    { edge: 'app->idp', title: 'Log in', text: 'The app gets a short-lived token, after MFA if required.', label: 'token' },
+    { edge: 'app->api', title: 'Send the transfer', text: 'Token plus an Idempotency-Key header.', label: 'POST' },
+    { edge: 'api->core', title: 'Debit and record', text: 'Check limits, lock, debit, write the ledger in one transaction.', label: 'post' },
+    { edge: 'core->hub', title: 'Queue the payment', text: 'An outbox event hands the payment to the hub after commit.', label: 'event' },
+    { edge: 'hub->rail', title: 'Send to the rail', text: 'The answer may be success, failure, or no answer yet.', label: 'send' },
+    { edge: 'rail->hub', title: 'Status comes back', text: 'Later, by callback or a status check. Reconciliation confirms it.', kind: 'response', label: 'status' },
+  ]}
+/>
+
+## When you DON'T need this
+For a single internal feature you need only your part of the map. The map matters when something crosses boundaries: payments, reporting, incidents.
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "Clear owners: one system of record for each fact.",
+    "An API layer shields the core from load and change.",
+  ]}
+  cons={[
+    "Many hops: each adds latency and a place to fail.",
+    "Records in several systems must be reconciled every day.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'Double-entry ledger', href: '/docs/banking/double-entry-ledger', summary: 'How every movement is recorded.' },
+    { name: 'Payment states and timeouts', href: '/docs/banking/payment-states-and-timeouts', summary: 'What happens after the payment leaves the bank.' },
+  ]}
+/>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "The payment rail doesn't answer within the timeout. What do you know about the payment?",
+    options: [
+      { label: "Nothing yet: it may have succeeded. Mark it unknown and check its status", description: "A timeout is not a failure.", correct: true },
+      { label: "It failed, so refund the customer", description: "If it actually succeeded, the customer is paid twice." }
+    ]
+  }
+]} />

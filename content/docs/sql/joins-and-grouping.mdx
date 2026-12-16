@@ -1,0 +1,119 @@
+---
+title: Joins and grouping
+description: INNER vs LEFT JOIN, WHERE vs HAVING, NOT EXISTS, and the NULL traps that silently drop rows.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: note
+type: how-to
+level: beginner
+tags: [sql, postgresql, joins, group-by, interview]
+tested_with:
+  postgresql: "18 (postgres:18-alpine)"
+cards:
+  - q: "What is the difference between INNER JOIN and LEFT JOIN?"
+    a: "INNER keeps only rows with a match on both sides. LEFT keeps every row from the left table and fills missing right columns with NULL."
+  - q: "WHERE vs HAVING?"
+    a: "WHERE filters rows before grouping. HAVING filters groups after aggregation, so it can use SUM or COUNT."
+  - q: "Why does WHERE x NOT IN (1, NULL) return no rows?"
+    a: "x <> NULL is unknown, never true, so the whole NOT IN is never true. Use NOT EXISTS."
+  - q: "What does COUNT(column) skip that COUNT(*) counts?"
+    a: "Rows where the column is NULL."
+related:
+  - sql/window-functions
+  - sql/ten-banking-queries
+  - architecture/normalization-vs-denormalization
+sources:
+  - title: "PostgreSQL docs: Joins between tables"
+    url: https://www.postgresql.org/docs/current/tutorial-join.html
+  - title: "PostgreSQL docs: Aggregate functions"
+    url: https://www.postgresql.org/docs/current/tutorial-agg.html
+  - title: "PostgreSQL docs: Comparison functions and operators"
+    url: https://www.postgresql.org/docs/current/functions-comparison.html
+---
+
+## TL;DR
+`INNER JOIN` keeps matches; `LEFT JOIN` keeps every left row. `WHERE` filters rows, `HAVING` filters groups.
+`NULL` is "unknown", so `NOT IN` with a `NULL` returns nothing. Prefer `NOT EXISTS`.
+
+<YouWillLearn items={[
+  "Pick the right join for 'customers with' and 'customers without'",
+  "Filter before and after grouping",
+  "Avoid three NULL traps, each tested",
+]} />
+
+## Why it matters
+Most written SQL tests start here: "balance per customer over 1,000" and "customers with no transfer in 90 days".
+
+## Mental model
+A join builds wide rows; `GROUP BY` folds them into one row per group; `HAVING` throws groups away.
+The MiniBank schema: `customer` 1—n `account` 1—n `ledger_entry`, and `transfer` rows requested by a customer.
+
+## Do it
+**Balance per customer, only totals over 1,000** (exercise 1, tested on the lab's seed data → `Dara Test | 1145.00`):
+
+```sql
+SELECT c.full_name, SUM(a.balance) AS total
+FROM customer c
+JOIN account a ON a.customer_id = c.id
+WHERE a.currency = 'USD'                 -- row filter: before grouping
+GROUP BY c.id, c.full_name
+HAVING SUM(a.balance) > 1000             -- group filter: after grouping
+ORDER BY total DESC;
+```
+
+**Customers with no transfer in the last 90 days** (exercise 3 → `Mealea Test`):
+
+```sql
+SELECT c.full_name
+FROM customer c
+WHERE NOT EXISTS (
+  SELECT 1 FROM transfer t
+  WHERE t.requested_by = c.id
+    AND t.created_at >= timestamptz '2026-03-10 12:00+07' - interval '90 days'
+);
+```
+
+The `LEFT JOIN ... WHERE t.id IS NULL` form gives the same answer. Put the date condition in the `ON` clause, not in `WHERE`, or the left join turns into an inner join.
+
+**NULL traps**, all checked in `SqlLessonsTest`:
+
+```sql
+SELECT count(*) FROM (VALUES (1), (2)) t(x) WHERE x NOT IN (1, NULL);  -- 0, not 1
+SELECT NULL = NULL;                                                   -- NULL, not true
+SELECT count(x) FROM (VALUES (1), (NULL)) t(x);                       -- 1, not 2
+```
+
+## Gotchas
+- **Joining two one-to-many tables multiplies rows.** Summing balances after also joining ledger entries counts each balance many times. Aggregate in a subquery first.
+- **Group by the id, not only the name.** Two customers can share a name.
+- **`IS DISTINCT FROM`** compares with `NULL` treated as a value.
+
+## Production checklist
+- [ ] `NOT EXISTS` instead of `NOT IN` over a column that can be NULL
+- [ ] Each join's row count is what you expect (try `count(*)` first)
+- [ ] Filters on the optional side of a `LEFT JOIN` sit in `ON`
+- [ ] Columns that must have a value are `NOT NULL` in the schema
+
+<KeyTakeaways items={[
+  "INNER = matches only; LEFT = all left rows.",
+  "WHERE before grouping, HAVING after.",
+  "NULL is unknown: use NOT EXISTS and IS DISTINCT FROM.",
+]} />
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "You want customers whose total balance is over 1,000. Where does SUM(balance) > 1000 go?",
+    options: [
+      { label: "HAVING", description: "It filters groups after SUM is computed.", correct: true },
+      { label: "WHERE", description: "WHERE runs before grouping and can't use aggregates." }
+    ]
+  },
+  {
+    question: "A LEFT JOIN to transfer has WHERE t.created_at > now() - interval '90 days'. What happens to customers with no transfers?",
+    options: [
+      { label: "They disappear: their t.created_at is NULL, so WHERE drops them", description: "Move the condition into ON to keep them.", correct: true },
+      { label: "They stay with NULL columns", description: "Only if the condition is in the ON clause." }
+    ]
+  }
+]} />

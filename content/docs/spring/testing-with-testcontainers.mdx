@@ -1,0 +1,119 @@
+---
+title: Integration tests with Testcontainers
+description: Test against real PostgreSQL in Docker, run real concurrency, and keep the suite fast enough to run on every push.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: note
+type: how-to
+level: intermediate
+tags: [spring, testing, testcontainers, postgresql]
+tested_with:
+  spring-boot: "4.2.0"
+  testcontainers: "2.0.5"
+  postgresql: "18 (postgres:18-alpine)"
+cards:
+  - q: "Why test against real PostgreSQL instead of H2?"
+    a: "Locks, isolation, error codes, triggers and SQL dialect differ. The lab's deadlock and lost-update tests only work on the real database."
+  - q: "What does @ServiceConnection do?"
+    a: "Spring Boot reads the container's URL, user and password and configures the DataSource for you."
+  - q: "How do you keep tests independent with a shared database?"
+    a: "Empty the tables before each test, or roll back each test's transaction."
+  - q: "How do you test that 100 parallel transfers keep money correct?"
+    a: "Run them on an executor, wait for all, then assert the total balance is unchanged and no balance is negative."
+related:
+  - java/unit-testing-junit
+  - process/testing-strategy
+  - banking/safe-money-transfer
+sources:
+  - title: "Testcontainers for Java"
+    url: https://java.testcontainers.org/
+  - title: "Spring Boot: Testcontainers"
+    url: https://docs.spring.io/spring-boot/reference/testing/testcontainers.html
+---
+
+## TL;DR
+**Testcontainers** starts a throwaway PostgreSQL in Docker for your tests. Spring Boot connects to it with `@ServiceConnection`.
+Use it for repositories, transactions and concurrency. Keep domain rules in fast plain unit tests.
+
+<YouWillLearn items={[
+  "Set up one shared PostgreSQL container",
+  "Write a concurrency test that proves money is safe",
+  "Keep the suite fast and independent",
+]} />
+
+## Why it matters
+"How do you know two parallel transfers can't overdraw an account?" You show a test that runs 100 of them against a real database. The wider plan is in [testing strategy](/docs/process/testing-strategy).
+
+## Mental model
+
+| Level | Runs | Example in MiniBank | Speed |
+|---|---|---|---|
+| Unit | Plain Java | `MoneyTest`, `AccountTest` | Milliseconds |
+| Integration | Spring + real PostgreSQL | `TransferServiceTest`, `SqlLessonsTest` | Seconds |
+| API | HTTP through security | `AccessMatrixTest`, `ApiErrorsTest` | Seconds |
+
+## Do it
+**One container for all test classes** (`BankTest`, the base class every integration test extends):
+
+```java
+@SpringBootTest(properties = "minibank.jobs.enabled=false")
+@AutoConfigureMockMvc
+public abstract class BankTest {
+    @ServiceConnection
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
+    static { POSTGRES.start(); }                       // once per test run, shared by all classes
+
+    @BeforeEach
+    void emptyBank() {                                 // every test starts from an empty bank
+        jdbc.sql("TRUNCATE customer, account, transfer, ledger_entry, ... RESTART IDENTITY CASCADE").update();
+    }
+}
+```
+
+Flyway runs the real migrations against it, so the schema under test is the production schema.
+
+**A concurrency test** (`oneHundredParallelTransfersNeverOverdraw`, passes). 100 transfers of 10.00 race for 500.00:
+
+```java
+List<Callable<TransferReceipt>> tasks = IntStream.range(0, 100)
+        .<Callable<TransferReceipt>>mapToObj(i ->
+                () -> transfers.execute(command("key-" + i, from, "002", "10.00", USD), DARA))
+        .toList();
+List<Object> results = Parallel.run(tasks);       // runs all at once, collects results and exceptions
+
+assertThat(results).filteredOn(r -> r instanceof TransferReceipt).hasSize(50);
+assertThat(results).filteredOn(r -> r instanceof BusinessRuleException).hasSize(50);
+assertThat(balance(from)).isEqualByComparingTo("0.00");
+assertThat(reconciliation.accountsThatDisagree()).isEmpty();   // stored balances match the ledger
+```
+
+Other tests in the same class: opposite directions without deadlock, 40 customers paying one shop, the same idempotency key sent 10 times at once (one transfer), and a run as the restricted database role.
+
+## Gotchas
+- **Docker must be running**, locally and in CI. GitHub's Ubuntu runners have it.
+- **Starting a container per test class** is slow. Share one through a common configuration.
+- **`@Transactional` on a test class** rolls back each test, but then the code under test never commits, and concurrency tests can't see each other's data. MiniBank truncates tables before each test instead.
+- **Fixed sleeps make flaky tests.** Wait for futures or use a latch.
+
+## Production checklist
+- [ ] Repository and transaction tests use the same database engine and version as production
+- [ ] Migrations run in tests
+- [ ] At least one concurrency test per money-moving operation
+- [ ] The suite runs in CI on every push
+
+<KeyTakeaways items={[
+  "Real database for anything about SQL, locks or transactions.",
+  "One shared container; empty tables between tests.",
+  "Prove money safety with parallel tests and balance totals.",
+]} />
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "A lock-order bug only appears on PostgreSQL. Your tests use H2. What do you change?",
+    options: [
+      { label: "Run those tests on PostgreSQL with Testcontainers", description: "Test locking on the engine you run.", correct: true },
+      { label: "Add more H2 tests", description: "H2's locking differs, so they can't find the bug." }
+    ]
+  }
+]} />

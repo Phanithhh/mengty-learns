@@ -1,0 +1,144 @@
+---
+title: Payment states and timeouts
+description: A timeout is not a failure - model UNKNOWN as a real state, never resend blindly, and settle it with a status check or reconciliation.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: concept
+type: explanation
+level: intermediate
+tags: [banking, payments, state-machine, resilience, interview]
+tested_with:
+  java: "25.0.5 (Temurin)"
+cards:
+  - q: "Your call to a payment network times out. Did the payment fail?"
+    a: "You don't know. It may have succeeded. Mark it UNKNOWN and find out with a status check."
+  - q: "Why must an UNKNOWN payment never be sent again automatically?"
+    a: "If the first one succeeded, a resend pays twice. Only a status check or reconciliation may decide."
+  - q: "Which states are final in MiniBank's payment model?"
+    a: "FAILED and REVERSED. SUCCEEDED can still move to REVERSED."
+  - q: "How does a state machine help in code?"
+    a: "Every change goes through one method that refuses illegal moves, such as FAILED to SUCCEEDED."
+related:
+  - banking/idempotency-keys
+  - banking/reconciliation
+  - banking/khqr-and-bakong-overview
+sources:
+  - title: "microservices.io: Transactional outbox"
+    url: https://microservices.io/patterns/data/transactional-outbox.html
+  - title: "IETF draft: The Idempotency-Key HTTP header field"
+    url: https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/
+---
+
+## TL;DR
+A payment that leaves the bank moves through **CREATED → SENT → SUCCEEDED / FAILED**, with **UNKNOWN** when there is no answer.
+UNKNOWN is a real state: **never resend blindly**. Check the status, and let reconciliation catch the rest.
+
+## Intent
+<Intent>
+Never pay twice and never lose a payment when another system is slow or silent.
+</Intent>
+
+## Problem
+The bank sends a payment to a network and waits 10 seconds. Nothing comes back. Two tempting mistakes:
+- Mark it **failed** and refund the customer → if it actually went through, the money is gone twice.
+- **Resend** it → the recipient may be paid twice.
+
+## Solution
+
+| From | Allowed next |
+|---|---|
+| CREATED | SENT, FAILED |
+| SENT | SUCCEEDED, FAILED, UNKNOWN |
+| UNKNOWN | SUCCEEDED, FAILED (only by status check or reconciliation) |
+| SUCCEEDED | REVERSED |
+| FAILED, REVERSED | none: final |
+
+1. Write the payment as CREATED and hand it to an [outbox](/docs/spring/transactional) in the same transaction.
+2. Send with the partner's own idempotency or reference id, if it has one.
+3. On timeout → UNKNOWN. Schedule status checks with backoff.
+4. Reconcile with the partner's report daily; anything still UNKNOWN goes to operations.
+5. Tell the customer "processing", not "failed".
+
+## Real-world analogy
+<Analogy>
+You post a letter and hear nothing. You do not assume it was lost and post a second cheque. You call and ask whether it arrived.
+</Analogy>
+
+## ▶ Flow: watch it work
+<Flow
+  id="payment-states-and-timeouts"
+  title="A timeout that ends in success"
+  nodes={[
+    { id: 'hub', label: 'Payment hub', subtitle: 'Owns the state', icon: 'service', category: 'service', rank: 0, order: 0 },
+    { id: 'db', label: 'payment row', subtitle: 'CREATED', icon: 'db', category: 'data', rank: 1, order: 1 },
+    { id: 'net', label: 'Payment network', subtitle: 'Partner', icon: 'service', category: 'external', rank: 1, order: 0 },
+  ]}
+  steps={[
+    { edge: 'hub->net', title: 'Send', text: 'State SENT. The request carries a unique reference.', label: 'send' },
+    { edge: 'net->hub', title: 'No answer', text: 'Timeout after 10 seconds. The money may have moved.', kind: 'error', label: 'timeout' },
+    { edge: 'hub->db', title: 'Mark UNKNOWN', text: 'Not FAILED. No refund, no resend.', label: 'UNKNOWN' },
+    { edge: 'hub->net', title: 'Check status', text: 'Ask by reference, with backoff.', label: 'check' },
+    { edge: 'net->hub', title: 'It succeeded', text: 'The first send went through.', kind: 'response', label: 'success' },
+    { edge: 'hub->db', title: 'Mark SUCCEEDED', text: 'Legal move from UNKNOWN. Notify the customer.', label: 'SUCCEEDED' },
+  ]}
+/>
+
+## Code
+MiniBank's state machine (`PaymentStatus`):
+
+```java
+public enum PaymentStatus {
+    CREATED, SENT, UNKNOWN, SUCCEEDED, FAILED, REVERSED;
+
+    public Set<PaymentStatus> next() {
+        return switch (this) {
+            case CREATED -> Set.of(SENT, FAILED);
+            case SENT -> Set.of(SUCCEEDED, FAILED, UNKNOWN);
+            case UNKNOWN -> Set.of(SUCCEEDED, FAILED);   // only a status check or reconciliation decides
+            case SUCCEEDED -> Set.of(REVERSED);
+            case FAILED, REVERSED -> Set.of();
+        };
+    }
+
+    public PaymentStatus moveTo(PaymentStatus target) {
+        if (!next().contains(target)) throw new IllegalStateException("illegal change: " + this + " -> " + target);
+        return target;
+    }
+}
+```
+
+Tests: `aTimeoutCanStillEndInSuccess`, `anUnknownPaymentIsNeverSentAgain` (UNKNOWN → SENT is refused), `finalStatesStayFinal`.
+
+## When you DON'T need this
+Internal transfers inside one database commit or roll back at once; there is no UNKNOWN. The state machine is for anything that crosses a network to another party.
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "Illegal moves fail loudly in one place.",
+    "Customers see an honest 'processing' instead of a wrong 'failed'.",
+  ]}
+  cons={[
+    "Needs status-check jobs, backoff and an operations queue.",
+    "Some payments stay UNKNOWN until the daily report arrives.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'Reconciliation', href: '/docs/banking/reconciliation', summary: 'The daily safety net for payments that stay unknown.' },
+    { name: 'KHQR and Bakong overview', href: '/docs/banking/khqr-and-bakong-overview', summary: 'A real example: polling for status until the QR expires.' },
+  ]}
+/>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "A payment is UNKNOWN and the customer asks for their money back. What do you do first?",
+    options: [
+      { label: "Check its status with the partner, or wait for reconciliation", description: "Refund only once it is known to have failed.", correct: true },
+      { label: "Refund now and fix it later", description: "If it succeeded, the bank has paid twice." }
+    ]
+  }
+]} />

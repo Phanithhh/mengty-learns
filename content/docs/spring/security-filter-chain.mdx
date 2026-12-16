@@ -1,0 +1,151 @@
+---
+title: The Spring Security filter chain and JWT
+description: How a bearer token becomes an authenticated user with roles, the deny-by-default URL rules, and the difference between 401 and 403.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: concept
+type: explanation
+level: intermediate
+tags: [spring, security, jwt, oauth2, keycloak]
+tested_with:
+  spring-boot: "4.2.0"
+cards:
+  - q: "401 or 403: which means 'I don't know who you are'?"
+    a: "401 Unauthorized. 403 Forbidden means 'I know who you are, and you may not do this'."
+  - q: "What does a JWT resource server check on each request?"
+    a: "The signature against the issuer's public keys, the expiry, and the issuer. Then it maps claims to authorities."
+  - q: "Why end the URL rules with anyRequest().denyAll()?"
+    a: "A new endpoint someone forgot to secure is refused instead of open."
+  - q: "Why can CSRF protection be off in MiniBank's API?"
+    a: "It is stateless and uses bearer tokens in a header, not cookies, so a browser can't attach credentials by itself."
+related:
+  - security/authn-vs-authz
+  - spring/object-level-authorization
+  - banking/step-up-authentication
+sources:
+  - title: "Spring Security: Architecture"
+    url: https://docs.spring.io/spring-security/reference/servlet/architecture.html
+  - title: "Spring Security: OAuth 2.0 resource server JWT"
+    url: https://docs.spring.io/spring-security/reference/servlet/oauth2/resource-server/jwt.html
+  - title: "Spring Security: Authorize HTTP requests"
+    url: https://docs.spring.io/spring-security/reference/servlet/authorization/authorize-http-requests.html
+---
+
+## TL;DR
+Before your controller runs, a chain of **filters** checks the bearer token and the **URL rules**. No valid token: **401**. Valid token, wrong role: **403**.
+Deny by default, and map the identity provider's roles to Spring authorities yourself.
+
+## Intent
+<Intent>
+Make sure only the right kind of user reaches each endpoint, and that a forgotten endpoint is closed rather than open.
+</Intent>
+
+## Problem
+Tokens come from Keycloak with roles inside `realm_access.roles`. Spring doesn't read that claim by default. Without mapping, every role check fails, or worse, someone removes the checks "to make it work".
+
+## Solution
+1. Configure the app as an **OAuth 2.0 resource server** with the issuer URL.
+2. Map the roles claim to `ROLE_...` authorities.
+3. Write URL rules from most specific to least, ending in **`denyAll()`**.
+4. Add method rules (`@PreAuthorize`) where the URL isn't enough.
+5. Check **which object** in the service: [object-level authorization](/docs/spring/object-level-authorization).
+
+The concepts behind it are in [authentication vs authorization](/docs/security/authn-vs-authz).
+
+## Real-world analogy
+<Analogy>
+The bank's door guard checks your ID card is genuine and in date (401 if not), then the floor badge decides which floors you may enter (403 if not). Which safe deposit box you may open is decided at the counter.
+</Analogy>
+
+## ▶ Flow: watch it work
+<Flow
+  id="spring-security-filter-chain"
+  title="A bearer token through the filters"
+  variants={[
+    {
+      id: 'ok',
+      label: 'Allowed',
+      nodes: [
+        { id: 'app', label: 'Mobile app', subtitle: 'Bearer token', icon: 'user', category: 'client', rank: 0, order: 0 },
+        { id: 'jwt', label: 'JWT filter', subtitle: 'Signature, expiry', icon: 'gateway', category: 'edge', rank: 1, order: 0 },
+        { id: 'idp', label: 'Keycloak', subtitle: 'Public keys', icon: 'service', category: 'external', rank: 2, order: 1 },
+        { id: 'rules', label: 'URL rules', subtitle: 'hasRole', icon: 'gateway', category: 'edge', rank: 2, order: 0 },
+        { id: 'ctrl', label: 'Controller', subtitle: 'Runs', icon: 'class', category: 'service', rank: 3, order: 0 },
+      ],
+      steps: [
+        { edge: 'app->jwt', title: 'Send the token', text: 'Authorization: Bearer eyJ...', label: 'Bearer' },
+        { edge: 'jwt->idp', title: 'Get signing keys', text: 'Fetched once and cached, not per request.', label: 'JWKS' },
+        { edge: 'jwt->rules', title: 'Token valid', text: 'Roles are mapped to ROLE_CUSTOMER and so on.', label: 'authed' },
+        { edge: 'rules->ctrl', title: 'Role matches', text: '/api/v1/transfers needs CUSTOMER. Allowed.', label: 'allowed' },
+      ],
+    },
+    {
+      id: 'denied',
+      label: '401 and 403',
+      nodes: [
+        { id: 'app', label: 'Mobile app', subtitle: 'Bearer token', icon: 'user', category: 'client', rank: 0, order: 0 },
+        { id: 'jwt', label: 'JWT filter', subtitle: 'Signature, expiry', icon: 'gateway', category: 'edge', rank: 1, order: 0 },
+        { id: 'rules', label: 'URL rules', subtitle: 'hasRole', icon: 'gateway', category: 'edge', rank: 2, order: 0 },
+      ],
+      steps: [
+        { edge: 'app->jwt', title: 'Expired token', text: 'The signature is fine but the token expired.', label: 'Bearer' },
+        { edge: 'jwt->app', title: '401 Unauthorized', text: 'Unknown identity. The app should refresh the token.', kind: 'error', label: '401' },
+        { edge: 'jwt->rules', title: 'Valid, wrong role', text: 'A maker-only user calls /api/v1/transfers.', label: 'authed' },
+        { edge: 'rules->app', title: '403 Forbidden', text: 'Known identity, not allowed here.', kind: 'error', label: '403' },
+      ],
+    },
+  ]}
+/>
+
+## Code
+From the lab's `SecurityConfig`:
+
+```java
+http
+    .authorizeHttpRequests(auth -> auth
+        .requestMatchers("/actuator/health/**").permitAll()
+        .requestMatchers("/api/v1/accounts/**", "/api/v1/transfers/**").hasRole("CUSTOMER")
+        .requestMatchers("/api/v1/limit-changes/**").hasAnyRole("LIMIT_MAKER", "LIMIT_CHECKER")
+        .anyRequest().denyAll())                              // forgotten endpoints are closed
+    .oauth2ResourceServer(o -> o.jwt(jwt -> jwt.jwtAuthenticationConverter(converter())))
+    .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+    .csrf(csrf -> csrf.disable());                            // stateless bearer tokens, no cookies
+```
+
+`realmRoles` turns `realm_access.roles: ["CUSTOMER"]` into `ROLE_CUSTOMER`. `AccessMatrixTest` checks 24 role × endpoint pairs, including that a request with no token gets 401 and a wrong role gets 403.
+
+## When you DON'T need this
+Internal batch jobs with no HTTP endpoints don't need a filter chain. They still need a restricted database role.
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "Checks run before any business code.",
+    "Deny-by-default closes forgotten endpoints.",
+    "Stateless tokens scale across instances.",
+  ]}
+  cons={[
+    "A stolen token works until it expires: keep lifetimes short.",
+    "URL rules can't see which account is requested.",
+    "Claim mapping is easy to get wrong without tests.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'Object-level authorization', href: '/docs/spring/object-level-authorization', summary: 'The check URL rules cannot make: is this account yours?' },
+    { name: 'Step-up authentication', href: '/docs/banking/step-up-authentication', summary: 'Asking for a stronger login for large transfers.' },
+  ]}
+/>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "A developer adds GET /api/v1/reports and forgets to add a rule. What happens with anyRequest().denyAll()?",
+    options: [
+      { label: "Every call is refused until a rule is added", description: "Closed by default.", correct: true },
+      { label: "Anyone with a token can call it", description: "That is what anyRequest().authenticated() would allow." }
+    ]
+  }
+]} />

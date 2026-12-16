@@ -1,0 +1,105 @@
+---
+title: The connection pool
+description: How HikariCP lends database connections, what the timeout error means, and why slow work inside a transaction empties the pool.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: note
+type: how-to
+level: intermediate
+tags: [spring, hikaricp, postgresql, performance, production]
+tested_with:
+  spring-boot: "4.2.0"
+  postgresql: "18 (postgres:18-alpine)"
+cards:
+  - q: "Why use a connection pool?"
+    a: "Opening a database connection is slow. A pool keeps a few open and lends them to requests."
+  - q: "When does a request hold a pool connection in Spring?"
+    a: "For the whole @Transactional method, from the first database use until commit or rollback."
+  - q: "What does 'Connection is not available, request timed out after 30000ms' mean?"
+    a: "All connections were busy for the whole connectionTimeout. Look for long transactions, not a bigger pool first."
+  - q: "Is a bigger pool always faster?"
+    a: "No. The database has limited cores; too many connections compete and slow everyone. Several app instances multiply the total."
+related:
+  - spring/transactional
+  - java/debugging-stack-traces
+  - spring/jpa-fetching-n-plus-one
+sources:
+  - title: "HikariCP"
+    url: https://github.com/brettwooldridge/HikariCP
+---
+
+## TL;DR
+Spring Boot lends connections from a **HikariCP** pool. A transaction holds one until it ends.
+When all are busy, new requests wait, then fail. In the lab, 2 connections and a 500 ms timeout gave: *"request timed out after 508ms (total=2, active=2, idle=0, waiting=0)"*.
+
+<YouWillLearn items={[
+  "Read the pool timeout error",
+  "Find what holds connections",
+  "Size the pool for several app instances",
+]} />
+
+## Why it matters
+An empty pool turns a slow partner API into a full outage: every request waits, even the ones that never call the partner.
+
+## Mental model
+A pool is a small car park. Each transaction parks for its whole duration. Long stays fill it, and the queue at the gate grows.
+
+## Do it
+The lab test `aSlowTransactionEmptiesThePool` holds both connections and asks for a third:
+
+```java
+var config = new HikariConfig();
+config.setJdbcUrl(jdbcUrl());
+config.setMaximumPoolSize(2);
+config.setConnectionTimeout(500);
+try (var pool = new HikariDataSource(config);
+     var first = pool.getConnection(); var second = pool.getConnection()) {
+    assertThatThrownBy(pool::getConnection)
+            .isInstanceOf(SQLTransientConnectionException.class)
+            .hasMessageContaining("request timed out after");
+}
+```
+
+Real message: `HikariPool-4 - Connection is not available, request timed out after 508ms (total=2, active=2, idle=0, waiting=0)`.
+
+**Settings** (the first two are the lab's `application.yml`; leak detection is an optional extra, not set in the lab):
+
+```yaml
+spring:
+  datasource:
+    hikari:
+      maximum-pool-size: 10        # per app instance
+      connection-timeout: 3000     # fail fast instead of piling up for 30 s
+      leak-detection-threshold: 20000   # log a stack trace if a connection is held 20 s
+```
+
+**Sizing:** total connections = pool size × instances. 4 instances × 10 = 40, and PostgreSQL's `max_connections` (100 by default) must cover that plus admin tools and migrations.
+
+## Gotchas
+- **HTTP calls inside `@Transactional`** hold a connection while waiting. Call partners outside, using an outbox.
+- **`open-in-view: true`** keeps a connection for the whole request, including JSON writing.
+- **Leaked connections** (opened by hand, never closed) slowly empty the pool. Use try-with-resources.
+- **Raising the pool size** hides the slow transaction for a while, then moves the problem to the database.
+
+## Production checklist
+- [ ] Pool size × instances fits the database's limit
+- [ ] Short `connection-timeout`, so overload fails fast
+- [ ] Pool metrics (active, pending) on the dashboard
+- [ ] No remote calls inside transactions
+
+<KeyTakeaways items={[
+  "A transaction holds one pool connection until it ends.",
+  "The timeout error means 'all busy': find the long transaction.",
+  "Pool size × instances must fit the database.",
+]} />
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "The pool times out only when the SMS provider is slow. What is the likely cause?",
+    options: [
+      { label: "The SMS call happens inside a transaction, holding a connection while it waits", description: "Move it after commit via an outbox.", correct: true },
+      { label: "The pool is too small for normal traffic", description: "Then it would fail even when SMS is fast." }
+    ]
+  }
+]} />

@@ -1,0 +1,139 @@
+---
+title: equals, hashCode and records
+description: The equals/hashCode contract, the mutable-key bug that loses HashMap entries, and how records keep the contract for you.
+updated: "2026-12-15"
+verified: "2026-12-15"
+kind: note
+type: explanation
+level: intermediate
+tags: [java, equals, hashcode, records, interview]
+tested_with:
+  java: "25.0.5 (Temurin)"
+cards:
+  - q: "What is the core rule of the equals/hashCode contract?"
+    a: "If a.equals(b) is true, a.hashCode() must equal b.hashCode(). Equal hashes don't have to mean equal objects."
+  - q: "What happens if you override equals but not hashCode?"
+    a: "Two equal objects get different hashes, so HashSet keeps both and HashMap can't find entries by an equal key."
+  - q: "Why does changing a field of a HashMap key lose the entry?"
+    a: "The entry sits in the bucket for the old hash. Looking it up with the new value goes to a different bucket."
+  - q: "What does a Java record generate for you?"
+    a: "A constructor, accessors, and equals, hashCode and toString based on all components. Fields are final."
+related:
+  - java/collections-and-hashmap
+  - java/types-strings-and-equality
+  - java/money-with-bigdecimal
+sources:
+  - title: "Java SE 25 API: Object.equals and hashCode"
+    url: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html
+  - title: "JEP 395: Records"
+    url: https://openjdk.org/jeps/395
+  - title: "Java Language Specification SE 25, chapter 8: Classes (records)"
+    url: https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html
+---
+
+## TL;DR
+**Equal objects must have equal hash codes.** Break that and hash collections lose or duplicate entries.
+Use a **record** for values: it writes `equals` and `hashCode` from all fields and can't change after creation.
+
+<YouWillLearn items={[
+  "The contract in one sentence",
+  "Two tested bugs: missing hashCode and a mutable key",
+  "When a record is right and when a class is",
+]} />
+
+## Why it matters
+A key that changes after `put` makes an entry unreachable but still in memory. The program doesn't fail; the data just goes missing.
+
+## Mental model
+`hashCode` chooses the bucket and `equals` picks the entry ([how HashMap works](/docs/java/collections-and-hashmap)).
+Both must read the same fields, and those fields must not change while the object is a key.
+
+## Do it
+**Bug 1: `equals` without `hashCode`.** Tested in `JavaLessonsTest`:
+
+```java
+static final class OnlyEquals {
+    final String number;
+    OnlyEquals(String number) { this.number = number; }
+    @Override public boolean equals(Object o) { return o instanceof OnlyEquals k && k.number.equals(number); }
+    // no hashCode(): breaks the contract
+}
+
+assertThat(new OnlyEquals("1")).isEqualTo(new OnlyEquals("1"));
+assertThat(new OnlyEquals("1").hashCode()).isNotEqualTo(new OnlyEquals("1").hashCode());
+```
+
+**Bug 2: a key that changes.** The entry stays in the map, but nobody can find it:
+
+```java
+Map<MutableKey, String> owners = new HashMap<>();
+MutableKey key = new MutableKey("001");
+owners.put(key, "dara");
+key.number = "002";
+
+assertThat(owners.get(key)).isNull();                    // looks in the bucket for "002"
+assertThat(owners.get(new MutableKey("001"))).isNull();  // right bucket, but equals now fails
+assertThat(owners).hasSize(1);                           // still inside
+```
+
+**The fix: a record**, with validation in the compact constructor:
+
+```java
+record AccountNumber(String value) {
+    AccountNumber {
+        if (!value.matches("\\d{3}-\\d{3}")) throw new IllegalArgumentException("bad account number");
+    }
+}
+
+Set<AccountNumber> set = new HashSet<>();
+set.add(new AccountNumber("000-001"));
+set.add(new AccountNumber("000-001"));
+assertThat(set).hasSize(1);
+```
+
+## Record or class?
+
+| Use a record when | Use a class when |
+|---|---|
+| The object *is* its values: `Money`, `AccountNumber`, a request body | The object has an identity that outlives its values: an `Account` |
+| It never changes | Its state changes through methods with rules (`debit`, `credit`) |
+| Equality means "same values" | Equality means "same id", or isn't needed |
+
+In MiniBank, `Money` is a record and `Account` is a JPA entity class. Entities should not base `equals` on fields that change.
+
+## Gotchas
+- **Records are shallowly immutable.** A record holding a `List` can still have its list changed; copy it with `List.copyOf` in the constructor.
+- **`BigDecimal` fields compare scale.** Normalise in the constructor, as `Money` does, or `10.0` and `10.00` differ.
+- **Use `instanceof` with a pattern in `equals`**, not `getClass()`, unless subclasses must never be equal.
+- **IDE-generated methods drift.** Add a field and forget to regenerate. Records can't drift.
+
+## Production checklist
+- [ ] Every class used as a map key or set member is a record or has both methods
+- [ ] Keys are immutable
+- [ ] Value types validate themselves in the constructor
+- [ ] A test puts two equal values in a `HashSet` and expects size 1
+
+<KeyTakeaways items={[
+  "equals and hashCode must agree and read the same fields.",
+  "Never change a key while it is inside a hash collection.",
+  "Records give correct, immutable value types for free.",
+]} />
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "A class overrides equals but not hashCode. You add two equal instances to a HashSet. What is its size?",
+    options: [
+      { label: "Usually 2", description: "Different hashes put them in different buckets, so equals is never called.", correct: true },
+      { label: "Always 1", description: "That needs matching hash codes." },
+      { label: "It throws an exception", description: "Nothing checks the contract at runtime." }
+    ]
+  },
+  {
+    question: "Which type should be a record in a banking app?",
+    options: [
+      { label: "Money(amount, currency)", description: "A value: equal amounts in the same currency are interchangeable.", correct: true },
+      { label: "Account with a changing balance", description: "It has identity and changing state with rules." }
+    ]
+  }
+]} />
