@@ -1,0 +1,296 @@
+---
+title: "Interview plan: from HR call to offer"
+description: "A stage-by-stage plan for tech interviews as they often run in Cambodia: the HR screen, the technical round, the common questions, English under pressure, and the salary talk."
+kind: note
+type: how-to
+level: beginner
+tags: [career, interviews, behavioural, salary, english, cambodia]
+updated: "2026-12-16"
+status: stable
+cards:
+  - q: "What should you ask in the first HR call to plan your preparation?"
+    a: "Ask what the stages are, who you will meet, whether there is a test, and which language the interview will be in."
+  - q: "What shape should your answer to 'Tell me about yourself' have?"
+    a: "Present, past, future: what you do now, one or two proofs from the past, and why this role is the next step. Keep it to 60 to 90 seconds."
+  - q: "How do you answer 'What is your weakness?' well?"
+    a: "Name a real, non-critical weakness, show what you are doing about it, and give evidence that it is improving."
+  - q: "How should you answer 'What are your salary expectations?'"
+    a: "Give a researched range for the role, anchored at the level you want, and say it depends on the full package. Ask whether the figure is gross or net."
+  - q: "What is the safest move when you do not know a technical answer?"
+    a: "Say so, explain how you would find out, and reason out loud from what you do know."
+related:
+  - career/interview-loop
+  - career/behavioral-star
+  - career/story-bank
+  - career/negotiating-an-offer
+  - career/java-backend-interview
+  - english/top-20-mistakes
+sources:
+  - title: "Tech Interview Handbook: Behavioural Interview"
+    url: https://www.techinterviewhandbook.org/behavioral-interview/
+  - title: "Tech Interview Handbook: Negotiation"
+    url: https://www.techinterviewhandbook.org/negotiation/
+  - title: "Robert Half: How to answer 'What is your expected salary?'"
+    url: https://www.roberthalf.com/us/en/insights/career-development/how-to-answer-whats-your-expected-salary
+  - title: "Coursera: How to answer salary expectations questions"
+    url: https://www.coursera.org/articles/how-to-answer-salary-expectations
+  - title: "Phnom Penh Post: Preparing for the big job hunt"
+    url: https://www.phnompenhpost.com/post-plus/preparing-big-job-hunt
+  - title: "WageIndicator Cambodia: Contracts and dismissals"
+    url: https://wageindicator.org/en-kh/work-in-cambodia/labour-law/contracts-and-dismissals
+---
+
+## TL;DR
+
+Treat every interview as a few separate conversations. HR checks fit, communication, and salary range. The technical team checks whether you can do the work. A manager checks whether they want you on the team. Prepare for each one on its own: a 90-second introduction and ten stories for HR, role skills and thinking out loud for the technical team, and a researched salary range before anyone asks.
+
+## You will learn
+
+<YouWillLearn
+  items={[
+    "Recognise the common interview shapes and plan for each stage",
+    "Prepare answers to the questions almost every HR round asks",
+    "Stay clear in English when you are nervous or stuck",
+    "Talk about salary with a researched range and simple scripts",
+  ]}
+/>
+
+## 1. How the process often runs
+
+There is no single process. The shapes below are common in Cambodian tech hiring, from banks to software houses, but each company differs. In the first call, ask HR directly: *"Could you tell me the stages of the process and who I will meet?"*
+
+| Shape | What happens | Where you often see it |
+|---|---|---|
+| **Step by step** | HR screen, then a technical interview or test, then a manager or director, then the offer | Banks, larger companies, regional firms |
+| **Combined panel** | HR and a tech lead interview you in the same session | Smaller companies and startups |
+| **Test first** | A written test, online coding test, or take-home before any interview | Companies with many applicants |
+
+<OnePicture
+  id="career-interview-plan-stages"
+  title="The usual path from application to offer"
+  caption="Each stage asks a different question. Prepare for the question, not only the stage name."
+  nodes={[
+    { id: 'hr', label: 'HR screen', subtitle: 'Fit and range', category: 'client', rank: 0, order: 0 },
+    { id: 'tech', label: 'Technical', subtitle: 'Can you do it', category: 'service', rank: 1, order: 0 },
+    { id: 'mgr', label: 'Manager', subtitle: 'Team fit', category: 'service', rank: 2, order: 0 },
+    { id: 'offer', label: 'Offer', subtitle: 'Negotiate', category: 'concrete', rank: 3, order: 0 },
+  ]}
+  edges={[
+    { from: 'hr', to: 'tech', kind: 'request' },
+    { from: 'tech', to: 'mgr', kind: 'request' },
+    { from: 'mgr', to: 'offer', kind: 'request' },
+  ]}
+/>
+
+Things to expect locally:
+
+- **Language.** Interviews may be in Khmer, English, or both. Foreign-owned companies and regional banks often run the technical round in English. Prepare your key answers in both languages.
+- **Documents.** Some employers ask for certificates, ID, or a police record at the interview or before the offer. Keep scanned copies ready.
+- **Banks.** Expect extra steps: a reference check, background screening, and sometimes a written test on general knowledge or English.
+- **Probation.** Most offers start with a probation period. Ask how long it is and what changes after it. The Labour Law sets limits, so check the WageIndicator summary in the sources if a period looks long.
+
+## 2. What each stage is really asking
+
+| Stage | The real question | Prepare |
+|---|---|---|
+| HR screen | Can you communicate, is your range possible, will you stay? | Introduction, why this company, why you are moving, salary range |
+| Technical | Can you do this job next month? | Role fundamentals, one project told in depth, thinking out loud |
+| Manager | Will you work well with us and grow? | Stories about conflict, failure, ownership, learning |
+| Director or final | Do we trust you with this? | Short, calm answers and good questions about the business |
+
+In a combined panel, HR and technical questions alternate. That is normal. Answer the person who asked, and keep technical answers simple enough for HR to follow.
+
+## 3. The HR questions to prepare
+
+These come up in almost every HR round. Prepare a shape for each answer, not a script. Your story bank from [Build a 10-story bank](/docs/career/story-bank) covers most of them.
+
+### Tell me about yourself
+
+Use **present, past, future**, in 60 to 90 seconds.
+
+<Template
+  title="Introduction shape (replace every bracket)"
+  text={"Present: I am a [role] at [type of company], where I work on [main system or area].\nPast: Before that, I [one proof: a project, a result, a skill]. For example, I [specific result with a number if you have one].\nFuture: I am looking for a role where I can [what this job offers], and that is why this position at [company] interests me."}
+/>
+
+Do not tell your life story. Do not start from school unless you are a fresh graduate.
+
+### The rest of the common list
+
+| Question | Good shape | Avoid |
+|---|---|---|
+| Why do you want to work here? | One fact about the company, one link to your skills, one link to your goals | Generic praise that fits any company |
+| Why are you leaving your current job? | What you are moving **toward**: scope, learning, domain | Complaining about your manager or pay |
+| What are your strengths? | Two strengths, each with one short example | A list of adjectives with no proof |
+| What is your weakness? | A real, non-critical weakness, what you do about it, evidence it is improving | "I work too hard", or a weakness central to the job |
+| Where do you see yourself in five years? | Deeper skill in this area, more responsibility, still learning | "In your chair", or a different career |
+| Tell me about a conflict / failure / pressure | A STAR story from your bank with a reflection | Stories where you did nothing wrong and learned nothing |
+| Why should we hire you? | Match three needs from the job post to three proofs | Repeating your CV |
+| How do you handle a mistake? | A real mistake, how you limited damage, what changed after | Saying you never make mistakes |
+| What are your salary expectations? | See section 6 | A single number with no research |
+| When can you start? | Your real notice period, stated plainly | Promising to leave without notice |
+| Do you have any questions for us? | Two or three prepared questions (below) | "No" |
+
+**Weakness example.** *"My weakness is public speaking in English. In meetings I used to stay quiet even when I had a point. Now I prepare two sentences before each meeting and I practise explaining my work out loud each week. Last month I presented a design review to my team for the first time."* This is honest, it is not central to a developer job, and it shows a plan.
+
+### Questions to ask them
+
+- "What would success look like in the first three months?"
+- "What does a normal week look like for this team?"
+- "How are code reviews and releases done here?"
+- "What is the biggest technical challenge the team has now?"
+- "What are the next steps, and when can I expect to hear back?"
+
+## 4. The technical round
+
+Read the page for your target role first: [Java backend](/docs/career/java-backend-interview), [DevOps and SRE](/docs/career/devops-sre-interview), [Frontend](/docs/career/frontend-interview), or [Security](/docs/career/security-engineer-interview). Then prepare these three things:
+
+1. **One project told in depth.** What it did, your part, one hard decision, one thing that broke, and what you would change. Interviewers often go five questions deep on one project.
+2. **Fundamentals for the role.** For a backend role: SQL joins and indexes, transactions, HTTP and REST, how your framework handles a request, and testing.
+3. **Thinking out loud.** Say what you are trying, why, and what you will check. See [Think aloud](/docs/career/think-aloud).
+
+When you do not know something, say so and keep going:
+
+- *"I have not used that directly. From what I know about X, I would expect... Is that close?"*
+- *"I do not remember the exact syntax, but the idea is... I would check the documentation for the details."*
+
+An honest "I do not know, here is how I would find out" beats a confident wrong answer. Interviewers check with follow-up questions.
+
+## 5. English under pressure
+
+You do not need perfect English. You need clear English. Short sentences, one idea each, are easier to say and easier to follow.
+
+**Phrases that buy time and keep you clear:**
+
+| Situation | Say |
+|---|---|
+| You need a moment | "That is a good question. Let me think for a second." |
+| You did not understand | "Sorry, could you repeat the question?" / "Do you mean X or Y?" |
+| You want to check scope | "Should I focus on the design or on the code?" |
+| You made a mistake | "Let me correct that. What I meant is..." |
+| You want to structure | "There are two parts to this. First... Second..." |
+| You are finishing | "So, in short, ..." |
+
+**How to practise in two weeks:**
+
+1. Write your introduction and five key stories. Read them aloud until you no longer need the paper.
+2. Record yourself on your phone answering three questions a day. Listen once and fix one thing.
+3. Do at least two mock interviews with a friend or mentor, in English, with a timer.
+4. Check the common errors in [Top 20 mistakes](/docs/english/top-20-mistakes), especially tenses when you tell past stories.
+
+Speak slower than feels natural. Nervous speakers rush, and rushing causes more mistakes than grammar does.
+
+## 6. Talking about salary
+
+### Before anyone asks
+
+- **Research a range.** Use job posts that list salaries, ask friends and seniors in similar roles, and ask recruiters what the market pays for this role and level. In Cambodia, tech salaries are usually quoted in US dollars per month.
+- **Set three numbers for yourself:** the figure you want, a fair middle, and your walk-away minimum. Never say the walk-away number aloud.
+- **Know gross and net.** Ask whether a figure is before or after salary tax and NSSF contributions. The same number can mean very different take-home pay.
+
+### When HR asks early
+
+You can give a range or ask for theirs first. Both are acceptable.
+
+- **Ask first:** *"Could you share the budget range for this position? I want to make sure we are aligned."*
+- **Give a range:** *"Based on my research for this role and my experience in [area], I am looking for [low] to [high] USD per month, depending on the full package."*
+
+Put your target near the **bottom** of the range you say. Offers usually land near the lower number.
+
+**If they ask your current salary**, you can answer honestly or redirect: *"I would prefer to focus on the value of this role. My expectation for this position is [range]."*
+
+### After the offer
+
+1. **Thank them and ask for it in writing.** *"Thank you, I am excited about this. Could you send the details in writing so I can review them?"*
+2. **Look at the whole package.** Base salary, bonus, insurance, annual leave, training budget, probation length and pay, working hours, and remote days.
+3. **Ask once, with a reason.** *"I am very interested. Based on [market data, another offer, or the scope of the role], would it be possible to move the base to [number]?"*
+4. **If base cannot move, ask for something else:** a salary review after probation, a training budget, or a later start date.
+5. **Accept in writing** only when everything you agreed is written down.
+
+More detail is in [Negotiating an offer](/docs/career/negotiating-an-offer).
+
+## 7. Confidence comes from preparation
+
+Confidence is mostly rehearsal. If you have said an answer aloud five times, you will not freeze on it.
+
+- **The day before:** reread the job post, your CV, your introduction, and your three best stories. Prepare clothes, documents, and the route or the video link.
+- **One hour before:** test the camera and microphone for an online interview. Arrive 10 to 15 minutes early for an in-person one.
+- **In the room:** greet politely, sit up, and take one slow breath before each answer. A short pause looks thoughtful, not weak.
+- **After a bad answer:** let it go. One weak answer rarely decides the result. Recovering calmly is itself a good signal.
+
+### After the interview
+
+Send a short thank-you message the same day.
+
+<Template
+  title="Thank-you message"
+  text={"Subject: Thank you for the interview, [role]\n\nDear [name],\n\nThank you for your time today. I enjoyed learning about [one specific thing they told you]. Our conversation made me more interested in the role, especially [one point].\n\nPlease let me know if you need anything else from me.\n\nBest regards,\n[Your name]"}
+/>
+
+Then write down every question you were asked. That list becomes your best study material for the next interview.
+
+## Gotchas
+
+- **Memorised scripts.** They sound flat and break at the first follow-up. Learn the shape, not the words.
+- **Speaking badly of a past employer.** HR hears it as how you will talk about them later.
+- **Saying a salary number before research.** A number said early is hard to raise later.
+- **Answering a question you did not understand.** Ask to repeat. It is normal, in any language.
+- **Forgetting the HR person in a combined panel.** If your technical answer loses them, add one plain sentence about what it means for the business.
+
+## Key takeaways
+
+<KeyTakeaways
+  items={[
+    "Ask HR for the stages first, then prepare for what each stage is really asking.",
+    "Prepare answer shapes and real stories, not word-for-word scripts.",
+    "Clear, slow, simple English beats complex English said in a rush.",
+    "Research a salary range before the first call, and ask whether figures are gross or net.",
+    "Get every offer detail in writing before you accept.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "HR asks 'Tell me about yourself' in the first call. Which answer is best?",
+    options: [
+      { label: "What you do now, one proof from the past, and why this role is next, in about 90 seconds", description: "Short, relevant, and it leads naturally into the interview.", correct: true },
+      { label: "Your life from school to today", description: "Too long, and most of it is not relevant to the role." },
+      { label: "Reading your CV aloud", description: "They already have it. They want to hear how you connect it to this job." }
+    ]
+  },
+  {
+    question: "Which weakness answer is strongest for a backend developer role?",
+    options: [
+      { label: "A real but non-critical weakness, with what you do about it and evidence of progress", description: "Honest and shows self-awareness and a plan.", correct: true },
+      { label: "I am a perfectionist and work too hard", description: "Interviewers hear this often and read it as avoiding the question." },
+      { label: "I am not good at writing code", description: "Too central to the job, and there is no plan attached." }
+    ]
+  },
+  {
+    question: "HR asks for your salary expectation before you have an offer. What is a good response?",
+    options: [
+      { label: "Ask their budget range, or give a researched range with your target near the bottom", description: "Both keep you anchored to market data and leave room to negotiate.", correct: true },
+      { label: "Say any number is fine", description: "This removes your leverage and often leads to a low offer." },
+      { label: "Give your walk-away minimum", description: "The offer will rarely go above the number you name." }
+    ]
+  },
+  {
+    question: "In the technical round you are asked about a tool you have never used. What should you do?",
+    options: [
+      { label: "Say you have not used it, then reason from related knowledge out loud", description: "Honest, and it still shows how you think.", correct: true },
+      { label: "Pretend you have used it", description: "Follow-up questions will expose it and damage trust." },
+      { label: "Stay silent until they move on", description: "Silence gives the interviewer no evidence at all." }
+    ]
+  }
+]} />
+
+## Sources
+
+- [Tech Interview Handbook: Behavioural Interview](https://www.techinterviewhandbook.org/behavioral-interview/)
+- [Tech Interview Handbook: Negotiation](https://www.techinterviewhandbook.org/negotiation/)
+- [Robert Half: How to answer 'What is your expected salary?'](https://www.roberthalf.com/us/en/insights/career-development/how-to-answer-whats-your-expected-salary)
+- [Coursera: How to answer salary expectations questions](https://www.coursera.org/articles/how-to-answer-salary-expectations)
+- [Phnom Penh Post: Preparing for the big job hunt](https://www.phnompenhpost.com/post-plus/preparing-big-job-hunt)
+- [WageIndicator Cambodia: Contracts and dismissals](https://wageindicator.org/en-kh/work-in-cambodia/labour-law/contracts-and-dismissals)
