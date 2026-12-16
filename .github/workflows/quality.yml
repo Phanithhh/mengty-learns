@@ -12,8 +12,6 @@ permissions:
 jobs:
   quality:
     runs-on: ubuntu-latest
-    env:
-      WRANGLER_SEND_METRICS: 'false'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -27,17 +25,16 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Runs `pnpm build` (next build + static-route gate), then bundles the Worker
-      - run: pnpm exec opennextjs-cloudflare build
+      # next build + service worker + static-route gate
+      - run: pnpm build
 
       - name: Install Playwright Chromium
         run: pnpm exec playwright install chromium --with-deps
 
-      # Lighthouse and axe run against the Worker in wrangler dev (same
-      # runtime as production), not against plain files.
-      - name: Lighthouse CI and axe against the Worker preview
+      # Lighthouse and axe run against the production server (next start).
+      - name: Lighthouse CI and axe against next start
         run: |
-          pnpm exec opennextjs-cloudflare preview --port 8787 > preview.log 2>&1 &
+          pnpm exec next start -p 8787 > preview.log 2>&1 &
           SERVER_PID=$!
           trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
 
