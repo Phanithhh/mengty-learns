@@ -1,13 +1,14 @@
 ---
 title: Clean Architecture
-description: How Robert C. Martin's Clean Architecture separates Entities, Use Cases, Interface Adapters, and Frameworks using the Dependency Rule.
-updated: "2026-11-26"
+description: Robert C. Martin's Clean Architecture splits Entities, Use Cases, Interface Adapters and Frameworks, and lets dependencies point only inward.
+updated: "2026-12-16"
 verified: "2026-11-26"
 kind: concept
 type: explanation
 level: intermediate
-tags: [architecture, clean-architecture, dependency-rule, solid, typescript]
+tags: [architecture, clean-architecture, dependency-rule, solid, java, typescript, interview]
 tested_with:
+  java: "25"
   typescript: "7.0.2"
 cards:
   - q: "What is the Dependency Rule in Clean Architecture?"
@@ -25,10 +26,85 @@ related:
 sources:
   - title: "Robert C. Martin: The Clean Architecture"
     url: https://blog.cleancoder.com/uncle-bob/2012/08/13/the-clean-architecture.html
+  - title: "Robert C. Martin: Clean Architecture (Prentice Hall, 2017)"
+    url: https://www.informit.com/store/clean-architecture-a-craftsmans-guide-to-software-structure-9780134494166
 ---
 
 ## TL;DR
 **Clean Architecture** divides software into four concentric circles—**Entities**, **Use Cases**, **Interface Adapters**, and **Frameworks & Drivers**—governed by one strict **Dependency Rule**: source-code dependencies point only inward, and outer-ring calls cross boundaries via Input/Output Port interfaces.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Dependency Rule** | A design rule that source-code dependencies may point only inward, so that inner circles never know names from outer circles | Martin, *The Clean Architecture* (2012) |
+| **Entity** | An object or set of functions that holds enterprise-wide business rules, so that many applications can reuse them | Martin (2012) |
+| **Use case (interactor)** | A class that runs one application-specific workflow by directing entities, so that the workflow does not depend on UI or database | Martin (2012) |
+| **Interface adapter** | Code that converts data between the format of use cases and the format of an outside agency (web, SQL), so that neither side sees the other's types | Martin (2012) |
+| **Input / output port** | An interface owned by the use case circle that outer code calls or implements, so that control can flow outward while dependencies point inward | Martin, *Clean Architecture* (2017) |
+
+## Example first: open an account with an output port
+
+`OpenAccountInteractor` is the use case. It reads a plain request model and pushes a plain response model to an
+**output port**. The REST presenter outside implements that port, so the use case never imports Spring or JSON.
+
+```java
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+
+// Use case circle: request/response models and both ports.
+record OpenAccountRequest(String customerId, BigDecimal firstDeposit) {}
+record OpenAccountResponse(String accountId, BigDecimal balance) {}
+
+interface OpenAccountInput {
+    void open(OpenAccountRequest request);
+}
+
+interface OpenAccountOutput {
+    void opened(OpenAccountResponse response);
+    void refused(String reason);
+}
+
+interface AccountGateway {
+    String create(String customerId, BigDecimal balance);
+}
+
+class OpenAccountInteractor implements OpenAccountInput {
+    private static final BigDecimal MINIMUM = new BigDecimal("10.00");
+    private final AccountGateway gateway;
+    private final OpenAccountOutput output;
+
+    OpenAccountInteractor(AccountGateway gateway, OpenAccountOutput output) {
+        this.gateway = gateway;
+        this.output = output;
+    }
+
+    @Override
+    public void open(OpenAccountRequest request) {
+        if (request.firstDeposit().compareTo(MINIMUM) < 0) {
+            output.refused("first deposit below " + MINIMUM);
+            return;
+        }
+        String id = gateway.create(request.customerId(), request.firstDeposit());
+        output.opened(new OpenAccountResponse(id, request.firstDeposit()));
+    }
+}
+
+// Interface adapters circle: the presenter turns the response into what the web layer shows.
+class OpenAccountPresenter implements OpenAccountOutput {
+    final List<String> view = new ArrayList<>();
+
+    @Override
+    public void opened(OpenAccountResponse response) { view.add("201 " + response.accountId()); }
+
+    @Override
+    public void refused(String reason) { view.add("422 " + reason); }
+}
+```
+
+Control flows out (interactor → presenter), but the source dependency points in (presenter → `OpenAccountOutput`).
+The rest of this page shows the same circles on an Order service in TypeScript.
 
 ## Intent
 <Intent>
@@ -215,6 +291,43 @@ export class PlaceOrderInteractor {
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Clean Architecture is Robert Martin's version of the inward rule: entities, then use cases, then interface adapters, then frameworks, and source code may only depend inward. It keeps business rules free of Spring, JPA and the web, so they are testable and outlive the framework. For opening an account, the use case checks the minimum deposit and calls an output port; a presenter outside turns that into HTTP 201 or 422. The cost is a lot of ports, models and mapping, so in most Spring services I keep the rule but drop presenters."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Four circles, dependencies point in." | "The circles are a sketch; Martin says you may need more or fewer. The Dependency Rule is the part that matters." |
+| "Use cases return entities to the controller." | "Plain request and response models cross the boundary. Entities and JPA rows stay inside or outside." |
+| "Always use input and output ports." | "Output ports earn their place when one use case serves many UIs. With one REST caller I return a response model and skip the presenter." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Clean vs hexagonal? | Same Dependency Rule. Clean adds named circles (entities vs use cases) and the presenter / output-port idea. |
+| Is Spring allowed in the use case circle? | Strictly no. In practice many teams allow `@Service` and `@Transactional` there and keep JPA and web types out. |
+| How do you keep the rule over time? | Separate Maven modules, or ArchUnit tests that fail when an inner package imports an outer one. |
+
+## Practice: solve it, then explain it
+
+**Problem.** Your `TransferInteractor` returns `ResponseEntity<TransferDto>` and catches `DataIntegrityViolationException` to return 409.
+
+1. Name the two Dependency Rule breaks.
+2. Rewrite the boundary in words.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. `ResponseEntity` is a web framework type in the use case circle. `DataIntegrityViolationException` is a Spring Data type from the database circle.
+2. The gateway adapter catches the database error and throws a domain error such as `DuplicateTransfer` (or returns a result). The interactor returns a plain `TransferResult`. The controller or presenter maps `DuplicateTransfer` to 409 and success to 201.
+
+**Say it:** "Errors are translated at each boundary: the gateway turns SQL errors into domain errors, and the controller turns domain errors into HTTP codes."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
@@ -232,8 +345,17 @@ export class PlaceOrderInteractor {
       { label: "Raw SQL query builders", description: "SQL belongs strictly in the outer Infrastructure/Gateway implementation." },
       { label: "HTTP headers and cookies", description: "HTTP details stop at the Controller in Interface Adapters." }
     ]
+  },
+  {
+    question: "Does Clean Architecture require exactly four circles?",
+    options: [
+      { label: "No; the circles are a sketch, and only the Dependency Rule must hold", description: "Right. Martin's post says you may need more than four; dependencies must still point inward.", correct: true },
+      { label: "Yes; fewer or more circles breaks the pattern", description: "Wrong. The count is not the rule; the direction of dependencies is." },
+      { label: "Yes, and each circle must be its own microservice", description: "Wrong. Circles are source-code boundaries inside one deployable, not network boundaries." }
+    ]
   }
 ]} />
 
 ## Sources
 - [Robert C. Martin: The Clean Architecture](https://blog.cleancoder.com/uncle-bob/2012/08/13/the-clean-architecture.html)
+- [Robert C. Martin: *Clean Architecture* (Prentice Hall, 2017)](https://www.informit.com/store/clean-architecture-a-craftsmans-guide-to-software-structure-9780134494166)

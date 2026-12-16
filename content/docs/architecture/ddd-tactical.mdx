@@ -1,13 +1,14 @@
 ---
 title: "DDD Tactical Patterns: Entities, Value Objects, Aggregates"
-description: Model rich domain rules using Entities, Value Objects, Aggregates, Repositories, and Domain Events on the shared Order service.
-updated: "2026-11-27"
+description: Entities, Value Objects, Aggregates, Repositories and Domain Events, plus Vernon's four aggregate rules, on a Java bank account.
+updated: "2026-12-16"
 verified: "2026-11-27"
 kind: concept
 type: explanation
 level: intermediate
-tags: [architecture, ddd, aggregate, entity, value-object, typescript]
+tags: [architecture, ddd, aggregate, entity, value-object, java, typescript, interview]
 tested_with:
+  java: "25"
   typescript: "7.0.2"
 cards:
   - q: "What is the difference between an Entity and a Value Object?"
@@ -16,13 +17,18 @@ cards:
     a: "It acts as the single consistency boundary that enforces business invariants across itself and its child entities, and is the only object external code may reference or load via a Repository."
   - q: "How should two different Aggregates communicate?"
     a: "By referencing each other's ID (not object graph) and reacting asynchronously to Domain Events, rather than mutating both in one giant transaction."
-  - q: "Why does a Repository exist only for Aggregate Roots?"
-    a: "Loading or saving child entities (like OrderLine) directly would bypass the Aggregate Root's invariant checks."
+  - q: "What are Vernon's four rules of aggregate design?"
+    a: "Model true invariants inside the boundary; keep aggregates small; reference other aggregates by ID; change one aggregate per transaction and use eventual consistency between them."
 related:
   - architecture/hexagonal
   - architecture/clean
-  - architecture/compare-styles
+  - architecture/ddd-essentials
+  - banking/safe-money-transfer
 sources:
+  - title: "Eric Evans: Domain-Driven Design Reference (2015)"
+    url: https://www.domainlanguage.com/ddd/reference/
+  - title: "Vaughn Vernon: Effective Aggregate Design (2011)"
+    url: https://www.dddcommunity.org/library/vernon_2011/
   - title: "Martin Fowler: EvansClassification (Entity, Value Object, Service)"
     url: https://martinfowler.com/bliki/EvansClassification.html
   - title: "Martin Fowler: DDD_Aggregate"
@@ -31,6 +37,97 @@ sources:
 
 ## TL;DR
 Tactical DDD puts business invariants inside the domain model instead of anemic service scripts: **Value Objects** (`Money`) are immutable, **Entities** (`Order`) have identity, **Aggregates** guard consistency boundaries, **Repositories** persist whole aggregates, and **Domain Events** (`OrderPlaced`) announce state changes.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Entity** | A domain object defined by its identity, not its attributes, so that it can be tracked while its state changes | Evans, *DDD Reference* |
+| **Value Object** | A domain object with no identity that is equal by its attributes and is immutable, so that it can be shared and replaced safely | Evans, *DDD Reference* |
+| **Aggregate** | A cluster of entities and value objects treated as one unit for changes, with one root, so that its invariants hold after every transaction | Evans, *DDD Reference*; Fowler, *DDD_Aggregate* |
+| **Aggregate root** | The one entity of an aggregate that outside code may hold a reference to, so that every change passes its checks | Evans, *DDD Reference* |
+| **Repository** | An object that loads and saves whole aggregates as if they were in a collection, so that the domain does not see SQL | Evans, *DDD Reference* |
+| **Domain event** | An object that records something that happened in the domain that experts care about, so that other parts can react | Evans, *DDD Reference* |
+
+## Example first: a bank account aggregate
+
+`Money` is a value object. `Account` is an entity and the aggregate root: it refuses an overdraft and records a `MoneyWithdrawn` event.
+A `Transfer` holds the two account **IDs**, not the `Account` objects.
+
+```java
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+// Value object: no identity, immutable, equal by value (records give equals/hashCode).
+record Money(BigDecimal amount, String currency) {
+    Money {
+        if (amount.signum() < 0) throw new IllegalArgumentException("negative money");
+        amount = amount.setScale(2);
+    }
+
+    Money minus(Money other) {
+        if (!currency.equals(other.currency)) throw new IllegalArgumentException("currency mismatch");
+        return new Money(amount.subtract(other.amount), currency);
+    }
+
+    boolean lessThan(Money other) {
+        return amount.compareTo(other.amount) < 0;
+    }
+}
+
+// Domain event: something that happened, in past tense.
+record MoneyWithdrawn(UUID accountId, Money amount) {}
+
+// Entity and aggregate root: identity plus the invariant "no overdraft".
+final class Account {
+    private final UUID id;
+    private Money balance;
+    private final List<Object> events = new ArrayList<>();
+
+    Account(UUID id, Money openingBalance) {
+        this.id = id;
+        this.balance = openingBalance;
+    }
+
+    void withdraw(Money amount) {
+        if (balance.lessThan(amount)) throw new IllegalStateException("overdraft not allowed");
+        balance = balance.minus(amount);
+        events.add(new MoneyWithdrawn(id, amount));
+    }
+
+    UUID id() { return id; }
+    Money balance() { return balance; }
+    List<Object> pullEvents() {
+        List<Object> out = List.copyOf(events);
+        events.clear();
+        return out;
+    }
+}
+
+// Another aggregate: it references accounts by ID only.
+record Transfer(UUID id, UUID fromAccountId, UUID toAccountId, Money amount) {}
+
+// Repository: whole aggregates in and out, in domain words.
+interface AccountRepository {
+    Account byId(UUID id);
+    void save(Account account);
+}
+```
+
+`new Money(new BigDecimal("10.005"), "USD")` throws, because `setScale(2)` without a rounding mode refuses to round. That is on purpose: money must never round silently.
+
+## Vernon's four aggregate rules
+
+| Rule | Meaning | In the bank |
+|---|---|---|
+| 1. Model true invariants | Put inside one aggregate only what must be consistent at once | Balance and "no overdraft" live in `Account` |
+| 2. Keep aggregates small | Big aggregates lock more rows and load slowly | `Account` does not hold its full transaction history |
+| 3. Reference by ID | Hold other aggregates' IDs, not objects | `Transfer` holds `fromAccountId`, not `Account` |
+| 4. One aggregate per transaction | Others catch up by events (eventual consistency) | `TransferRequested` → debit → `MoneyWithdrawn` → credit |
+
+Rule 4 is a guideline, not a law. Many banks debit and credit two accounts in **one** database transaction inside one service, because the money must move together; see [safe money transfer](/docs/banking/safe-money-transfer). Across services or contexts, rule 4 applies.
 
 ## Intent
 <Intent>
@@ -208,6 +305,43 @@ export class Order {
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"An aggregate is a cluster of domain objects changed as one unit through a single root, so its invariants always hold. It stops rules from scattering across services, where one endpoint forgets the overdraft check. In a bank, `Account` is the root: `withdraw` refuses an overdraft and raises `MoneyWithdrawn`, and `Money` is an immutable value object. Following Vernon, I keep aggregates small and reference others by ID. The trade-off: rules that span aggregates need events and eventual consistency, so for plain CRUD I skip tactical DDD."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "An aggregate is an entity with children." | "It is a consistency boundary. I size it by the invariant, not by the object graph." |
+| "Entities have an ID, value objects don't." | "Value objects are also immutable and equal by value; in Java a `record` fits. Money is never a `double`." |
+| "Load everything with JPA relations." | "Reference other aggregates by ID; a `@OneToMany` to all transactions makes `Account` huge and slow." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do two accounts change together in a transfer? | Inside one service, often one DB transaction with row locks. Across contexts, a saga with events. |
+| What is an anemic domain model? | Classes with only getters and setters while rules live in services; Fowler calls it an anti-pattern. |
+| How do you handle concurrent updates to one aggregate? | Optimistic locking with a version column (`@Version`), retry on conflict. |
+
+## Practice: solve it, then explain it
+
+**Problem.** Your `Customer` JPA entity has `@OneToMany List<Account> accounts`, and each `Account` has `@OneToMany List<Transaction> transactions`. Withdrawing 10.00 loads the customer, all accounts and years of transactions, then saves everything. Under load you get lock timeouts.
+
+1. Which aggregate rules are broken?
+2. Redesign the aggregates.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Rule 2 (keep small): one aggregate holds everything. Rule 3 (reference by ID): `Customer` holds `Account` objects. Saving the whole graph also changes many rows in one transaction, so locks pile up.
+2. `Customer` and `Account` are separate aggregates; `Account` has `customerId`. Transactions are not children of `Account`: they are append-only ledger rows, written by the service and read by a separate query. `Account` keeps only its balance and a `@Version` field.
+
+**Say it:** "The invariant is 'no overdraft', which needs only the balance. So the aggregate is the account and its balance; history is a separate append-only table."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
@@ -225,9 +359,19 @@ export class Order {
       { label: "Entity", description: "Entities are defined by a persistent identity even when attributes change." },
       { label: "Repository", description: "Repositories persist and retrieve Aggregate Roots." }
     ]
+  },
+  {
+    question: "Which is Vernon's rule for changing aggregates?",
+    options: [
+      { label: "Change one aggregate per transaction; reach others by events (eventual consistency)", description: "Right. It keeps transactions small. Teams may break it on purpose, for example a same-service transfer.", correct: true },
+      { label: "Change all related aggregates in one transaction so they never disagree", description: "Wrong. That builds large locks and couples aggregates; it is the problem the rule avoids." },
+      { label: "Never use transactions with aggregates", description: "Wrong. Each aggregate change is one transaction; the rule is about how many aggregates it covers." }
+    ]
   }
 ]} />
 
 ## Sources
+- [Eric Evans: *Domain-Driven Design Reference* (2015)](https://www.domainlanguage.com/ddd/reference/)
+- [Vaughn Vernon: Effective Aggregate Design (2011)](https://www.dddcommunity.org/library/vernon_2011/)
 - [Martin Fowler: EvansClassification](https://martinfowler.com/bliki/EvansClassification.html)
 - [Martin Fowler: DDD_Aggregate](https://martinfowler.com/bliki/DDD_Aggregate.html)

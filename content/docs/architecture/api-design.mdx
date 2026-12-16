@@ -1,50 +1,65 @@
 ---
 title: HTTP API Design Reference
-description: Practical REST conventions, RFC 9110 methods and status codes, idempotency keys, cursor pagination, RFC 9457 problem+json errors, OpenAPI, and REST vs gRPC vs GraphQL.
-updated: "2026-11-27"
-verified: "2026-11-27"
-kind: note
+description: REST conventions, RFC 9110 methods and status codes, safe idempotency keys, cursor pagination, RFC 9457 problem details, versioning and OpenAPI.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: concept
 type: reference
 level: intermediate
-tags: [architecture, api, rest, http, openapi, rfc9457, graphql, grpc]
-tested_with:
-  rfc_9110: "2022-06 (spec)"
-  rfc_9457: "2023-07 (spec)"
-  openapi: "3.2.1 (spec)"
+tags: [architecture, api, rest, http, openapi, rfc9457, banking, interview]
 cards:
-  - q: "In RFC 9110, what is the difference between a safe HTTP method and an idempotent HTTP method?"
-    a: "Safe methods (GET, HEAD, OPTIONS) are read-only with no server state change; idempotent methods (GET, HEAD, PUT, DELETE, OPTIONS) produce the same server state when repeated, even if they mutate state on the first call."
-  - q: "Why does cursor (keyset) pagination outperform OFFSET pagination on large, active tables?"
-    a: "OFFSET scans and discards N skipped rows and drifts when rows are inserted or deleted; cursor pagination seeks directly from the last seen indexed key in O(log N) time without duplicates."
-  - q: "What media type and core fields does RFC 9457 define for HTTP API error responses?"
-    a: "Media type application/problem+json with standard fields type (URI), title, status (HTTP code), detail, and instance, plus optional extension fields."
-  - q: "Why should POST endpoints that create charges or orders accept an Idempotency-Key header?"
-    a: "POST is not idempotent by default, so network retries can create duplicate records; storing the first response keyed by Idempotency-Key lets retries replay the original result safely."
-  - q: "When is gRPC a better fit than JSON over REST?"
-    a: "Internal service-to-service calls with strict Protobuf contracts, high throughput, low-latency requirements, or bidirectional streaming—where browser clients are not calling the endpoint directly."
+  - q: "In RFC 9110, what is the difference between a safe and an idempotent method?"
+    a: "Safe methods (GET, HEAD, OPTIONS, TRACE) are read-only. Idempotent methods (the safe ones plus PUT and DELETE) leave the server in the same state whether sent once or many times."
+  - q: "Two requests with the same Idempotency-Key arrive at the same moment. How do you stop both from running?"
+    a: "Insert the key row first, under a unique constraint, in the same database transaction as the work. The second insert waits, then finds the key and gets 409 (still running) or the stored result."
+  - q: "Why not keep the idempotency key in Redis when the transfer is written to PostgreSQL?"
+    a: "The Redis write and the database commit are not atomic. A crash between them either loses the key (a retry runs twice) or keeps a key for work that never happened."
+  - q: "What media type and core fields does RFC 9457 define for error responses?"
+    a: "application/problem+json with type, title, status, detail and instance, plus your own extension fields."
+  - q: "How do you retire an old API version politely?"
+    a: "Announce it, send the Deprecation and Sunset (RFC 8594) headers with a date and a link, watch who still calls it, and remove it only after the sunset date."
 related:
+  - banking/idempotency-keys
+  - sql/keyset-pagination
   - architecture/rest-graphql-grpc-decision
-  - architecture/graphql-trade-offs
-  - architecture/grpc-protobuf
-  - architecture/caching-redis
+  - architecture/failure-modes-resilience
   - security/rate-limiting
 sources:
-  - title: "RFC 9110: HTTP Semantics (Methods & Status Codes)"
+  - title: "RFC 9110: HTTP Semantics (methods, status codes)"
     url: https://www.rfc-editor.org/rfc/rfc9110.html
   - title: "RFC 9457: Problem Details for HTTP APIs"
     url: https://www.rfc-editor.org/rfc/rfc9457.html
-  - title: "OpenAPI Specification v3.2.1"
+  - title: "IETF draft: The Idempotency-Key HTTP Header Field (Internet-Draft, not an RFC)"
+    url: https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/
+  - title: "RFC 8594: The Sunset HTTP Header Field"
+    url: https://www.rfc-editor.org/rfc/rfc8594.html
+  - title: "RFC 9745: The Deprecation HTTP Response Header Field"
+    url: https://www.rfc-editor.org/rfc/rfc9745.html
+  - title: "OpenAPI Specification 3.2.1 (latest, checked 2026-12-16)"
     url: https://spec.openapis.org/oas/latest.html
 ---
 
 ## TL;DR
-Design HTTP APIs around **nouns for resources**, **RFC 9110** method/status semantics, **cursor pagination**, and **`Idempotency-Key`** headers on `POST` mutations. Return consistent **`application/problem+json`** (RFC 9457) errors, publish an **OpenAPI** contract, and only reach for **gRPC** or **GraphQL** when REST's request/response model genuinely hurts.
+Resources are **nouns**, methods and status codes follow **RFC 9110**, errors use **RFC 9457** `problem+json`.
+Money-moving `POST`s take an **`Idempotency-Key`** that you insert **first**, under a unique constraint, in the same transaction as the work.
+Lists use **cursor pagination**; contracts live in **OpenAPI**; old versions retire with `Deprecation` and `Sunset` headers.
 
-## Why it exists
-Inconsistent APIs force every client to guess URL shapes, parse ad-hoc error JSON (`{ error }`, `{ message }`, `{ errors: [...] }`), and break silently when fields change or retries fire twice. Standardizing on HTTP semantics and a machine-readable contract removes guesswork for both frontend callers and backend services.
+## Key terms
 
-## Mental model
-Treat HTTP as the protocol, not a tunnel for RPC verbs. Resources are nouns (`/orders`, `/orders/{id}`), HTTP methods express intent, status codes tell intermediaries and clients how to react (cache, retry, or fix input), and OpenAPI is the shared source of truth between producer and consumer.
+| Term | Definition | Source |
+|---|---|---|
+| **Safe method** | An HTTP method whose meaning is read-only, so that clients and caches can send or prefetch it freely | [RFC 9110 §9.2.1](https://www.rfc-editor.org/rfc/rfc9110.html#name-safe-methods) |
+| **Idempotent method** | An HTTP method where many identical requests have the same intended effect as one, so that a client can retry it after a timeout | [RFC 9110 §9.2.2](https://www.rfc-editor.org/rfc/rfc9110.html#name-idempotent-methods) |
+| **Idempotency key** | A unique client-chosen request header value that the server stores with the result, so that a retried non-idempotent request runs at most once | [IETF draft](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/) |
+| **Problem details** | A JSON error body with standard fields (`type`, `title`, `status`, `detail`, `instance`), so that clients handle errors without parsing text | [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html) |
+| **Cursor pagination** | A paging method that sends the last seen sort key instead of a row offset, so that pages stay fast and stable while rows are inserted | [Keyset pagination](/docs/sql/keyset-pagination) |
+| **OpenAPI document** | A machine-readable description of an HTTP API's paths, schemas and responses, so that both sides can validate and generate code from one contract | [OAS 3.2.1](https://spec.openapis.org/oas/latest.html) |
+
+Not the same: *safe* is about meaning (no state change intended); *idempotent* is about repeats. `DELETE` is idempotent but not safe.
+
+## Example first: a transfer on a bad mobile network
+Dara taps **Send $25** in a bank app. The request reaches the server and the transfer commits, but the response is lost in a tunnel. The app retries. Without protection, Dara pays $50.
+`POST` is not idempotent by HTTP rules, so the **server** must make it safe to retry. The rest of this page is the set of conventions that make cases like this boring.
 
 <Diagram
   id="api-contract-boundary"
@@ -66,41 +81,61 @@ Treat HTTP as the protocol, not a tunnel for RPC verbs. Resources are nouns (`/o
 ## Core conventions
 
 ### 1. Resource naming
-- Use **plural nouns** and kebab-case or snake_case consistently: `/orders`, `/orders/{orderId}/items`.
-- Keep nesting shallow (at most 2 levels: `/users/{id}/tokens`; beyond that, promote `/tokens?user_id=...`).
-- Avoid verbs in paths (`/getOrder`, `/createUser`). For non-CRUD state transitions, use a sub-resource noun or action resource (`/orders/{id}/cancellations` with `POST`).
+- **Plural nouns**, one casing style: `/accounts`, `/accounts/{accountId}/statements`.
+- Nest at most 2 levels; beyond that, filter: `/statements?account_id=...`.
+- No verbs in paths (`/getAccount`). For a state change, `POST` a noun: `/transfers/{id}/cancellations`.
 
 ### 2. HTTP methods and status codes (RFC 9110)
-Per RFC 9110 §9.2, **safe** methods do not alter server state; **idempotent** methods leave the server in the same state whether called once or N times.
 
 | Method | Safe | Idempotent | Typical use | Common status codes |
 |---|---|---|---|---|
-| `GET` | Yes | Yes | Read resource or collection | `200 OK`, `304 Not Modified`, `404 Not Found` |
-| `POST` | No | No | Create resource or trigger action | `201 Created` (`Location` header), `202 Accepted`, `400`, `409`, `422` |
-| `PUT` | No | Yes | Full replacement of a known URI | `200 OK`, `204 No Content`, `409 Conflict` |
-| `PATCH` | No | No* | Partial update (`merge-patch+json`) | `200 OK`, `204 No Content`, `422 Unprocessable Content` |
-| `DELETE` | No | Yes | Remove resource | `204 No Content`, `404 Not Found` |
+| `GET` | Yes | Yes | Read resource or list | `200`, `304`, `404` |
+| `POST` | No | No | Create or trigger an action | `201` + `Location`, `202`, `400`, `409`, `422` |
+| `PUT` | No | Yes | Replace a known URI | `200`, `204`, `409` |
+| `PATCH` | No | No* | Partial update | `200`, `204`, `422` |
+| `DELETE` | No | Yes | Remove | `204`, `404` |
 
-*\*`PATCH` can be made idempotent in specific designs (e.g., setting `status = "cancelled"`), but is not guaranteed idempotent by RFC 9110.*
+*\*A `PATCH` can be idempotent by design (`status = "cancelled"`), but RFC 9110 does not promise it.*
 
-Use `401 Unauthorized` when credentials are missing/invalid, `403 Forbidden` when the authenticated caller lacks permission, `429 Too Many Requests` (with `Retry-After`) for rate limits, and `503 Service Unavailable` for temporary overload.
+`401` = no or bad credentials; `403` = known caller, not allowed; `429` = rate limited (send `Retry-After`); `503` = temporary overload.
 
-### 3. Idempotency keys
-Mobile networks and webhooks retry timed-out `POST` requests. Require an `Idempotency-Key: <uuid>` header on payment, order, or side-effecting `POST` endpoints:
-1. Store `(idempotency_key, request_hash, status_code, response_body)` in Redis or Postgres with a TTL (e.g., 24 hours).
-2. If the same key arrives with the **same** payload hash, replay the stored response without re-running the mutation.
-3. If the same key arrives with a **different** payload hash, return `422` or `409` so bugs surface immediately.
+### 3. Idempotency keys: four steps that survive races
+The naive version ("look up the key; if absent, do the work; then save the key") fails when the retry arrives **while the first request is still running**: both look, both miss, both pay.
+
+1. **Insert the key first.** In the same database transaction as the transfer, `INSERT` `(key, request_hash, status='IN_PROGRESS')` into a table with a **unique constraint** on the key.
+2. **Let the database serialise duplicates.** A second insert of the same key waits for the first transaction. After commit it finds the row and does nothing (`ON CONFLICT DO NOTHING` returns 0 rows). We ran this on PostgreSQL 18.7: the second insert blocked, then returned `INSERT 0 0`.
+3. **Answer the duplicate.** Same key, same hash, finished → replay the stored status and body. Still `IN_PROGRESS` → `409 Conflict`. Same key, **different** hash → `422`. These codes follow the IETF draft (an Internet-Draft, not yet an RFC).
+4. **Store the result in the same transaction**, and keep keys for a fixed window (for example 24 hours).
+
+Keep the key **where the work is**. If the transfer is in PostgreSQL and the key is in Redis, a crash between the two writes either loses the key or keeps a key for work that never committed. The full MiniBank version is in [Idempotency keys](/docs/banking/idempotency-keys).
+
+```java title="IdempotentTransferService.java (excerpt)"
+@Transactional
+public TransferResult send(String key, String requestHash, TransferRequest req) {
+    int inserted = jdbc.update("""
+        INSERT INTO idempotency_keys(key, request_hash, status)
+        VALUES (?, ?, 'IN_PROGRESS') ON CONFLICT (key) DO NOTHING""", key, requestHash);
+    if (inserted == 0) {
+        return replayOrReject(key, requestHash); // stored result, 409 or 422
+    }
+    TransferResult result = transfers.debitAndCredit(req);
+    jdbc.update("UPDATE idempotency_keys SET status='DONE', response=? WHERE key=?",
+        result.toJson(), key);
+    return result;
+}
+```
 
 ### 4. Pagination and filtering
+
 | Strategy | Query shape | Pros | Cons |
 |---|---|---|---|
-| **Offset** | `?limit=20&offset=40` | Easy "jump to page 5" UI | Slow `O(offset + limit)` DB scans; rows shift on concurrent inserts (duplicates/skips) |
-| **Cursor (keyset)** | `?limit=20&cursor=eyJpZCI6MTAwfQ` | Constant `O(log N)` index seek; stable under writes | Cannot jump to arbitrary page numbers |
+| **Offset** | `?limit=20&offset=40` | "Jump to page 5" | Reads and throws away skipped rows; inserts cause duplicates or skips |
+| **Cursor (keyset)** | `?limit=20&cursor=eyJpZCI6MTAwfQ` | Index seek, stable under writes | No jump to page N |
 
-Default to **cursor pagination** for feeds, logs, and growing tables. For filtering and sorting, accept explicit query parameters (`?status=paid&sort=-created_at`) and validate sort keys against a strict server-side allowlist.
+Default to cursors for statements and transaction history. Clamp `limit` (default 20, max 100) and allowlist sort keys. The SQL, plans and pitfalls are in [Keyset pagination](/docs/sql/keyset-pagination).
 
 ### 5. Consistent error format (RFC 9457)
-Return `Content-Type: application/problem+json` with a stable schema so clients never scrape human error strings:
+Return `Content-Type: application/problem+json`:
 
 ```json
 {
@@ -114,61 +149,102 @@ Return `Content-Type: application/problem+json` with a stable schema so clients 
 }
 ```
 
-### 6. Versioning and OpenAPI
-- **Prefer additive changes** (optional fields, new endpoints) before bumping a version.
-- When breaking changes are unavoidable, **URI prefixing (`/v1/orders`)** is the simplest to route, cache, and debug; header/media-type versioning (`Accept: application/vnd.api.v2+json`) keeps URLs clean at the cost of harder browser/CDN debugging.
-- **OpenAPI (v3.2.1)** acts as the machine-readable contract: validate requests at the gateway, generate TypeScript clients, and catch breaking diffs in CI.
+In Spring, return a `ProblemDetail`; see [Validation and problem details](/docs/spring/validation-and-problem-details).
+
+### 6. Versioning, deprecation and OpenAPI
+- **Prefer additive changes**: new optional fields, new endpoints. Clients must ignore unknown fields.
+- **Breaking change?** A URI prefix (`/v2/transfers`) is easiest to route, cache and debug. Media-type versioning keeps URLs clean but is harder to test with a browser or CDN.
+- **Retire politely:** announce, then send `Deprecation` (RFC 9745) and `Sunset: <date>` (RFC 8594) headers with a `Link` to the migration guide. Log who still calls v1, and remove it only after the date.
+- **OpenAPI 3.2.1** is the contract: validate at the gateway, generate clients, and fail CI on breaking diffs. Consumer-driven contract tests catch what a schema diff misses.
 
 ### 7. REST vs gRPC vs GraphQL
+
 | Style | Best fit | Trade-off |
 |---|---|---|
-| **REST (HTTP + JSON)** | Public APIs, CRUD services, browser/mobile backends | Over-fetching/under-fetching on deeply nested graphs |
-| **gRPC (HTTP/2 + Protobuf)** | High-throughput internal microservices, streaming | Needs proxy (gRPC-Web/Envoy) for browsers; binary payloads harder to inspect with `curl` |
-| **GraphQL** | Complex UIs aggregating many entities with varied client needs | N+1 resolver traps, caching complexity, query-depth/cost DoS surface |
+| **REST (HTTP + JSON)** | Public, partner, CRUD, mobile backends | Over- or under-fetching on deep graphs |
+| **gRPC (HTTP/2 + Protobuf)** | Internal high-throughput calls, streaming | Browsers need gRPC-Web; binary is harder to inspect |
+| **GraphQL** | One UI aggregating many entities | N+1 resolvers, caching, query-cost limits |
 
-For deeper guidance, see [Choosing REST vs GraphQL vs gRPC](/docs/architecture/rest-graphql-grpc-decision), [GraphQL Trade-offs](/docs/architecture/graphql-trade-offs), and [gRPC & Protobuf](/docs/architecture/grpc-protobuf).
+More in [Choosing REST vs GraphQL vs gRPC](/docs/architecture/rest-graphql-grpc-decision).
 
 ## When you DON'T need this
-- **Internal single-app forms or tiny prototypes:** If one Next.js frontend talks to two private route handlers you own, skip API versioning, hypermedia, and GraphQL—just use typed JSON endpoints with Zod validation and RFC 9457 errors.
-- **Static sites:** This site exports static files and `public/cards.json` with zero runtime API.
-- **Cost / complexity trade-off:** Adding OpenAPI codegen, idempotency stores, and cursor tokens takes upfront engineering time. In exchange, you avoid silent breaking changes, duplicate financial writes, and slow `OFFSET` queries at 1M+ rows.
+- **One frontend, two private endpoints you own:** skip versioning and hypermedia; keep typed JSON and RFC 9457 errors.
+- **Read-only or naturally idempotent endpoints:** `GET` and `PUT` need no idempotency store.
 
 ## Gotchas
-- **Leaking stack traces in `problem+json`:** Never put SQL errors, file paths, or internal hostnames into `detail` in production—log them server-side with a `trace_id` extension field instead.
-- **Returning `200 OK` with `{ "ok": false }`:** Proxies, CDNs, and client SDKs rely on HTTP status codes (`4xx`/`5xx`) for retries and error handling.
-- **Unbounded `limit` parameter:** Always clamp `limit` (e.g., default `20`, max `100`) so `?limit=1000000` cannot OOM your API or database.
+- **Stack traces in `detail`:** log SQL errors and hostnames server-side with a `trace_id`; never return them.
+- **`200 OK` with `{ "ok": false }`:** proxies, SDKs and retry logic rely on real `4xx`/`5xx`.
+- **Unbounded `limit`:** `?limit=1000000` can take down the API and the database.
 
-## Production checklist
-- [ ] Every `4xx`/`5xx` response uses `application/problem+json` (RFC 9457) with no internal stack traces.
-- [ ] List endpoints enforce a maximum `limit` and use cursor pagination for large tables.
-- [ ] Money, order, and webhook-driven `POST` endpoints require and deduplicate `Idempotency-Key`.
-- [ ] OpenAPI spec is checked in CI for breaking changes before merge.
-- [ ] `429` responses include `Retry-After` and `5xx` responses are safe for clients to retry only on idempotent methods or with an idempotency key.
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"An idempotency key is a client-chosen request ID that the server stores with the result, so a retried `POST` runs at most once. HTTP says `POST` isn't idempotent, and mobile clients retry after timeouts, so without it a lost response becomes a double transfer. In a transfer API I insert the key first, under a unique constraint, in the same transaction as the debit and credit; a concurrent duplicate waits, then gets the stored result or a 409. The cost is a table and a lookup per write, so I use it only on side-effecting `POST`s, not on `GET` or `PUT`."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Check if the key exists; if not, do the work and save it." | "Insert the key first under a unique constraint, in the work's transaction, so two concurrent retries can't both run." |
+| "Store keys in Redis, it's fast." | "Keep the key in the same database as the work; two stores can't commit atomically." |
+| "Return 400 for any error." | "RFC 9110 codes plus RFC 9457 bodies: 409 still running, 422 same key with a different body, 429 with `Retry-After`." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Is `PUT` idempotent? Is `PATCH`? | `PUT` yes by definition. `PATCH` only if you design it that way. |
+| Who creates the key, client or server? | The client, once per user action, and reuses it on every retry of that action. |
+| Offset or cursor pagination for a statement? | Cursor: stable while new transactions arrive, and an index seek instead of a scan. |
+| How do you remove v1? | Deprecation and Sunset headers, usage logs, a migration guide, remove after the date. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A KHQR merchant-payment API stores `Idempotency-Key` in Redis with `SET key 1 NX EX 86400`, then writes the payment to PostgreSQL. Ops sees two incidents: (a) a retry charged a customer twice after a pod restart; (b) a customer got "already processed" but no payment exists. Explain both and redesign it.
+
+<details>
+<summary>Show a model answer</summary>
+
+- **(b) Key without work.** `SET NX` succeeded, then the pod died (or the DB insert failed) before the payment committed. The key says "done", the database has nothing.
+- **(a) Work without key.** In another path the key was written after the payment, or it expired or was lost on a Redis failover. A retry found no key and paid again.
+- **Root cause:** two stores, no atomic commit.
+- **Redesign:** an `idempotency_keys` table in PostgreSQL with a unique key. In one transaction: insert the key (`IN_PROGRESS`), write the payment, store the response, commit. A concurrent duplicate waits on the unique index, then replays or gets `409`; a different body gets `422`. Pass the same key to the payment partner, so their side is also deduplicated.
+
+**Say it:** "Two stores can't commit together, so a crash split the key from the payment. I moved the key into the payment's database and transaction, inserted first under a unique constraint, so the database itself rejects the duplicate."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
-    question: "A client times out after sending POST /payments and retries the exact same request. How do you prevent a double charge?",
+    question: "A retry with the same Idempotency-Key arrives while the first request is still inside its transaction. With the insert-first design, what happens?",
     options: [
-      { label: "Require an Idempotency-Key header and replay the stored response for matching payloads", description: "POST is not idempotent in HTTP, so the server must deduplicate retries by Idempotency-Key.", correct: true },
-      { label: "Switch the endpoint from POST to GET", description: "GET must be safe (read-only) per RFC 9110 and can be cached or prefetched by intermediaries." },
-      { label: "Return 404 on the second request", description: "Returning 404 hides whether the first payment succeeded and breaks client retry logic." }
+      { label: "The second insert waits on the unique index, then finds the key and returns 409 or the stored result", description: "The database serialises the two inserts, so only one request does the work.", correct: true },
+      { label: "Both requests run because neither has committed yet", description: "That is the check-then-act bug; a unique constraint prevents it." },
+      { label: "The second request gets 404", description: "404 hides whether the payment happened and breaks client retry logic." }
     ]
   },
   {
-    question: "Why does RFC 9457 recommend application/problem+json over ad-hoc { error: '...' } objects?",
+    question: "Why does RFC 9457 beat ad-hoc { error: '...' } objects?",
     options: [
-      { label: "It standardizes machine-readable fields (type, title, status, detail, instance) across all endpoints", description: "Clients and gateways can inspect status and type URI reliably without per-endpoint custom parsers.", correct: true },
-      { label: "It automatically encrypts sensitive error details", description: "RFC 9457 is a JSON structure convention; you still must strip secrets and stack traces yourself." },
-      { label: "It bypasses HTTP status codes by always returning 200 OK", description: "RFC 9457 pairs with the real 4xx/5xx HTTP status code." }
+      { label: "It gives every endpoint the same machine-readable fields: type, title, status, detail, instance", description: "Clients and gateways can branch on type and status without custom parsers.", correct: true },
+      { label: "It encrypts error details", description: "It is only a JSON shape; you still strip secrets yourself." },
+      { label: "It lets you always return 200 OK", description: "Problem details go with the real 4xx/5xx status." }
     ]
   },
   {
-    question: "Which pagination approach avoids skipped or duplicated items when new rows are inserted between page fetches?",
+    question: "A statement endpoint uses OFFSET paging. New transactions arrive while a user scrolls. What goes wrong, and what fixes it?",
     options: [
-      { label: "Cursor (keyset) pagination", description: "Keyset pagination anchors on the last seen indexed value rather than a shifting row offset.", correct: true },
-      { label: "OFFSET / LIMIT pagination", description: "Inserting new rows shifts offsets, causing items from page 1 to reappear on page 2." },
-      { label: "Returning all rows in one unpaginated array", description: "Unbounded responses exhaust memory and time out as the table grows." }
+      { label: "Rows shift, so items repeat or are skipped; cursor (keyset) pagination fixes it", description: "A cursor anchors on the last seen key, not a moving row number.", correct: true },
+      { label: "Nothing; OFFSET is stable under inserts", description: "Each insert at the top pushes every later row down by one position." },
+      { label: "Return all rows in one response", description: "Unbounded responses time out and exhaust memory as history grows." }
+    ]
+  },
+  {
+    question: "(Earlier topic: transactions) Why must the key insert and the transfer be in ONE database transaction?",
+    options: [
+      { label: "So a crash leaves either both or neither, never a key without a transfer or a transfer without a key", description: "Atomicity is what makes the key trustworthy.", correct: true },
+      { label: "To make the request faster", description: "One transaction is about correctness, not speed." },
+      { label: "Because HTTP requires it", description: "HTTP says nothing about your storage; this is a database guarantee." }
     ]
   }
 ]} />
@@ -176,4 +252,8 @@ For deeper guidance, see [Choosing REST vs GraphQL vs gRPC](/docs/architecture/r
 ## Sources
 - [RFC 9110: HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110.html)
 - [RFC 9457: Problem Details for HTTP APIs](https://www.rfc-editor.org/rfc/rfc9457.html)
-- [OpenAPI Specification v3.2.1](https://spec.openapis.org/oas/latest.html)
+- [IETF draft: The Idempotency-Key HTTP Header Field](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/) (Internet-Draft; status codes checked 2026-12-16)
+- [RFC 8594: The Sunset HTTP Header Field](https://www.rfc-editor.org/rfc/rfc8594.html)
+- [RFC 9745: The Deprecation HTTP Response Header Field](https://www.rfc-editor.org/rfc/rfc9745.html)
+- [OpenAPI Specification 3.2.1](https://spec.openapis.org/oas/latest.html)
+- MiniBank version: [Idempotency keys](/docs/banking/idempotency-keys); SQL details: [Keyset pagination](/docs/sql/keyset-pagination)

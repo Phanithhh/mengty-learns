@@ -1,16 +1,14 @@
 ---
 title: "Software Supply Chain Security"
-description: Securing dependencies and CI/CD with lockfiles, SHA-pinned GitHub Actions, pnpm audit, Renovate/Dependabot, SBOMs, and SLSA provenance.
-updated: "2026-11-26"
-verified: "2026-11-26"
+description: Securing Maven and pnpm dependencies and CI with pinned versions, SHA-pinned Actions, SBOMs and SLSA provenance, with real incidents.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: note
 type: how-to
 level: intermediate
-tags: [security, supply-chain, ci-cd, pnpm, sbom, slsa, asvs]
+tags: [security, supply-chain, ci-cd, pnpm, maven, sbom, slsa, asvs, interview]
 tested_with:
   pnpm: "11.6.0"
-  asvs: "5.0.0 (V15)"
-  owasp_top_10: "2025 (A03)"
 cards:
   - q: "Why does pnpm install --frozen-lockfile matter for supply chain security?"
     a: "It guarantees CI installs the exact dependency versions and integrity hashes recorded in pnpm-lock.yaml, failing loudly if package.json and the lockfile disagree."
@@ -20,6 +18,8 @@ cards:
     a: "A machine-readable inventory (such as CycloneDX or SPDX) of every direct and transitive package in a build, used to check exposure rapidly when a new CVE drops."
   - q: "What does SLSA build provenance verify?"
     a: "A signed attestation proving an artifact was built by a specific CI workflow from a specific source commit, rather than tampered with on a laptop or in transit."
+  - q: "trivy-action, March 2026: why were some SHA-pinned users still exposed?"
+    a: "Old pinned commits called setup-trivy by tag, and those tags were hijacked too. Pinning protects only what is pinned; transitive actions count."
 related:
   - ci-cd/this-site-pipeline
   - security/owasp-top-10
@@ -31,12 +31,86 @@ sources:
     url: https://github.com/OWASP/ASVS
   - title: "GitHub Docs: Security hardening for GitHub Actions"
     url: https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions
-  - title: "SLSA Specification"
-    url: https://slsa.dev/spec/v1.0/
+  - title: "SLSA Specification v1.2: Build track basics"
+    url: https://slsa.dev/spec/v1.2/build-track-basics
+  - title: "OpenSSF Scorecard"
+    url: https://scorecard.dev/
+  - title: "CycloneDX specification"
+    url: https://cyclonedx.org/specification/overview/
+  - title: "SPDX specification"
+    url: https://spdx.dev/use/specifications/
+  - title: "GHSA-69fq-xp46-6x23: trivy-action and setup-trivy tag compromise (CVE-2026-33634)"
+    url: https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23
 ---
 
 ## TL;DR
-**A03:2025 Software Supply Chain Failures** covers compromised packages, tampered lockfiles, and unpinned CI pipelines. Defend with **`--frozen-lockfile`**, **full 40-char SHA pinning** for GitHub Actions, **`pnpm audit` + Renovate/Dependabot**, **SBOMs**, and **SLSA provenance**—and audit your own workflows honestly.
+Attackers now hit the **build**, not just the app: hijacked packages, moved tags, poisoned CI.
+Pin exact versions (lockfile, Maven versions, **Action SHAs**), update them on purpose (Renovate/Dependabot),
+and publish an **SBOM** and **SLSA provenance** so you know what you shipped.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Software supply chain** | The set of code, tools and services that go into building and shipping your software, so that a weak link anywhere reaches production | OWASP Top 10:2025 A03 |
+| **SBOM** | A machine-readable inventory of every component in a build (CycloneDX or SPDX format), so that you can find affected apps fast when a CVE appears | CycloneDX; SPDX |
+| **Provenance** | A signed statement of how, where and from which source an artifact was built, so that consumers can check it wasn't built elsewhere or changed | SLSA v1.2 |
+| **SLSA** | A framework of levels for supply-chain integrity (Build L0–L3 in v1.2), so that teams can measure how hard their builds are to tamper with | slsa.dev, v1.2 (checked 2026-12-16) |
+| **Pinning** | Referring to a dependency by an exact, unchangeable id (version + hash, or commit SHA), so that a moved tag or new release can't change your build | GitHub Actions hardening guide |
+
+## In a bank: the bug, then the fix
+A payments service `pom.xml` (not compiled; XML):
+
+```xml
+<!-- ❌ Vulnerable: a version range takes whatever is newest at build time -->
+<dependency>
+  <groupId>com.example.partner</groupId>
+  <artifactId>card-tokenizer-client</artifactId>
+  <version>[2.0,)</version>
+</dependency>
+```
+
+If the partner's publish account is hijacked and `2.9.9` is pushed with a backdoor, the next build ships it to production, with no code review.
+
+**The fix:** an exact version, a team-approved repository, and an SBOM on every release.
+
+```xml
+<dependency>
+  <groupId>com.example.partner</groupId>
+  <artifactId>card-tokenizer-client</artifactId>
+  <version>2.4.1</version>
+</dependency>
+<!-- In <build><plugins>: CycloneDX writes target/bom.json (pick the current plugin version) -->
+<plugin>
+  <groupId>org.cyclonedx</groupId>
+  <artifactId>cyclonedx-maven-plugin</artifactId>
+  <executions>
+    <execution>
+      <phase>package</phase>
+      <goals><goal>makeAggregateBom</goal></goals>
+    </execution>
+  </executions>
+</plugin>
+```
+
+Add the Maven Enforcer plugin to ban ranges and SNAPSHOTs in release builds, and let Renovate or Dependabot propose upgrades as reviewed PRs.
+
+<Callout title="In the wild">
+- **Log4Shell (CVE-2021-44228, December 2021):** a remote code execution bug in Log4j 2. Teams with SBOMs could list affected services in minutes; others searched JARs by hand.
+- **tj-actions/changed-files (CVE-2025-30066, March 2025):** tags of a popular GitHub Action were moved to a commit that printed CI secrets into logs.
+- **trivy-action (CVE-2026-33634, March 2026):** 76 of 77 `trivy-action` tags and all 7 `setup-trivy` tags were force-pushed to malicious commits. Users pinned to a recent SHA were safe. Users pinned to a SHA from **before 9 April 2025** got a safe `trivy-action` but could still pull the bad `setup-trivy`, because that old commit called it by tag.
+</Callout>
+
+### SLSA Build levels (v1.2)
+
+| Level | In plain words |
+|---|---|
+| Build L0 | No guarantees |
+| Build L1 | Provenance exists, showing how it was built; easy to forge |
+| Build L2 | A hosted build platform signs the provenance; forging needs a deliberate attack |
+| Build L3 | A hardened platform isolates builds; forging needs a platform vulnerability |
+
+SLSA v1.2 also adds a **Source track** for source-code controls. GitHub artifact attestations are a common way to reach Build L2.
 
 ## Why it exists
 Attackers increasingly target the build pipeline instead of the running app: hijacking a maintainer's npm token, sneaking malicious `postinstall` scripts into transitive dependencies, or force-pushing a malicious commit onto a popular GitHub Action tag (`@v4`).
@@ -76,9 +150,54 @@ Look at `.github/workflows/` in **this repository** as a real-world example of w
 - [ ] Automated dependency updates and `pnpm audit` run on a schedule and on PRs.
 - [ ] Release artifacts emit an SBOM and signed SLSA provenance attestation.
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Supply-chain security is protecting everything that goes into a build, dependencies, build tools and CI, not just our own code. It's A03 in the OWASP Top 10:2025 because attackers found it easier to poison one popular package or Action than to attack each app. In a payments service I pin exact Maven versions, pin Actions to commit SHAs, let Renovate propose upgrades as PRs, and publish a CycloneDX SBOM and provenance with each release. The trade-off: pinning means you must keep updating on purpose, or you sit on old, vulnerable versions."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "We run a vulnerability scanner." | "Scanning finds known CVEs. Pinning, review of upgrades and provenance stop a hijacked release." |
+| "`@v4` is pinned." | "A tag can move. A full commit SHA can't, and I check what that commit itself pulls in." |
+| "An SBOM is a compliance document." | "An SBOM answers 'are we affected?' in minutes on the day of the next Log4Shell." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| SBOM or provenance: what's the difference? | SBOM says **what** is inside. Provenance says **how and where** it was built. |
+| How do you judge a new open-source dependency? | Maintainers, release activity, OpenSSF Scorecard, licence, and whether you really need it. |
+| Lockfile or exact versions in Maven? | Maven has no lockfile by default: exact versions plus a BOM (`dependencyManagement`) do that job. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A core-banking team's CI workflow has `uses: some-org/deploy-action@v2` and `permissions: write-all`, and the pom has two `LATEST` versions.
+
+1. Rank the three risks.
+2. Fix each in one line.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. (a) `write-all` with a movable tag: a hijacked Action gets full write access to the repo. (b) The movable tag itself. (c) `LATEST`: builds change without review.
+2. (a) `permissions: contents: read` at the top, more only per job. (b) Pin to a 40-character SHA with a version comment; Renovate updates it. (c) Exact versions; Enforcer bans `LATEST` and ranges.
+
+**Say it:** "I limit the blast radius first, then make every input to the build fixed and reviewed."
+
+</details>
+
 ## Check yourself
 
 <Quiz questions={[
+  {
+    question: "A team pinned trivy-action to a commit SHA from 2024. In March 2026 the tags were hijacked. Were they safe?",
+    options: [
+      { label: "Not fully: that old commit called setup-trivy by tag, and those tags were hijacked too", description: "Pinning protects only what is pinned; check what the pinned code pulls in.", correct: true },
+      { label: "Yes: any SHA pin is always safe", description: "The SHA was fixed, but the code at that SHA fetched another action by tag." },
+      { label: "No: SHA pins never help", description: "Users on a recent SHA were not affected." }
+    ]
+  },
   {
     question: "Why is actions/checkout@v4.2.2 weaker than pinning to a 40-character commit SHA?",
     options: [
@@ -101,4 +220,8 @@ Look at `.github/workflows/` in **this repository** as a real-world example of w
 - [OWASP Top 10:2025 A03 Software Supply Chain Failures](https://top10.owasp.org/2025/)
 - [OWASP ASVS 5.0 (GitHub)](https://github.com/OWASP/ASVS)
 - [GitHub Docs: Security hardening for GitHub Actions](https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions)
-- [SLSA Specification v1.0](https://slsa.dev/spec/v1.0/)
+- [SLSA Specification v1.2: Build track basics](https://slsa.dev/spec/v1.2/build-track-basics)
+- [OpenSSF Scorecard](https://scorecard.dev/)
+- [CycloneDX specification](https://cyclonedx.org/specification/overview/)
+- [SPDX specification](https://spdx.dev/use/specifications/)
+- [GHSA-69fq-xp46-6x23: trivy-action tag compromise](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23)

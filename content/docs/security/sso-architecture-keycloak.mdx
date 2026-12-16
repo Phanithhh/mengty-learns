@@ -1,44 +1,65 @@
 ---
 title: SSO Architecture & Token Propagation
-description: Run Keycloak as a Tier-0 identity dependency—local JWKS validation, per-app audiences, RFC 8693 Token Exchange across hops, and back-channel logout.
+description: Keycloak as a critical bank dependency, with local JWKS checks, one audience per API, RFC 8693 Token Exchange between services, and back-channel logout.
 kind: concept
 type: explanation
 level: advanced
-tags: [security, sso, keycloak, jwt, token-exchange, zero-trust]
+tags: [security, sso, keycloak, jwt, token-exchange, zero-trust, interview]
 tested_with:
-  keycloak: "26.x (docs)"
+  java: "25 (compiled, not run)"
+  spring-boot: "4.2.0 (compiled, not run)"
 status: stable
-updated: "2026-11-27"
-verified: "2026-11-27"
+updated: "2026-12-16"
+verified: "2026-12-16"
 cards:
-  - q: "Why should resource servers validate JWT signatures against a cached JWKS rather than calling the IdP on every API request?"
-    a: "Local JWKS validation avoids turning every API call into an IdP round trip and keeps existing valid tokens working briefly if the IdP restarts."
-  - q: "What security risk happens when Service A forwards the user's original broad access token to Service B?"
-    a: "If Service B is compromised, the attacker holds a token with Service A's broader audience and scopes, enabling lateral movement."
-  - q: "How does OAuth 2.0 Token Exchange (RFC 8693) solve downstream service calls?"
-    a: "Service A exchanges the user's token at the IdP for a new token preserving the user's identity (sub) but narrowed to Service B's specific audience and minimal scope."
-  - q: "Why is Back-Channel Logout more reliable than Front-Channel Logout?"
-    a: "Back-channel logout sends a server-to-server logout token directly to each client, whereas front-channel logout relies on browser iframes and third-party cookies that modern browsers block."
+  - q: "Why check JWTs against cached JWKS keys instead of calling the IdP on every request?"
+    a: "No IdP round trip per call, and valid tokens keep working for a short IdP outage."
+  - q: "What goes wrong when Service A forwards the user's broad token to Service B?"
+    a: "If B is compromised, the attacker holds a token that A's APIs accept: lateral movement."
+  - q: "What does RFC 8693 Token Exchange give you?"
+    a: "A new token that keeps the user's sub but is narrowed to the next service's audience and scope."
+  - q: "Why prefer back-channel logout over front-channel?"
+    a: "It is a server-to-server call with a logout token; front-channel relies on browser iframes and third-party cookies, which browsers block."
 related:
   - security/keycloak-realms-clients-roles
   - security/oauth21-oidc-pkce
   - security/internal-vs-external-apis
+  - spring/security-filter-chain
+  - banking/audit-trail
 sources:
   - title: "RFC 8693: OAuth 2.0 Token Exchange"
     url: https://www.rfc-editor.org/rfc/rfc8693.html
   - title: "OpenID Connect Back-Channel Logout 1.0"
     url: https://openid.net/specs/openid-connect-backchannel-1_0.html
+  - title: "Keycloak: Securing applications (token exchange)"
+    url: https://www.keycloak.org/securing-apps/token-exchange
+  - title: "Spring Security: OAuth 2.0 client (authorized clients, token exchange)"
+    url: https://docs.spring.io/spring-security/reference/servlet/oauth2/client/authorization-grants.html
   - title: "software-engineering: Keycloak in a Banking SSO Architecture (author's notes)"
     url: https://github.com/limme-learning/software-engineering/blob/main/04-security-and-authentication/05-keycloak-in-a-banking-sso-architecture.md
 ---
 
 ## TL;DR
-Centralizing SSO does not mean every app shares one token. Validate JWTs **locally via cached JWKS** with strict **`aud` checks**, use **RFC 8693 Token Exchange** to narrow audience/scope across trust boundaries, implement **back-channel logout**, and treat your IdP as **Tier-0 HA infrastructure**.
+SSO means **one login**, not **one token for everything**. Each API checks tokens **locally (cached JWKS)** and only accepts its own **`aud`**.
+Between services, **exchange** the token for a narrower one (RFC 8693). Run the IdP as critical, highly available infrastructure.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Single sign-on (SSO)** | An authentication setup where one login at an identity provider gives access to many applications, so that users sign in once | OIDC Core 1.0; NIST glossary |
+| **Identity provider (IdP)** | A service that authenticates users and issues tokens about them, so that applications don't handle passwords | OIDC Core 1.0 (OpenID Provider) |
+| **JWKS** | A JSON document of the IdP's public keys, so that APIs can check token signatures without calling the IdP | RFC 7517 |
+| **Token Exchange** | An OAuth grant where a service trades a token it holds for a new one with a different audience or scope, so that each hop gets only what it needs | RFC 8693 |
+| **Back-channel logout** | A logout method where the IdP calls each client's server with a logout token, so that sessions end without the browser | OIDC Back-Channel Logout 1.0 |
+
+## Start with a bank example
+A customer signs in once to internet banking. The web BFF calls the **Payments API**, which needs a PDF receipt from the **Docs service**. Two bad options: forward the customer's payment token to Docs (if Docs is hacked, the attacker can call Payments), or use Docs' own service token (the audit log loses who asked). Token Exchange keeps the customer's `sub` for the [audit trail](/docs/banking/audit-trail) and narrows the token to `aud: docs-api`, scope `docs.render`.
 
 ## 1. Intent
 
 <Intent>
-Provide seamless single sign-on across multiple applications while isolating token blast radius per service and keeping APIs resilient during IdP maintenance.
+Give single sign-on across many applications while limiting each token's blast radius and keeping APIs working during IdP maintenance.
 </Intent>
 
 ## 2. Problem
@@ -119,40 +140,51 @@ Think of **visitor badges at a secure campus**. At reception (**the IdP**), you 
   ]}
 />
 
-## 7. Code
+## 7. Code: Token Exchange from Java
 
-```ts
-// RFC 8693 Token Exchange from Service A -> Service B
-export async function exchangeToken(params: {
-  tokenEndpoint: string;
-  clientId: string;
-  clientSecret: string;
-  subjectToken: string;
-  targetAudience: string;
-  scope: string;
-}): Promise<string> {
-  const body = new URLSearchParams({
-    grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
-    client_id: params.clientId,
-    client_secret: params.clientSecret,
-    subject_token: params.subjectToken,
-    subject_token_type: 'urn:ietf:params:oauth:token-type:access_token',
-    audience: params.targetAudience,
-    scope: params.scope,
-  });
+For production, Spring Security's OAuth2 client has a token-exchange grant (`TokenExchangeOAuth2AuthorizedClientProvider`) that also caches tokens. The raw call shows what goes over the wire (Keycloak's realm URL as the base URL):
 
-  const res = await fetch(params.tokenEndpoint, {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body,
-    signal: AbortSignal.timeout(2000),
-  });
+```java title="TokenExchangeClient.java"
+import org.springframework.http.MediaType;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
 
-  if (!res.ok) throw new Error(`Token exchange failed: ${res.status}`);
-  const data = (await res.json()) as { access_token: string };
-  return data.access_token;
+record ExchangedToken(String access_token, long expires_in) {}
+
+class TokenExchangeClient {
+    private final RestClient realm;
+    private final String clientId;
+    private final String clientSecret;
+
+    TokenExchangeClient(RestClient realm, String clientId, String clientSecret) {
+        this.realm = realm;
+        this.clientId = clientId;
+        this.clientSecret = clientSecret;
+    }
+
+    String exchange(String subjectToken, String audience) {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "urn:ietf:params:oauth:grant-type:token-exchange");
+        form.add("subject_token", subjectToken);
+        form.add("subject_token_type", "urn:ietf:params:oauth:token-type:access_token");
+        form.add("audience", audience);
+        ExchangedToken token = realm.post()
+                .uri("/protocol/openid-connect/token")
+                .headers(h -> h.setBasicAuth(clientId, clientSecret))
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .body(form)
+                .retrieve()
+                .body(ExchangedToken.class);
+        if (token == null) {
+            throw new IllegalStateException("empty token response");
+        }
+        return token.access_token();
+    }
 }
 ```
+
+Give the `RestClient` short connect and read timeouts, and keep the client secret in a secret manager (or use `private_key_jwt`). Which exchanges Keycloak allows depends on its version and client settings; check the Keycloak token-exchange guide.
 
 ## 8. When to use / when to avoid
 
@@ -225,6 +257,41 @@ export async function exchangeToken(params: {
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"SSO means the user logs in once at an identity provider, like Keycloak, and many apps trust its tokens. The risk is one token opening everything, so each API checks the signature locally with cached JWKS keys and only accepts its own audience. When the payments service needs the docs service, it exchanges the token with RFC 8693: same user in the audit log, narrower audience and scope. The trade-off is that Keycloak becomes critical infrastructure: it needs high availability, and exchange adds a call unless you cache."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "SSO means one token for all our apps." | "One login, but a separate audience per API, and narrowed tokens between services." |
+| "Each API calls Keycloak to check the token." | "Local checks with cached JWKS; introspection only for opaque tokens or where instant revocation matters." |
+| "Services use the user's token downstream." | "Token Exchange for user calls, Client Credentials for batch jobs with no user." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| What if Keycloak is down for 5 minutes? | Valid tokens keep working until they expire; new logins and refreshes fail. Plan HA and short token lifetimes. |
+| How do you rotate signing keys? | Publish the new key in JWKS first, sign with it later, remove the old key after the longest token lifetime. |
+| What does an exchanged token keep? | The user's `sub` (and an `act` claim can name the acting service). |
+
+## Practice: solve it, then explain it
+
+**Problem.** At a bank, the reporting app's token is accepted by the payments API, because both only check the signature. Suppose a reporting server is compromised. What could the attacker do, and what two changes fix it?
+
+<details>
+<summary>Show a model answer</summary>
+
+- The attacker can replay reporting tokens against the payments API: any valid token from the realm works.
+- **Fix 1:** each API has its own client and audience mapper, and checks `aud` (in Spring, the `audiences` property or a validator); a reporting token gets **401** at payments.
+- **Fix 2:** services that call others use Token Exchange to narrow tokens, and short lifetimes limit stolen ones.
+
+**Say it:** "Signature-only checks make every token a master key. I'd add audience checks per API and exchange tokens between services, so a stolen reporting token can't move money."
+
+</details>
+
 ## 12. Check yourself
 
 <Quiz
@@ -243,6 +310,14 @@ export async function exchangeToken(params: {
         { label: "Token Exchange preserves the user's identity (sub) in the audit trail while narrowing audience and scope", description: "Client Credentials loses user attribution, whereas Token Exchange keeps the user identity with minimal permissions.", correct: true },
         { label: "Token Exchange eliminates HTTPS", description: "Token Exchange still requires TLS." },
         { label: "Client Credentials cannot be used by backend services", description: "Client Credentials is meant for user-less machine-to-machine batch jobs." },
+      ],
+    },
+    {
+      question: "Earlier topic: a background job reconciles yesterday's payments overnight, with no user. Which grant fits?",
+      options: [
+        { label: "Client Credentials", description: "The job acts as itself; there is no user identity to keep.", correct: true },
+        { label: "Token Exchange", description: "Exchange needs an incoming user token to trade, and there isn't one." },
+        { label: "Authorization Code + PKCE", description: "That flow needs a user in a browser." },
       ],
     },
   ]}

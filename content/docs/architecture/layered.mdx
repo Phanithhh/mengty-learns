@@ -1,14 +1,15 @@
 ---
 title: Layered (N-Tier) Architecture
-description: Organize an application into horizontal layers—Presentation, Business, and Data—where each layer only calls the layer directly below it.
+description: Split an app into Presentation, Business and Data layers, where each layer calls only the layer below it. With a Java bank transfer example.
 kind: concept
 type: explanation
 level: beginner
-tags: [architecture, layered, typescript]
+tags: [architecture, layered, java, typescript, interview]
 tested_with:
+  java: "25"
   typescript: "7.0.2"
 status: stable
-updated: "2026-11-26"
+updated: "2026-12-16"
 verified: "2026-11-26"
 cards:
   - q: "What are the three classic horizontal layers in Layered Architecture?"
@@ -23,12 +24,92 @@ related:
   - architecture/hexagonal
   - architecture/compare-styles
   - architecture/dependency-inversion
+  - spring/transactional
 sources:
   - title: "Martin Fowler: PresentationDomainDataLayering"
     url: https://martinfowler.com/bliki/PresentationDomainDataLayering.html
   - title: "Mark Richards: Software Architecture Patterns"
     url: https://www.oreilly.com/library/view/software-architecture-patterns/9781491971437/
+  - title: "Martin Fowler: Patterns of Enterprise Application Architecture (2002), chapter 1 Layering"
+    url: https://martinfowler.com/books/eaa.html
 ---
+
+## TL;DR
+Split code into **Presentation**, **Business** and **Data** layers. Each layer calls only the layer **below** it.
+It is the familiar Controller → Service → Repository shape. Its weak spot: business rules depend on the database layer.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Layer** | A group of modules with one technical job (UI, domain logic or data access) that may call only layers below it, so that each job can change with less effect on the others | Fowler, *PresentationDomainDataLayering* |
+| **Closed layer** | A layer that a request must pass through and may not skip, so that changes below it stay hidden from layers above | Richards, *Software Architecture Patterns*, ch. 1 |
+| **Open layer** | A layer that callers above it may skip, so that shared helpers can be reached without a pass-through | Richards, ch. 1 |
+| **Sinkhole anti-pattern** | A design flaw in which most requests pass through layers that add no logic, so that the layers cost files but give nothing | Richards, ch. 1 |
+
+## Example first: a bank transfer in three layers
+
+A customer sends 50.00 from account A to account B. The **controller** reads the request and picks an HTTP status.
+The **service** checks the rules (amount above zero, enough money). The **DAO** reads and writes balances.
+In Spring these classes would carry `@RestController`, `@Service` and `@Repository`.
+
+```java
+import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.Map;
+
+// Data layer: a concrete class that the service imports directly.
+class AccountDao {
+    private final Map<String, BigDecimal> balances = new HashMap<>();
+
+    BigDecimal balance(String accountId) {
+        return balances.getOrDefault(accountId, BigDecimal.ZERO);
+    }
+
+    void save(String accountId, BigDecimal balance) {
+        balances.put(accountId, balance);
+    }
+}
+
+// Business layer: the transfer rules. It knows the Data layer below it.
+class TransferService {
+    private final AccountDao dao;
+
+    TransferService(AccountDao dao) {
+        this.dao = dao;
+    }
+
+    void transfer(String from, String to, BigDecimal amount) {
+        if (amount.signum() <= 0) throw new IllegalArgumentException("amount must be positive");
+        BigDecimal fromBalance = dao.balance(from);
+        if (fromBalance.compareTo(amount) < 0) throw new IllegalStateException("insufficient funds");
+        dao.save(from, fromBalance.subtract(amount));
+        dao.save(to, dao.balance(to).add(amount));
+    }
+}
+
+// Presentation layer: turns a request into a call, and the result into a status code.
+class TransferController {
+    private final TransferService service;
+
+    TransferController(TransferService service) {
+        this.service = service;
+    }
+
+    int post(String from, String to, String amount) {
+        try {
+            service.transfer(from, to, new BigDecimal(amount));
+            return 201;
+        } catch (IllegalArgumentException | IllegalStateException refused) {
+            return 422;
+        }
+    }
+}
+```
+
+Look at the arrows: `TransferController` → `TransferService` → `AccountDao`. To unit-test the transfer rules you
+must build an `AccountDao`. That is fine here, and it becomes the main pain when the DAO is a real JPA repository.
+The rest of this page shows the same idea on an Order service in TypeScript.
 
 ## 1. Intent
 
@@ -276,6 +357,42 @@ export class OrderController {
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Layered architecture splits code by technical job: presentation, business and data, and each layer calls only the one below. It keeps HTTP, rules and SQL apart, and every Java developer knows the Controller → Service → Repository shape. In a transfer service the controller maps errors to status codes, the service checks the balance, and the repository saves. The cost is that business rules depend on the data layer, so I move to ports and adapters when the rules get rich or the database must be swappable."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Controller, service, repository." | "Layers by technical job, calls only go down. I keep HTTP and SQL types out of the service." |
+| "Layers make code clean." | "Layers isolate change only if they are closed. If most calls are pass-throughs, it is the sinkhole anti-pattern, and I would rather slice by feature." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Can the controller call the repository directly? | Not in a closed layer. A skip leaks data shapes to the API and bypasses rules. |
+| Layered vs hexagonal? | Layered: business → data. Hexagonal: data implements an interface the business owns, so the arrow points inward. |
+| Where does `@Transactional` go? | On the service method that is one business operation, not on the controller or repository. |
+
+## Practice: solve it, then explain it
+
+**Problem.** In a layered payment app, `PaymentController` calls `PaymentRepository.findByStatus("PENDING")` directly to show a dashboard. Another dev says it is fine because it is "read-only".
+
+1. What rule does this break, and what can go wrong?
+2. What would you change?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. It skips a closed Business layer. Rules such as "a teller sees only their branch" live in the service, so the shortcut can leak data. The API also returns repository rows, so a column rename breaks the client.
+2. Add `PaymentQueryService.pendingFor(caller)` that applies the access rule and returns a small DTO. If many reads are like this, mark a read path as an open layer on purpose, and write that down.
+
+**Say it:** "Read-only is not rule-free. Access rules live in the business layer, so the dashboard goes through a query service that returns a DTO."
+
+</details>
+
 ## 12. Check yourself
 
 <MyTake>
@@ -298,6 +415,14 @@ Layered architecture is my default starting point for small APIs and prototypes.
       { label: "Data layer caches responses in Redis", description: "Caching is a performance optimization, not a leaky layer." },
       { label: "Presentation validates JSON before calling Business", description: "Input shape validation in Presentation is normal and keeps HTTP parsing out of Business." }
     ]
+  },
+  {
+    question: "Most service methods in a transfer app only call one repository method and return its result. What is this?",
+    options: [
+      { label: "The sinkhole anti-pattern", description: "Right. Requests pass through layers that add no logic, so the layers cost files and give nothing.", correct: true },
+      { label: "An open layer", description: "Wrong. An open layer is one callers may skip on purpose; here every call still passes through." },
+      { label: "Dependency inversion", description: "Wrong. Nothing is inverted; the service still depends on the concrete repository." }
+    ]
   }
 ]} />
 
@@ -305,3 +430,4 @@ Layered architecture is my default starting point for small APIs and prototypes.
 
 - [Martin Fowler: PresentationDomainDataLayering](https://martinfowler.com/bliki/PresentationDomainDataLayering.html)
 - [Mark Richards: Software Architecture Patterns (Layered Architecture)](https://www.oreilly.com/library/view/software-architecture-patterns/9781491971437/)
+- [Martin Fowler: *Patterns of Enterprise Application Architecture* (2002), chapter 1](https://martinfowler.com/books/eaa.html)

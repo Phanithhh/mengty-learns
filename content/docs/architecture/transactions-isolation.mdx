@@ -1,69 +1,158 @@
 ---
 title: Transactions, Isolation Levels & Locking
-description: Understand ACID guarantees, PostgreSQL isolation levels (Read Committed, Repeatable Read, Serializable), lost updates, optimistic vs pessimistic locking, and deadlocks.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: ACID, the four isolation levels and their anomalies, write skew on joint accounts (run on PostgreSQL 18.7), how MySQL and Oracle differ, and the Spring view.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: concept
 type: explanation
 level: intermediate
-tags: [architecture, database, postgresql, transactions, isolation, locking]
+tags: [architecture, database, postgresql, transactions, isolation, locking, banking, interview]
 tested_with:
-  postgresql: "19.x (docs)"
+  postgresql: "18.7 (postgres:18-alpine)"
 cards:
-  - q: "What is PostgreSQL's default transaction isolation level, and which read anomaly does it still allow?"
-    a: "Read Committed is the default; it prevents dirty reads, but each statement sees a new snapshot, allowing non-repeatable reads, phantom reads, and read-then-write lost updates."
-  - q: "How does PostgreSQL Repeatable Read handle two concurrent transactions updating the same row?"
-    a: "The second transaction waits for the first; if the first commits, PostgreSQL aborts the second with a serialization failure (SQLSTATE 40001) so the app can retry."
-  - q: "What is the difference between optimistic locking and pessimistic locking?"
-    a: "Pessimistic locking (SELECT ... FOR UPDATE) holds a DB row lock during the read-modify-write; optimistic locking reads without locking and checks a version column in the UPDATE WHERE clause."
-  - q: "How do you prevent deadlocks when two transactions lock multiple rows?"
-    a: "Always acquire locks in a consistent, deterministic order (for example, sorted by primary key ID ascending) so circular wait chains cannot form."
-  - q: "Why must applications using Repeatable Read or Serializable isolation implement a retry loop?"
-    a: "PostgreSQL resolves serialization conflicts by aborting one transaction with SQLSTATE 40001 (serialization_failure), expecting the caller to retry cleanly."
+  - q: "What is PostgreSQL's default isolation level, and what does it still allow?"
+    a: "Read Committed. Each statement gets a new snapshot, so non-repeatable reads, phantoms and read-then-write lost updates can happen."
+  - q: "What is write skew?"
+    a: "Two transactions read the same rows, check a rule, then each update a different row. Each change is fine alone; together they break the rule."
+  - q: "Which PostgreSQL level stops write skew?"
+    a: "Only Serializable. It aborts one transaction with SQLSTATE 40001; Repeatable Read lets both commit."
+  - q: "Is an isolation table the same in every database?"
+    a: "No. MySQL InnoDB Repeatable Read doesn't stop a read-then-write lost update. Oracle has no Repeatable Read, and its Serializable is snapshot isolation."
+  - q: "What must the application do under Repeatable Read or Serializable?"
+    a: "Retry the whole transaction on 40001 (and deadlock 40P01), a few times with jitter."
 related:
+  - sql/lost-update-and-locks
+  - spring/transactional
+  - sql/deadlocks
+  - banking/double-entry-ledger
   - architecture/database-indexing
-  - architecture/caching-redis
 sources:
-  - title: "PostgreSQL Docs: Transaction Isolation"
+  - title: "PostgreSQL 19 docs: Transaction isolation"
     url: https://www.postgresql.org/docs/current/transaction-iso.html
-  - title: "PostgreSQL Docs: Explicit Locking"
+  - title: "PostgreSQL 19 docs: Explicit locking"
     url: https://www.postgresql.org/docs/current/explicit-locking.html
+  - title: "PostgreSQL 19 docs: Serialization failure handling"
+    url: https://www.postgresql.org/docs/current/mvcc-serialization-failure-handling.html
+  - title: "Jakarta Persistence 3.2: @Version (optimistic locking)"
+    url: https://jakarta.ee/specifications/persistence/3.2/jakarta-persistence-spec-3.2#a2058
+  - title: "Spring Framework: Using @Transactional"
+    url: https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/annotations.html
+  - title: "MySQL 8.4 Reference: Transaction isolation levels (not run here)"
+    url: https://dev.mysql.com/doc/refman/8.4/en/innodb-transaction-isolation-levels.html
+  - title: "Oracle Database 26 Concepts: Data concurrency and consistency (not run here)"
+    url: https://docs.oracle.com/en/database/oracle/oracle-database/26/cncpt/data-concurrency-and-consistency.html
+  - title: "Kleppmann, Designing Data-Intensive Applications, ch. 7 (Transactions)"
+    url: https://dataintensive.net/
 ---
 
 ## TL;DR
-**ACID** transactions group reads and writes into an all-or-nothing unit. PostgreSQL defaults to **Read Committed**, which allows **lost updates** on read-modify-write flows unless you use **`SELECT ... FOR UPDATE`**, **optimistic version checks**, or **`REPEATABLE READ` / `SERIALIZABLE`** with automatic **retry on `40001`**.
+A **transaction** commits all its changes or none. The **isolation level** decides which anomalies other transactions can cause.
+PostgreSQL defaults to **Read Committed**; only **Serializable** stops **write skew**. The table differs per database, so name yours.
+Stronger levels fail with **`40001`**, so the app must **retry**.
 
-## Intent
-<Intent>
-Choose the right isolation level and locking strategy to prevent race conditions like lost updates and write skew without stalling concurrent throughput or causing deadlocks.
-</Intent>
+## Key terms
 
-## Problem
-Two concurrent requests read `balance = 100`, subtract `$20` and `$30` in application code, and write `80` and `70` back to the database. Under default `READ COMMITTED` isolation, both `COMMIT`s succeed—and `$20` vanishes silently.
+Definitions follow the PostgreSQL 19 docs and the SQL standard. Every result marked "ran" used PostgreSQL 18.7.
+
+| Term | Definition | Source |
+|---|---|---|
+| **Transaction** | A unit of work that the database commits completely or rolls back completely, so that no reader sees half a change | [PG: Transactions](https://www.postgresql.org/docs/current/tutorial-transactions.html) |
+| **Isolation level** | A transaction setting that names which concurrency anomalies the database must prevent, so that you trade safety for throughput on purpose | [PG: Transaction isolation](https://www.postgresql.org/docs/current/transaction-iso.html) |
+| **Snapshot** | A view of the database as of one moment that a statement or transaction reads from, so that readers never wait for writers (MVCC) | [PG: Concurrency control](https://www.postgresql.org/docs/current/mvcc-intro.html) |
+| **Phantom read** | An anomaly where re-running a query returns a different set of rows because another transaction committed an insert or delete | [PG: Transaction isolation](https://www.postgresql.org/docs/current/transaction-iso.html) |
+| **Write skew** | A serialization anomaly where two transactions read overlapping data and then update different rows, so that together they break a rule each one checked | [DDIA ch. 7](https://dataintensive.net/); [PG: Serializable](https://www.postgresql.org/docs/current/transaction-iso.html#XACT-SERIALIZABLE) |
+| **Serialization failure** | An error (SQLSTATE `40001`) that PostgreSQL raises when it can't make concurrent transactions look serial, so that the app retries instead of saving a wrong result | [PG: Failure handling](https://www.postgresql.org/docs/current/mvcc-serialization-failure-handling.html) |
+
+The read-then-write **lost update** has its own page, with four fixes run on PostgreSQL: [lost updates and row locks](/docs/sql/lost-update-and-locks).
+
+## Problem: two withdrawals from a joint pair
+Dara has two accounts, 100 each. The bank rule: **the total may not go below 0** (one account may go negative if the other covers it).
+Two withdrawals of 150 arrive at the same time, one per account. Each transaction reads the total (200), sees 200 − 150 ≥ 0, and updates **its own** row.
+
+```sql title="Write skew, two sessions (ran on PostgreSQL 18.7)"
+-- Session A                                   -- Session B
+BEGIN ISOLATION LEVEL REPEATABLE READ;         BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT sum(balance) FROM accounts              SELECT sum(balance) FROM accounts
+ WHERE owner = 'Dara';            -- 200        WHERE owner = 'Dara';            -- 200
+UPDATE accounts SET balance = balance - 150 WHERE id = 1;
+                                               UPDATE accounts SET balance = balance - 150 WHERE id = 2;
+COMMIT;                                        COMMIT;
+```
+
+| Level | What we saw | Final total |
+|---|---|---|
+| Repeatable Read | Both commits succeeded | **−100** (rule broken) |
+| Serializable | B's commit failed: `could not serialize access due to read/write dependencies among transactions` (`40001`) | 50 |
+
+No row was written twice, so row locks and `@Version` don't catch this. Only Serializable, or a lock on the rows you **read** (`SELECT ... FOR UPDATE` on both accounts), stops it.
 
 ## Solution
 
 ### 1. ACID in plain words
-- **Atomicity:** Either every statement in the `BEGIN ... COMMIT` block succeeds, or `ROLLBACK` undoes all of them.
-- **Consistency:** Constraints (`CHECK`, `UNIQUE`, foreign keys) hold at commit time.
-- **Isolation:** Controls what concurrent transactions can see of each other's uncommitted or newly committed writes.
-- **Durability:** Once `COMMIT` returns, writes are flushed to the WAL and survive crashes.
+- **Atomicity:** all statements between `BEGIN` and `COMMIT` take effect, or none do.
+- **Consistency:** constraints (`CHECK`, `UNIQUE`, foreign keys) hold at commit. Rules across rows, like the joint total, are your job.
+- **Isolation:** how much concurrent transactions can see of each other.
+- **Durability:** once `COMMIT` returns, the change is in the WAL and survives a crash.
 
-### 2. PostgreSQL isolation levels
-PostgreSQL never allows **dirty reads** (reading uncommitted data), even at `READ UNCOMMITTED` (which behaves like `READ COMMITTED` in Postgres):
+### 2. Isolation levels in PostgreSQL
 
-| Isolation level | Prevents | Still allows | Cost / behavior |
-|---|---|---|---|
-| **Read Committed** (default) | Dirty reads | Non-repeatable reads, phantom reads, lost updates on read-then-write | Lowest overhead; each query gets a fresh snapshot |
-| **Repeatable Read** | Dirty, non-repeatable, and phantom reads; lost updates | **Write skew** (two transactions read overlapping sets and update disjoint rows) | Transaction-level snapshot; concurrent write to same row aborts with `40001` |
-| **Serializable** | All of the above, including write skew | None (equivalent to serial execution) | Uses Serializable Snapshot Isolation (SSI); highest `40001` retry rate under contention |
+<Callout title="This table is PostgreSQL only">
+The SQL standard defines levels by the anomalies they forbid, and each database implements them differently. See the next table.
+</Callout>
 
-### 3. Optimistic vs pessimistic locking
-- **Pessimistic (`SELECT ... FOR UPDATE`):** Locks the target row immediately so concurrent updaters wait in line. Best when contention is high and transactions are short (e.g., inventory or wallet balance).
-- **Optimistic (`version` column):** Read the row with `version = 5`, compute the new state, and run `UPDATE accounts SET balance = $1, version = 6 WHERE id = $2 AND version = 5`. If `rowCount === 0`, someone else updated it first—retry. Best when conflicts are rare or a user edits a form over seconds.
+| PostgreSQL level | Dirty read | Non-repeatable / phantom | Lost update (read-then-write) | Write skew |
+|---|---|---|---|---|
+| Read Uncommitted (acts as Read Committed) | No (ran: saw 100, not the uncommitted 0) | Possible | Possible | Possible |
+| **Read Committed** (default) | No | Possible | Possible | Possible |
+| Repeatable Read | No | No (ran: count stayed 2 after a committed insert) | No: `40001` | **Possible** (ran) |
+| Serializable (SSI) | No | No | No: `40001` | No: `40001` (ran) |
 
-### 4. Deadlocks
-A **deadlock** occurs when Transaction A locks row 1 and waits for row 2, while Transaction B locks row 2 and waits for row 1. PostgreSQL's deadlock detector breaks the cycle after `deadlock_timeout` (default 1s) by aborting one transaction with `SQLSTATE 40P01`. Prevent deadlocks by **always locking rows in a consistent order** (e.g., `ORDER BY id ASC`).
+### 3. Other databases differ (not run here)
+
+| Database | Default | Key difference from PostgreSQL |
+|---|---|---|
+| MySQL 8.4 InnoDB | Repeatable Read | RR does **not** stop a read-then-write lost update; use `FOR UPDATE` or a conditional `UPDATE` |
+| Oracle 26 | Read Committed | No Repeatable Read. Serializable is snapshot isolation: write skew is possible; conflicts raise `ORA-08177` |
+| PostgreSQL 18 | Read Committed | RR stops lost updates; Serializable (SSI) also stops write skew |
+
+Banks often run Oracle. More in [Oracle for PostgreSQL users](/docs/sql/oracle-for-postgres-users).
+
+### 4. Locking: pessimistic vs optimistic
+- **Pessimistic:** `SELECT ... FOR UPDATE` locks rows; others wait. Good for short, hot money paths. Lock in **id order** to avoid deadlocks (`40P01`, see [deadlocks](/docs/sql/deadlocks)).
+- **Optimistic:** a `version` column; the update says `WHERE version = ?`. 0 rows means someone won first. Good when conflicts are rare or an edit spans user think time.
+
+### 5. In Java/Spring
+
+<Callout title="The same ideas in Spring and JPA">
+- `@Transactional(isolation = Isolation.SERIALIZABLE)` sets the level for that transaction. Boundaries and rollback rules: [@Transactional](/docs/spring/transactional).
+- A JPA `@Version` field makes Hibernate add `AND version = ?`. 0 rows → `OptimisticLockException` (Spring: `ObjectOptimisticLockingFailureException`). Details: [lost updates and row locks](/docs/sql/lost-update-and-locks).
+- Retry the **whole** transaction on `40001` and `40P01`, outside the `@Transactional` method, so each attempt is a new transaction.
+</Callout>
+
+```java title="JointWithdrawal.java (excerpt, not run)"
+// Caller: a new transaction per attempt.
+public void withdraw(long accountId, BigDecimal amount) {
+    for (int attempt = 1; ; attempt++) {
+        try {
+            tx.withdrawFromJoint(accountId, amount);   // another bean, so the proxy applies
+            return;
+        } catch (PessimisticLockingFailureException e) {  // 40001 and 40P01 end up here
+            if (attempt == 3) throw e;
+            sleepWithJitter(attempt);
+        }
+    }
+}
+
+// In JointWithdrawalTx, a separate :
+@Transactional(isolation = Isolation.SERIALIZABLE)
+public void withdrawFromJoint(long accountId, BigDecimal amount) {
+    BigDecimal total = accounts.sumForOwnerOf(accountId);
+    if (total.subtract(amount).signum() < 0) throw new InsufficientFundsException(accountId);
+    accounts.debit(accountId, amount);
+}
+```
+
+Which Spring exception class wraps `40001` depends on the driver and JPA layer. Check it once in a test before you trust the catch.
 
 ## Real-world analogy
 <Analogy>
@@ -111,23 +200,6 @@ Editing a shared config file without locking is like two people downloading `con
     },
   ]}
 />
-
-## Code
-Compare a pessimistic `FOR UPDATE` transaction against an optimistic `version` update in SQL:
-
-```sql
--- Pessimistic: lock the row for the duration of a short transaction (not run)
-BEGIN;
-SELECT balance_cents FROM accounts WHERE id = $1 FOR UPDATE;
-UPDATE accounts SET balance_cents = balance_cents - $2 WHERE id = $1;
-COMMIT;
-
--- Optimistic: no lock held during read; check version on write (not run)
-UPDATE accounts
-SET balance_cents = $1, version = version + 1
-WHERE id = $2 AND version = $3;
--- If affected rows = 0, another writer won -> re-read and retry
-```
 
 ## When you DON'T need this
 - **Single-statement atomic updates:** If you can write `UPDATE accounts SET balance_cents = balance_cents - $1 WHERE id = $2 AND balance_cents >= $1`, you don't need an explicit `FOR UPDATE` or `SERIALIZABLE` transaction—PostgreSQL's single-statement row lock already serializes it.
@@ -177,39 +249,94 @@ WHERE id = $2 AND version = $3;
 ## Relations
 <Relations
   items={[
-    {
-      name: 'Database Indexing & EXPLAIN ANALYZE',
-      href: '/docs/architecture/database-indexing',
-      summary: 'Indexes keep FOR UPDATE row locks narrow instead of locking scanned ranges.',
-    },
-    {
-      name: 'Caching Strategies & Redis',
-      href: '/docs/architecture/caching-redis',
-      summary: 'Invalidate cache keys only after the database transaction commits.',
-    },
+    { name: 'Lost updates and row locks', href: '/docs/sql/lost-update-and-locks', summary: 'Four fixes for read-then-write, each run on PostgreSQL.' },
+    { name: '@Transactional', href: '/docs/spring/transactional', summary: 'Where the transaction starts, ends and rolls back in Spring.' },
+    { name: 'Deadlocks', href: '/docs/sql/deadlocks', summary: 'Why lock order matters and what 40P01 means.' },
+    { name: 'Double-entry ledger', href: '/docs/banking/double-entry-ledger', summary: 'The rows a transfer transaction must write together.' },
   ]}
 />
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"An isolation level says which anomalies concurrent transactions may cause: dirty reads, non-repeatable reads, phantoms, lost updates and write skew. It matters because the default, Read Committed in PostgreSQL, lets two withdrawals both pass a balance check. For a joint-account rule I ran it: under Repeatable Read both withdrawals committed and the total went to −100; under Serializable the second failed with 40001. The trade-off is retries and contention, so I use a conditional `UPDATE` or `FOR UPDATE` for simple cases, Serializable plus a bounded retry for rules across rows, and I always say which database, because MySQL and Oracle behave differently."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Use Serializable for money." | "Serializable in PostgreSQL stops write skew but fails with `40001`; I add a retry around the whole transaction and keep it short." |
+| "Repeatable Read stops all races." | "In PostgreSQL it stops lost updates, not write skew. In MySQL it doesn't even stop lost updates." |
+| "ACID means my rules hold." | "Constraints hold. A rule across rows, like a joint total, needs Serializable or locks on the rows I read." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Why doesn't `@Version` stop write skew? | Each transaction updates a different row, so no version conflicts. |
+| How else can you stop write skew without Serializable? | Lock the rows you read: `SELECT ... FOR UPDATE` on both accounts, in id order. Or turn the rule into a constraint on one row. |
+| What do you retry, and where? | `40001` and `40P01`; the whole transaction, from outside the `@Transactional` method, 3 times with jitter. |
+| Oracle Serializable vs PostgreSQL Serializable? | Oracle's is snapshot isolation, so write skew can slip through; PostgreSQL's SSI detects it. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A bank lets a branch approve a loan only if **at least one** of its two credit officers stays on duty. Two officers press "go off duty" at the same moment. The code runs in `@Transactional` (default level, PostgreSQL): `SELECT count(*) FROM officers WHERE branch = ? AND on_duty`; if the count is 2 or more, `UPDATE officers SET on_duty = false WHERE id = ?`. Next morning, no officer is on duty.
+
+1. Name the anomaly.
+2. Would `@Version` on `Officer` help?
+3. Give two fixes.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Write skew.** Both read count = 2, each updates a **different** row, so the rule "at least one on duty" breaks.
+2. **No.** No row is updated twice, so no version check fails.
+3. (a) `@Transactional(isolation = SERIALIZABLE)` plus a bounded retry on `40001`: PostgreSQL aborts one of the two. (b) Lock the rows you read: `SELECT ... FROM officers WHERE branch = ? AND on_duty FOR UPDATE`, so the second waits and then sees count = 1.
+
+**Say it:** "It's write skew: both transactions checked the same rule and changed different rows. Versions can't see it. I'd either lock the officer rows I read with `FOR UPDATE`, or run it Serializable with a retry, which PostgreSQL turns into a `40001` for one of them."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
-    question: "Two transactions both read balance = 100 under PostgreSQL Read Committed, compute new values in app code, and issue UPDATE accounts SET balance = ... WHERE id = 1. What happens?",
+    question: "Two transactions read the joint total 200 under PostgreSQL Repeatable Read and each withdraw 150 from a different account. What happens?",
     options: [
-      { label: "Both commit and the second write silently overwrites the first (lost update)", description: "Read Committed does not detect that the row changed between your SELECT and UPDATE.", correct: true },
-      { label: "PostgreSQL automatically aborts the second transaction with 40001", description: "Automatic 40001 serialization failure happens in Repeatable Read / Serializable, not Read Committed." },
-      { label: "Read Committed blocks the second SELECT until the first commits", description: "Plain SELECT never blocks writers or readers in PostgreSQL MVCC." }
+      { label: "Both commit and the total becomes −100", description: "Write skew: different rows were updated, so Repeatable Read sees no conflict (ran on PostgreSQL 18.7).", correct: true },
+      { label: "The second fails with 40001", description: "That happens under Serializable, or if both updated the same row." },
+      { label: "The second waits for the first, then reads 50", description: "Plain reads never wait in PostgreSQL, and the snapshot was taken at the first read." }
     ]
   },
   {
-    question: "How do you prevent deadlocks when a transfer transaction locks both from_account and to_account?",
+    question: "A team moves from PostgreSQL to MySQL InnoDB. Their balance code reads, computes in Java, and writes back under Repeatable Read, with no lock. What changes?",
     options: [
-      { label: "Always lock the lower account ID first, then the higher account ID", description: "A global lock ordering makes circular wait impossible.", correct: true },
-      { label: "Switch from PostgreSQL to Read Committed", description: "Deadlocks still occur in Read Committed whenever two transactions lock rows in opposite orders." },
-      { label: "Remove all indexes on the accounts table", description: "Removing indexes forces table scans and worsens lock contention." }
+      { label: "Lost updates now happen silently", description: "MySQL RR doesn't abort the later writer in this case; PostgreSQL RR does (40001).", correct: true },
+      { label: "Nothing: Repeatable Read is standard", description: "The standard defines levels by forbidden anomalies; each database implements them differently." },
+      { label: "Every write now fails with ORA-08177", description: "That is Oracle's Serializable error, not MySQL." }
+    ]
+  },
+  {
+    question: "A @Transactional(isolation = SERIALIZABLE) method calls itself in a retry loop on 40001 (this.withdraw()). Why do retries keep failing? (Uses @Transactional proxies.)",
+    options: [
+      { label: "The self-call skips the proxy, so every attempt runs inside the same failed transaction", description: "Retry from another bean, so each attempt starts a new transaction.", correct: true },
+      { label: "Serializable never succeeds twice in a row", description: "A retry usually succeeds once the other transaction has finished." },
+      { label: "40001 can't be caught in Java", description: "It reaches Java as an exception you can catch, usually a PessimisticLockingFailureException subclass in Spring." }
+    ]
+  },
+  {
+    question: "How do you prevent deadlocks when a transfer locks both from and to accounts?",
+    options: [
+      { label: "Lock the lower account id first, then the higher", description: "One global order makes a circular wait impossible.", correct: true },
+      { label: "Switch to Read Committed", description: "Deadlocks happen at any level when two transactions lock rows in opposite order." },
+      { label: "Drop the indexes on accounts", description: "That forces scans and makes lock contention worse." }
     ]
   }
 ]} />
 
 ## Sources
-- [PostgreSQL Docs: Transaction Isolation](https://www.postgresql.org/docs/current/transaction-iso.html)
-- [PostgreSQL Docs: Explicit Locking](https://www.postgresql.org/docs/current/explicit-locking.html)
+- [PostgreSQL 19 docs: Transaction isolation](https://www.postgresql.org/docs/current/transaction-iso.html)
+- [PostgreSQL 19 docs: Explicit locking](https://www.postgresql.org/docs/current/explicit-locking.html)
+- [PostgreSQL 19 docs: Serialization failure handling](https://www.postgresql.org/docs/current/mvcc-serialization-failure-handling.html)
+- [Jakarta Persistence 3.2: @Version](https://jakarta.ee/specifications/persistence/3.2/jakarta-persistence-spec-3.2#a2058)
+- [MySQL 8.4: Transaction isolation levels](https://dev.mysql.com/doc/refman/8.4/en/innodb-transaction-isolation-levels.html) (not run here)
+- [Oracle Database 26 Concepts: Data concurrency and consistency](https://docs.oracle.com/en/database/oracle/oracle-database/26/cncpt/data-concurrency-and-consistency.html) (not run here)
+- Kleppmann, *Designing Data-Intensive Applications*, chapter 7

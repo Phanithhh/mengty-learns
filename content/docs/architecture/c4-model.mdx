@@ -1,14 +1,12 @@
 ---
 title: "The C4 Model: Context, Container, Component, Code"
-description: Visualize software architecture at four zoom levels—System Context, Containers, Components, and Code—applied to Mengty Learns itself.
-updated: "2026-11-27"
+description: Draw architecture at four zoom levels (Context, Containers, Components, Code), shown on a small bank and on this site.
+updated: "2026-12-16"
 verified: "2026-11-27"
 kind: concept
 type: explanation
 level: beginner
-tags: [architecture, c4-model, diagrams, documentation]
-tested_with:
-  typescript: "7.0.2"
+tags: [architecture, c4-model, diagrams, documentation, interview]
 cards:
   - q: "What are the four zoom levels of Simon Brown's C4 model?"
     a: "Level 1: System Context (users & external systems), Level 2: Containers (deployable apps/stores), Level 3: Components (modules inside a container), Level 4: Code (classes/interfaces)."
@@ -21,13 +19,45 @@ cards:
 related:
   - ci-cd/this-site-pipeline
   - architecture/compare-styles
+  - career/system-design-framework
 sources:
   - title: "The C4 Model for Visualising Software Architecture"
     url: https://c4model.com/
+  - title: "C4 model: Abstractions (software system, container, component, code)"
+    url: https://c4model.com/abstractions
 ---
 
 ## TL;DR
-The **C4 model** zooms into a system like Google Maps across four levels: **Context** (who uses it), **Container** (deployable apps & stores), **Component** (internal modules), and **Code** (classes). Below, we map **Mengty Learns** itself using C4.
+The **C4 model** zooms into a system like Google Maps across four levels: **Context** (who uses it), **Container** (deployable apps & stores), **Component** (internal modules), and **Code** (classes). 
+One diagram shows one level. Levels 1 and 2 are the ones most teams keep up to date.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Software system** | The highest-level abstraction: something that delivers value to its users, so that it is the box you draw at Level 1 | c4model.com, Abstractions |
+| **Container** | An application or data store that must run for the system to work (web app, API, database), so that you can show what is deployed where; not a Docker container | c4model.com, Abstractions |
+| **Component** | A group of related code behind a well-defined interface inside one container, so that you can show the main parts of an app | c4model.com, Abstractions |
+| **Code** | The classes and interfaces that implement a component, so that you can zoom to detail; usually left to the IDE | c4model.com, Abstractions |
+
+## Example first: a small bank in C4
+
+**Level 1, System Context.** One box: *Mobile Banking*. Around it: *Customer* (person), *Core Banking* (existing system), *SMS Provider* and *Bakong* (external systems).
+
+**Level 2, Containers.** Zoom into *Mobile Banking*:
+
+| Container | Technology | Talks to |
+|---|---|---|
+| Mobile app | Flutter or native | API, over HTTPS/JSON |
+| API application | Spring Boot | PostgreSQL, Core Banking |
+| Database | PostgreSQL | (stores accounts view, transfers, outbox) |
+| Outbox relay | Spring Boot job | Database, SMS Provider |
+
+**Level 3, Components** (inside the API): `TransferController`, `TransferService`, `AccountRepository`, `Outbox`.
+**Level 4, Code:** the classes themselves; read them in the IDE.
+
+Each level answers a different reader: a business owner reads Level 1, ops reads Level 2, developers read Level 3.
+Below, the same levels are drawn for **Mengty Learns**, this site.
 
 ## Intent
 <Intent>
@@ -119,18 +149,13 @@ Think of **Google Maps**: Level 1 is the **country view** (Context), Level 2 is 
 />
 
 ## Code
-At **Level 4 (Code)**, you inspect the actual TypeScript types inside the `Flow & Diagram` component—for example, `FlowNode` in `components/diagram/types.ts`:
+At **Level 4 (Code)** you read the real types in the IDE. For example, the `Flow` and `Diagram` components get their node type from a zod schema in `components/diagram/types.ts`:
 
-```ts
-// Level 4 detail: actual shape in components/diagram/types.ts (read-only reference)
-export interface C4DiagramNode {
-  id: string;
-  label: string;
-  subtitle?: string;
-  rank?: number;
-  order?: number;
-}
+```ts title="components/diagram/types.ts (excerpt)"
+export type FlowNode = z.input<typeof FlowNodeSchema>;
 ```
+
+That one line shows why Level 4 diagrams are rarely drawn by hand: the code is the most accurate picture, and it changes often.
 
 ## When to use / when to avoid
 <Checklist
@@ -187,6 +212,42 @@ export interface C4DiagramNode {
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"C4 is Simon Brown's model for drawing software architecture at four zoom levels: system context, containers, components and code. It fixes diagrams that mix users, servers and classes on one slide, so each reader gets the right level. For a mobile banking system, Level 1 shows customers, core banking and the SMS provider; Level 2 shows the app, the Spring Boot API, PostgreSQL and the outbox relay. I keep Levels 1 and 2 current and skip hand-drawn Level 4, because code changes too fast."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Four kinds of diagrams." | "Four zoom levels of one model, one level per diagram, with a key and labelled arrows (protocol, purpose)." |
+| "A container is a Docker container." | "A container is anything that must run or store data: an app, an API, a database, even a browser SPA." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Where do you show servers and Kubernetes? | In a supplementary deployment diagram, not in Levels 1 to 3. |
+| How do you keep diagrams current? | Diagrams as code (for example Structurizr DSL or PlantUML) in the repo, reviewed with the change. |
+| Which level do you draw in a system design interview? | Start with Level 1, then Level 2 for the main design; zoom into one container only for the deep dive. |
+
+## Practice: solve it, then explain it
+
+**Problem.** Your team's "architecture diagram" for a KHQR payment service has: Customer, Nginx, `PaymentController`, Kafka, `QrParser` class, PostgreSQL, Bakong, and an AWS VPC box, all on one slide.
+
+1. What is wrong?
+2. Which diagrams would you draw instead?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. It mixes levels: people and external systems (Level 1), containers (Kafka, PostgreSQL), components (`PaymentController`), code (`QrParser`) and deployment (Nginx, VPC). No reader gets a clear picture.
+2. Level 1: Customer, *KHQR Payments*, Bakong, Core Banking. Level 2: API, Kafka, PostgreSQL, settlement worker, with protocols on arrows. A separate deployment diagram for Nginx and the VPC. Level 3 only for the API if the team needs it.
+
+**Say it:** "One diagram, one zoom level. I would split it into context, containers and a deployment view, each with labelled arrows."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
@@ -203,6 +264,14 @@ export interface C4DiagramNode {
       { label: "Level 4 (Code)", description: "Classes and methods change daily; IDEs and type definitions are the source of truth.", correct: true },
       { label: "Level 1 (System Context)", description: "System Context changes rarely and is essential for onboarding." },
       { label: "Level 2 (Containers)", description: "Containers represent deployment topology and change infrequently." }
+    ]
+  },
+  {
+    question: "Where should Kubernetes nodes and load balancers of a banking API appear in C4?",
+    options: [
+      { label: "In a supplementary deployment diagram", description: "Right. C4 keeps infrastructure in a deployment view that maps containers onto it.", correct: true },
+      { label: "In the System Context diagram", description: "Wrong. Level 1 shows people and software systems, not servers." },
+      { label: "In the Component diagram", description: "Wrong. Components are code groups inside one container, not infrastructure." }
     ]
   }
 ]} />

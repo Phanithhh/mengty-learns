@@ -1,23 +1,21 @@
 ---
 title: Choosing REST vs GraphQL vs gRPC
-description: Stop standardizing on one API style everywhere—match REST + OpenAPI, GraphQL/BFF, and gRPC + Protobuf to each system boundary.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Match REST + OpenAPI, a BFF or GraphQL, and gRPC + Protobuf to each system boundary instead of one API style everywhere.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: decision
 type: explanation
 level: intermediate
-tags: [architecture, api, rest, graphql, grpc, decision]
-tested_with:
-  openapi: "3.2.1 (spec)"
+tags: [architecture, api, rest, graphql, grpc, decision, interview]
 cards:
-  - q: "Why does mandating a single API style (e.g. 'all APIs must be GraphQL') across an entire organization backfire?"
-    a: "External partners need OpenAPI/REST with HTTP caching, rich UIs need aggregation, and internal meshes need low-latency compiled contracts—forcing one style onto all three boundaries creates friction and facades."
-  - q: "Which API style gives you HTTP/CDN caching (ETag, Cache-Control) and route-level observability out of the box?"
-    a: "REST over HTTP GET/POST, because resources have distinct URLs and standard HTTP status codes."
-  - q: "When is a REST BFF preferable to a GraphQL gateway for a frontend?"
-    a: "When the UI has a small, stable set of screens, strict per-endpoint audit/rate-limit rules, and one team owns both frontend and BFF."
-  - q: "What is the recommended default API boundary map for a medium-to-large platform?"
-    a: "REST + OpenAPI at the partner/public edge, a REST BFF or GraphQL gateway for rich frontend screens, and gRPC + Protobuf for latency-sensitive internal service-to-service calls."
+  - q: "Why does 'all APIs must be GraphQL' (or gRPC) backfire across a whole bank?"
+    a: "Partners want OpenAPI and HTTP caching, rich UIs want aggregation, and internal services want fast compiled contracts. One style forces facades at the other boundaries."
+  - q: "Which API style gives HTTP/CDN caching and per-route monitoring out of the box?"
+    a: "REST, because each resource has its own URL, GET is cacheable, and status codes are standard."
+  - q: "When is a REST BFF better than a GraphQL gateway?"
+    a: "When the UI has a few stable screens, each endpoint needs its own audit and rate-limit rule, and one team owns both UI and BFF."
+  - q: "What is a sensible default boundary map for a medium-to-large platform?"
+    a: "REST + OpenAPI at the partner edge, a BFF or GraphQL for rich screens, and gRPC + Protobuf for latency-sensitive internal calls."
 related:
   - architecture/api-design
   - architecture/graphql-trade-offs
@@ -26,30 +24,38 @@ related:
 sources:
   - title: "RFC 9110: HTTP Semantics"
     url: https://www.rfc-editor.org/rfc/rfc9110.html
-  - title: "OpenAPI Specification v3.2.1"
+  - title: "OpenAPI Specification 3.2.1"
     url: https://spec.openapis.org/oas/latest.html
+  - title: "GraphQL specification (graphql.org)"
+    url: https://spec.graphql.org/
+  - title: "gRPC: Introduction and core concepts"
+    url: https://grpc.io/docs/what-is-grpc/core-concepts/
   - title: "software-engineering: Choosing REST vs GraphQL vs gRPC (author's notes)"
     url: https://github.com/limme-learning/software-engineering/blob/main/05-apis-and-integration/05-choosing-rest-vs-graphql-vs-grpc.md
 ---
 
 ## TL;DR
-Don't pick one API style for everything—draw **boundaries**. Use **REST + OpenAPI** for public/partner APIs and simple CRUD, **GraphQL** (or a **REST BFF**) when a frontend aggregates 3+ backends, and **gRPC + Protobuf** for internal high-throughput service-to-service calls.
+Don't pick one API style for everything: pick one **per boundary**.
+**REST + OpenAPI** for partners and simple CRUD, a **BFF or GraphQL** when one screen needs 3+ backends, **gRPC + Protobuf** for fast internal calls.
+A small team with 2–3 services can use REST everywhere.
 
-## Why it exists
-Boards often mandate "GraphQL everywhere" or "gRPC everywhere" in the name of consistency. Partners then demand OpenAPI specs anyway, internal services pay JSON/field-selection overhead they don't need, and audit logs turn into opaque `POST /graphql 200` lines.
+## Key terms
 
-## Comparison table
+| Term | Definition | Source |
+|---|---|---|
+| **REST API** | An HTTP API that exposes resources at URLs and uses standard methods and status codes, so that any HTTP client, cache or gateway understands it | [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html) |
+| **GraphQL** | A query language and runtime where the client names the fields it wants against a typed schema, so that one request can fetch exactly one screen's data | [graphql.org spec](https://spec.graphql.org/) |
+| **gRPC** | An RPC framework that sends Protobuf messages over HTTP/2 with generated client and server code, so that services call each other fast with a compiled contract | [grpc.io](https://grpc.io/docs/what-is-grpc/core-concepts/) |
+| **BFF (backend for frontend)** | A server-side API built for one specific UI, so that the UI gets screen-shaped responses without calling many backends | [Sam Newman, BFF pattern](https://samnewman.io/patterns/architectural/bff/) |
+| **API boundary** | The line between a caller and a provider with its own trust, change speed and tooling, so that each line can get the style that fits it | Author's definition |
 
-| Dimension | REST + OpenAPI | GraphQL | gRPC + Protobuf |
-|---|---|---|---|
-| **HTTP / CDN caching** | Native (`GET`, `ETag`, `304`) | Needs persisted queries over `GET` | None at HTTP layer |
-| **Browser native** | Yes | Yes | No (needs gRPC-Web proxy) |
-| **Contract enforcement** | OpenAPI spec + diff/contract tests | Executable schema | Compiled `.proto` + `buf breaking` |
-| **Observability** | Route + method + status out of the box | Requires operation-name tagging | Structured method + rich status codes |
-| **Streaming** | SSE / WebSockets | Subscriptions | Native bidirectional HTTP/2 |
-| **Best boundary** | Public, partner, standard CRUD | Multi-backend UI aggregation | Internal service mesh |
+## Example first: one bank, three callers
+A bank has three kinds of callers:
+- A **fintech partner** pulls account statements. It wants an OpenAPI file, OAuth, and cacheable `GET`s.
+- The **mobile app home screen** shows balance, last 5 transactions, card status and offers, from four services.
+- The **transfer service** calls the **fraud-scoring service** 2,000 times a second and needs strict deadlines.
 
-## Decision guide
+One style for all three hurts at least two of them. So the bank draws boundaries:
 
 <Diagram
   id="api-style-boundaries"
@@ -69,34 +75,92 @@ Boards often mandate "GraphQL everywhere" or "gRPC everywhere" in the name of co
   ]}
 />
 
-## Gotchas
-- **Using gRPC for browser clients directly:** You end up running an Envoy proxy and losing standard DevTools inspection; expose a REST BFF at the edge instead.
-- **Using GraphQL between internal microservices:** Backend callers usually want a fixed payload with deadline propagation, not dynamic field selection.
-- **Small teams splitting into 3 toolchains prematurely:** For a small team with 2–3 services, **REST + OpenAPI everywhere** is a completely respectable, low-overhead default.
+## Comparison table
 
-## Production checklist
-- [ ] Keep REST + OpenAPI as the default for partner/public APIs and simple services.
-- [ ] Gate contract changes per boundary in CI (`openapi-diff`, `graphql-inspector`, `buf breaking`).
-- [ ] Add a BFF or GraphQL layer only when frontend waterfalls across multiple backends are measurably hurting UX.
+| Dimension | REST + OpenAPI | GraphQL | gRPC + Protobuf |
+|---|---|---|---|
+| **HTTP / CDN caching** | Native (`GET`, `ETag`, `304`) | Needs persisted queries over `GET` | None at HTTP layer |
+| **Browser native** | Yes | Yes | No (needs gRPC-Web proxy) |
+| **Contract** | OpenAPI + diff/contract tests | Executable schema | Compiled `.proto` + `buf breaking` |
+| **Observability** | Route + method + status | Needs operation-name tagging | Method + rich status codes |
+| **Streaming** | SSE / WebSockets | Subscriptions | Native, both ways, over HTTP/2 |
+| **Best boundary** | Public, partner, CRUD | Multi-backend UI | Internal service calls |
+
+## Gotchas
+- **gRPC straight to browsers:** you add a gRPC-Web proxy and lose normal DevTools inspection. Put a REST BFF at the edge.
+- **GraphQL between internal services:** backend callers want a fixed payload and deadlines, not field selection.
+- **Three toolchains too early:** each style needs its own linting, breaking-change checks and monitoring. Small teams: REST everywhere.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"I choose the API style per boundary, not per company. REST with OpenAPI is the default for partners because every tool understands it and `GET` is cacheable. A BFF or GraphQL fits a screen that needs data from several services in one round trip, and gRPC fits hot internal calls because Protobuf is compact and the contract is compiled. In a bank I'd expose statements to partners as REST, serve the app home screen from a BFF, and call fraud scoring over gRPC with deadlines. The cost of mixing is three toolchains, so a small team should stay on REST until a boundary really hurts."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "GraphQL is newer, so it's better." | "GraphQL solves UI aggregation; it costs caching, query-cost limits and N+1 work." |
+| "gRPC is faster, use it everywhere." | "gRPC for internal hot paths; browsers and partners need REST or a proxy." |
+| "Pick one for consistency." | "Consistent per boundary, with a breaking-change gate for each style in CI." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do you cache GraphQL? | Persisted queries sent as `GET`, plus per-field or per-object caching in the server. |
+| How does a browser call gRPC? | Through gRPC-Web and a proxy such as Envoy, or via a REST BFF. |
+| BFF or GraphQL gateway? | BFF for a few stable screens owned by one team; GraphQL when many clients need different shapes. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A bank's architecture board wants to mandate GraphQL for every API, including the partner open-banking API and the transfer-to-fraud call. Write the 4-line reply you would give the board.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Partner API stays REST + OpenAPI.** Partners, gateways and WAFs expect it, and statements benefit from HTTP caching and per-route audit logs (`POST /graphql 200` tells auditors nothing).
+2. **Fraud scoring uses gRPC.** It needs a fixed payload, compiled contract and deadlines at 2,000 calls a second; field selection adds nothing.
+3. **GraphQL or a BFF for the mobile home screen**, where it removes 4 round trips.
+4. **Consistency rule:** one style per boundary, each with a breaking-change check in CI.
+
+**Say it:** "I agree on consistency, but per boundary: REST for partners, GraphQL where a screen aggregates services, gRPC for hot internal calls, each with its own contract gate."
+
+</details>
 
 ## Check yourself
 
 <Quiz
   questions={[
     {
-      question: "Which API style is the best default for an external partner-facing API?",
+      question: "Which API style is the best default for an external partner API?",
       options: [
-        { label: "gRPC over HTTP/2", description: "Partners and browsers rarely integrate raw gRPC directly without extra proxy tooling." },
-        { label: "REST + OpenAPI with standard HTTP caching and status codes", description: "REST + OpenAPI is universally supported by partners, gateways, WAFs, and code generators.", correct: true },
-        { label: "GraphQL without persisted queries", description: "Unrestricted GraphQL exposes partners to N+1 and complexity risks and breaks HTTP caching." },
+        { label: "gRPC over HTTP/2", description: "Partners and browsers rarely integrate raw gRPC without extra proxy tooling." },
+        { label: "REST + OpenAPI with standard HTTP caching and status codes", description: "Supported by every partner, gateway, WAF and code generator.", correct: true },
+        { label: "GraphQL without persisted queries", description: "Open GraphQL exposes query-cost risks and loses HTTP caching." },
       ],
     },
     {
-      question: "When is plain REST everywhere better than mixing REST, GraphQL, and gRPC?",
+      question: "When is plain REST everywhere better than mixing all three?",
       options: [
-        { label: "For a small team with a few services where maintaining three separate contract toolchains would slow delivery", description: "Protocol diversity adds tooling cost; small teams benefit from keeping one simple standard until scale demands more.", correct: true },
-        { label: "When you need bidirectional binary streaming between 20 internal ML workers", description: "High-throughput internal streaming is a strong fit for gRPC." },
-        { label: "Never—every app needs all three", description: "Most apps start cleanly with REST alone." },
+        { label: "A small team with a few services, where three contract toolchains would slow delivery", description: "Each style adds tooling cost; keep one until a boundary demands more.", correct: true },
+        { label: "When 20 internal workers stream binary data both ways", description: "That is a strong fit for gRPC streaming." },
+        { label: "Never; every app needs all three", description: "Most apps start cleanly with REST alone." },
+      ],
+    },
+    {
+      question: "The app home screen calls 4 services one after another and feels slow. What fits best?",
+      options: [
+        { label: "A BFF or GraphQL layer that fetches the 4 in parallel and returns one screen-shaped response", description: "This is the aggregation problem both are built for.", correct: true },
+        { label: "Switch the app to call gRPC directly", description: "Browsers and many mobile stacks need a proxy, and it still makes 4 calls." },
+        { label: "Cache everything for 1 hour", description: "Balances and transactions would be stale; caching doesn't fix the round trips." },
+      ],
+    },
+    {
+      question: "(Earlier topic: API design) A partner retries POST /payments after a timeout. Which part of the REST design prevents a double payment?",
+      options: [
+        { label: "An Idempotency-Key stored with the result in the payment's transaction", description: "POST is not idempotent, so the server must deduplicate.", correct: true },
+        { label: "Using OpenAPI", description: "A contract describes the API; it doesn't deduplicate requests." },
+        { label: "Returning 200 for every request", description: "Hiding status codes breaks retry logic and doesn't stop the duplicate." },
       ],
     },
   ]}

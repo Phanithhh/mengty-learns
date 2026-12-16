@@ -1,160 +1,214 @@
 ---
 title: ORM Pitfalls & When to Drop to SQL
-description: Spot and fix N+1 queries, compare eager vs lazy loading, use raw-query escape hatches safely without SQL injection, and know when plain SQL wins.
-updated: "2026-11-27"
-verified: "2026-11-27"
-kind: note
+description: The five JPA/Hibernate traps that hurt bank apps (N+1, EAGER defaults, open-in-view, bulk work, string-built JPQL) and when plain SQL is the better tool.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: concept
 type: explanation
 level: intermediate
-tags: [architecture, orm, prisma, drizzle, sql, performance]
-tested_with:
-  typescript: "7.0.2"
-  prisma: "8.x (docs)"
-  drizzle_orm: "0.45.4 (docs)"
+tags: [architecture, orm, jpa, hibernate, sql, performance, interview]
 cards:
-  - q: "What is the N+1 query problem in an ORM?"
-    a: "Fetching N parent records in 1 query and then running 1 extra query per parent inside a loop to load its related child records, resulting in N+1 database round trips."
-  - q: "Why should you prefer tagged-template raw helpers ($queryRaw`...` or Drizzle sql`...`) over string-interpolated escape hatches ($queryRawUnsafe or sql.raw)?"
-    a: "Tagged templates automatically bind interpolated values as SQL parameters ($1, $2), whereas raw string escape hatches concatenate values into SQL and re-open SQL injection."
-  - q: "What is the risk of over-eager loading with deep nested includes?"
-    a: "Joining or including too many child tables creates huge Cartesian result sets or loads megabytes of unused columns into Node.js memory."
-  - q: "When is it better to drop down from ORM query builders to plain SQL?"
-    a: "Complex reporting aggregations, window functions, recursive CTEs, bulk multi-row upserts, and queries that need exact index-hint or EXPLAIN ANALYZE control."
+  - q: "What is the N+1 query problem?"
+    a: "One query loads N rows, then each row's relation loads with its own query: up to N+1 round trips for one screen."
+  - q: "Which JPA relations are EAGER by default, and what do you do about it?"
+    a: "@ManyToOne and @OneToOne. Set fetch = LAZY on them and fetch what a use case needs with a join fetch, entity graph or DTO."
+  - q: "Why turn off spring.jpa.open-in-view?"
+    a: "It keeps the persistence context open while the response is written, so lazy loads run SQL during JSON writing, outside your transaction."
+  - q: "How do you pass a user value into JPQL or native SQL safely?"
+    a: "As a bind parameter (:name or ?1). Never build the query string by concatenation."
+  - q: "When do you drop from JPA to plain SQL?"
+    a: "Reports with window functions or CTEs, bulk updates over many rows, and hot queries you tune with EXPLAIN. Use JdbcClient or a native query."
 related:
+  - spring/jpa-fetching-n-plus-one
+  - spring/jpa-persistence-context
   - security/sql-injection
-  - architecture/database-indexing
+  - sql/reading-explain
+  - sql/window-functions
 sources:
-  - title: "Prisma Docs: Query optimization (N+1)"
-    url: https://www.prisma.io/docs/orm/prisma-client/queries/query-optimization-performance
-  - title: "Prisma Docs: Raw SQL queries"
-    url: https://www.prisma.io/docs/orm/prisma-client/using-raw-sql/raw-queries
-  - title: "Drizzle ORM Docs: Magic sql operator"
-    url: https://orm.drizzle.team/docs/sql
+  - title: "Jakarta Persistence 3.2 specification (fetch defaults, queries, parameters)"
+    url: https://jakarta.ee/specifications/persistence/3.2/jakarta-persistence-spec-3.2
+  - title: "A Short Guide to Hibernate 7 (fetching, batch processing)"
+    url: https://docs.hibernate.org/orm/7.0/introduction/html_single/
+  - title: "Spring Boot reference: Spring Data JPA and open-in-view"
+    url: https://docs.spring.io/spring-boot/reference/data/sql.html#data.sql.jpa-and-spring-data
+  - title: "Spring Framework: JdbcClient"
+    url: https://docs.spring.io/spring-framework/reference/data-access/jdbc/core.html#jdbc-JdbcClient
+  - title: "OWASP: Query parameterization cheat sheet"
+    url: https://cheatsheetseries.owasp.org/cheatsheets/Query_Parameterization_Cheat_Sheet.html
 ---
 
 ## TL;DR
-ORMs speed up everyday CRUD, but hide expensive **N+1 loops**, bloated `SELECT *` payloads, and awkward abstractions over joins or window functions. Use **eager batching (`include` / `with` / `IN (...)`)**, restrict raw-SQL escape hatches to **parameterized tagged templates** (never string interpolation), and **drop to SQL** for reporting, bulk writes, and tuned queries.
+An ORM turns objects into SQL, but every call is still **SQL and a round trip**. The classic traps: **N+1**, **EAGER defaults**, **open-in-view**, bulk work through entities, and **string-built queries**.
+Count queries in tests, fetch per use case, and **drop to SQL** for reports and bulk updates.
 
-## Why it exists
-Object-Relational Mappers bridge TypeScript objects and relational tables, generating typed queries and schema migrations. The abstraction leaks when developers treat database relations like in-memory arrays—triggering hundreds of network round trips per HTTP request or fighting the query builder to express a five-line SQL CTE.
+## Key terms
 
-## Mental model
-Every ORM call still compiles to SQL and pays network round-trip latency plus database planning time. Think in **round trips and bytes transferred**, not object graphs.
+| Term | Definition | Source |
+|---|---|---|
+| **ORM** (object-relational mapping) | A library layer that maps classes to tables and generates SQL from object operations, so that code works with objects instead of rows | [Jakarta Persistence 3.2](https://jakarta.ee/specifications/persistence/3.2/jakarta-persistence-spec-3.2) |
+| **Persistence context** | A set of managed entity instances, one per database identity, that the entity manager tracks, so that changes are written back at flush | [Jakarta Persistence 3.2](https://jakarta.ee/specifications/persistence/3.2/jakarta-persistence-spec-3.2) |
+| **Fetch type** | A mapping setting (`LAZY` or `EAGER`) that says when a relation is loaded, so that the provider knows whether to load it with the owner or on first access | [Jakarta Persistence 3.2](https://jakarta.ee/specifications/persistence/3.2/jakarta-persistence-spec-3.2) |
+| **N+1 query problem** | A performance anti-pattern where one query loads N rows and each row's relation then loads with its own query, so that one screen costs N+1 round trips | [Hibernate 7 guide](https://docs.hibernate.org/orm/7.0/introduction/html_single/) |
+| **Bind parameter** | A placeholder in a query (`:name`, `?1`) whose value the driver sends apart from the SQL text, so that input can never change the query's structure | [OWASP cheat sheet](https://cheatsheetseries.owasp.org/cheatsheets/Query_Parameterization_Cheat_Sheet.html) |
+
+## Problem: a statement screen that runs 51 queries
+A customer opens "my last 50 transactions". The controller calls `txRepo.findTop50ByAccountIdOrderByCreatedAtDesc(id)`, then the JSON writer reads `tx.getCounterparty().getName()` for each row.
+Each `getCounterparty()` loads one row: **1 + 50 queries** for one screen. With 2 ms per round trip that's over 100 ms before any real work, and the pool is busy the whole time.
 
 <Diagram
   id="orm-n-plus-one"
-  ariaLabel="N+1 loop sends one query per parent row, whereas eager batching sends one or two queries total"
-  caption="N+1 loops multiply network round trips; eager loading batches them into constant queries."
+  ariaLabel="An N+1 loop sends one query per row, while a join fetch or DTO sends one query"
+  caption="N+1 multiplies round trips; a join fetch or a DTO projection makes it one query."
   nodes={[
-    { id: 'app', label: 'API Handler', subtitle: 'Loads 50 orders', icon: 'pod', category: 'service', rank: 0, order: 0 },
-    { id: 'loop', label: 'N+1 Loop', subtitle: '51 round trips', icon: 'service', category: 'client', rank: 1, order: 0, variant: 'problem' },
-    { id: 'batch', label: 'Eager Batch', subtitle: '1 JOIN or 2 IN()', icon: 'gateway', category: 'edge', rank: 1, order: 1 },
-    { id: 'db', label: 'Postgres DB', subtitle: 'Executes SQL', icon: 'db', category: 'data', rank: 2, order: 0 },
+    { id: 'app', label: 'Statement API', subtitle: 'Loads 50 rows', icon: 'pod', category: 'service', rank: 0, order: 0 },
+    { id: 'loop', label: 'Lazy loop', subtitle: '51 round trips', icon: 'service', category: 'client', rank: 1, order: 0, variant: 'problem' },
+    { id: 'batch', label: 'Join fetch / DTO', subtitle: '1 query', icon: 'gateway', category: 'edge', rank: 1, order: 1 },
+    { id: 'db', label: 'PostgreSQL', subtitle: 'Runs SQL', icon: 'db', category: 'data', rank: 2, order: 0 },
   ]}
   edges={[
-    { from: 'app', to: 'loop', kind: 'error', label: 'for...of' },
+    { from: 'app', to: 'loop', kind: 'error', label: 'getter' },
     { from: 'loop', to: 'db', kind: 'error', label: '50 SELECTs' },
-    { from: 'app', to: 'batch', kind: 'request', label: 'include/with' },
-    { from: 'batch', to: 'db', kind: 'request', label: '1-2 queries' },
+    { from: 'app', to: 'batch', kind: 'request', label: 'per use case' },
+    { from: 'batch', to: 'db', kind: 'request', label: '1 query' },
   ]}
 />
 
-## Do it
+## The five traps
 
-### 1. Fix the N+1 query with eager loading
-Avoid `await` inside `for` loops or `Promise.all(rows.map(...))` that fires one query per row. Fetch relations in a single batched query instead:
+| Trap | What happens | Fix |
+|---|---|---|
+| **N+1** | One query per row for a relation | Join fetch, `@EntityGraph`, batch fetching or a DTO projection. Full detail: [JPA fetching and N+1](/docs/spring/jpa-fetching-n-plus-one) |
+| **EAGER defaults** | `@ManyToOne` and `@OneToOne` are EAGER, so every load drags relations along | `fetch = FetchType.LAZY` on every to-one; fetch per use case |
+| **open-in-view** | Boot keeps the persistence context open for the whole web request, so lazy loads run while JSON is written | `spring.jpa.open-in-view: false`; build the DTO inside the service transaction |
+| **Bulk work through entities** | Loading 100,000 entities to change one column fills memory and flushes 100,000 UPDATEs | One JPQL or SQL `UPDATE`; or flush and `clear()` every N rows in a batch |
+| **String-built queries** | `"... WHERE iban = '" + iban + "'"` lets input change the SQL | Bind parameters only. See [SQL injection](/docs/security/sql-injection) |
 
-```typescript
-// Prisma / Drizzle-style TypeScript examples (not run)
+Two quieter ones: **dirty checking** saves any change to a managed entity at commit, even without `save()`; and a bulk JPQL `UPDATE` skips the persistence context, so entities already loaded are now stale. Both are explained in [the persistence context](/docs/spring/jpa-persistence-context).
 
-// BAD (N+1): 1 query for orders + N queries for customer rows
-const orders = await db.order.findMany({ take: 50 });
-for (const order of orders) {
-  order.customer = await db.customer.findUnique({ where: { id: order.customerId } });
+### Fix the statement screen with a DTO
+
+```java title="TransactionRepository.java (excerpt)"
+public interface TransactionRepository extends JpaRepository<Transaction, Long> {
+
+    // One query: only the columns the screen shows, no entities to track.
+    @Query("""
+        select new com.minibank.statement.StatementLine(t.id, t.createdAt, t.amount, c.name)
+        from Transaction t join t.counterparty c
+        where t.account.id = :accountId
+        order by t.createdAt desc
+        """)
+    List<StatementLine> statement(@Param("accountId") long accountId, Pageable page); // PageRequest.of(0, 50)
 }
-
-// GOOD (Prisma-style): batched eager load + explicit field selection
-const ordersWithCustomer = await db.order.findMany({
-  take: 50,
-  select: {
-    id: true,
-    totalCents: true,
-    customer: { select: { id: true, name: true } },
-  },
-});
-
-// GOOD (Drizzle-style): explicit SQL JOIN selecting only needed columns
-const rows = await drizzleDb
-  .select({
-    orderId: ordersTable.id,
-    totalCents: ordersTable.totalCents,
-    customerName: customersTable.name,
-  })
-  .from(ordersTable)
-  .innerJoin(customersTable, eq(ordersTable.customerId, customersTable.id))
-  .limit(50);
 ```
 
-### 2. Eager vs lazy loading
-- **Eager loading** (`include`, `with`, or explicit `JOIN`): fetches related rows up front in 1–2 queries. Predictable latency, works cleanly with serverless/async handlers.
-- **Lazy loading** (loading relations on property access): common in older active-record ORMs; almost always causes accidental N+1s in templates and JSON serializers. Disable implicit lazy loading if your ORM has it.
+The `Pageable` adds the SQL `LIMIT`. For deep paging, use [keyset pagination](/docs/sql/keyset-pagination).
 
-### 3. Raw-query escape hatches (safely)
-When you need raw SQL, **never** use string interpolation inside `$queryRawUnsafe` or `sql.raw` with user input. Use tagged template literals so the ORM binds values as parameters (`$1`, `$2`)—see [SQL Injection & Parameterized Queries](/docs/security/sql-injection) for the full rules:
+### When to drop to SQL
+Use `JdbcClient` or a native query when you need:
+- **window functions or CTEs**, for example a running balance (`SUM(amount) OVER (ORDER BY created_at)`), see [window functions](/docs/sql/window-functions);
+- **bulk updates** over many rows (monthly interest, closing dormant accounts);
+- **`FOR UPDATE SKIP LOCKED`** job queues, or a hot query you tune with [EXPLAIN](/docs/sql/reading-explain).
 
-```typescript
-// SAFE: tagged template binds `orgId` as $1 (not run)
-const summary = await db.$queryRaw<Array<{ status: string; total: number }>>`
-  SELECT status, COUNT(*)::int AS total
-  FROM orders
-  WHERE org_id = ${orgId}
-  GROUP BY status
-`;
+```java title="RunningBalance.java (excerpt)"
+List<BalanceRow> rows = jdbc.sql("""
+        select id, created_at, amount,
+               sum(amount) over (order by created_at, id) as running_balance
+        from transactions
+        where account_id = :accountId
+        order by created_at, id
+        """)
+    .param("accountId", accountId)          // bind parameter, never concatenation
+    .query(BalanceRow.class)
+    .list();
 ```
-
-### 4. When to drop to SQL
-Drop down to raw SQL (or a typed query runner) when:
-- You need **window functions** (`ROW_NUMBER()`, `SUM() OVER (...)`), **CTEs (`WITH`)**, or `LATERAL` joins.
-- You are doing **bulk upserts** or batch updates across thousands of rows.
-- You are tuning a hot query with `EXPLAIN (ANALYZE, BUFFERS)` and need exact control over join order or `SELECT ... FOR UPDATE SKIP LOCKED`.
 
 ## When you DON'T need an ORM
-- **Analytics, reporting, or SQL-first teams:** If most of your endpoints are custom aggregations or your team is already fluent in SQL, a thin typed driver (`postgres` / `pg`) or query builder (Kysely) avoids fighting ORM abstractions.
-- **Simple scripts or static builds:** A 50-line migration or CLI script does not need a code-generated ORM client.
-- **Cost / complexity trade-off:** ORMs eliminate repetitive CRUD boilerplate and keep TypeScript types in sync with your schema, at the cost of a learning curve around generated SQL, migration tooling, and occasional escape hatches.
+- **Reporting or batch services** that are mostly aggregations: `JdbcClient` is shorter and clearer.
+- **Small scripts and one-off jobs.**
+- The trade-off: JPA removes CRUD boilerplate and gives dirty checking and optimistic locking (`@Version`), at the cost of hidden SQL you must watch.
 
 ## Gotchas
-- **Over-fetching with `SELECT *`:** Loading entire user or JSONB columns when you only need `id` and `email` wastes DB I/O and prevents PostgreSQL Index-Only Scans.
-- **Silent in-memory filtering:** Writing `.findMany()` and then `.filter(...)` in JavaScript instead of `WHERE` in SQL pulls the whole table over the network.
-- **Unbounded `include`:** Eager-loading 4 levels of nested one-to-many relations can blow up memory and response times.
+- **Find N+1 in tests, not in production.** Turn on Hibernate statistics and assert the statement count (shown in [JPA fetching and N+1](/docs/spring/jpa-fetching-n-plus-one)).
+- **Join fetch + paging a collection** loads all rows and pages in memory (Hibernate warns `HHH90003004`).
+- **`LazyInitializationException`** after turning off open-in-view is a good sign: it shows a lazy load you forgot to plan.
 
 ## Production checklist
-- [ ] Query logging or OpenTelemetry tracing is enabled in dev/staging to catch N+1 query spikes per request.
-- [ ] List queries select only the columns needed (`select` / projection) and always enforce a `LIMIT`.
-- [ ] Lint/review rules ban `$queryRawUnsafe` and `sql.raw` with template interpolation.
-- [ ] Heavy reporting and queue-worker queries (`SKIP LOCKED`) use parameterized SQL directly.
+- [ ] Every to-one relation is `LAZY`; `open-in-view: false`.
+- [ ] Hot endpoints have a test that asserts the query count.
+- [ ] List queries return DTOs with a `LIMIT`.
+- [ ] No query is built by string concatenation (review rule or Semgrep).
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"An ORM like Hibernate maps entities to tables and writes the SQL for me. That saves boilerplate, but every getter on a lazy relation can be a query, so the classic bug is N+1: a statement screen of 50 rows that runs 51 queries. In MiniBank I fix it per use case with a join fetch or a DTO projection, keep every `@ManyToOne` lazy, turn off open-in-view, and assert the query count in a test. The trade-off: for reports, running balances and bulk updates I drop to `JdbcClient`, because the ORM would load thousands of objects I don't need."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Make the relation EAGER so it's loaded." | "EAGER is per mapping, so every use case pays. I keep it LAZY and fetch per query: join fetch, entity graph or DTO." |
+| "The ORM protects me from SQL injection." | "Only with bind parameters. A concatenated JPQL or native string is injectable too." |
+| "I call `save()` after each change." | "A managed entity is saved at flush by dirty checking; `save()` matters for new or detached ones." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do you detect N+1? | Hibernate statistics or a datasource proxy in tests; assert the number of statements. |
+| Join fetch vs `@BatchSize`? | Join fetch: one query, but can't page a collection. Batch fetching: a few `IN (...)` queries and paging still works. |
+| What is open-in-view? | A Boot default that keeps the persistence context open for the whole request; turn it off in APIs. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A nightly job applies 0.1% interest to 200,000 savings accounts:
+`for (Account a : accounts.findAll()) { a.addInterest(rate); }` inside one `@Transactional` method. It runs out of memory after 40 minutes, and each `Account` also loads its `Customer` (a `@ManyToOne` with no fetch setting).
+
+1. Name the three problems.
+2. Rewrite the approach.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. (a) **Bulk work through entities:** 200,000 managed entities in one persistence context, and 200,000 UPDATEs at flush. (b) **EAGER default:** `@ManyToOne` loads each `Customer` too. (c) **One huge transaction:** it holds locks and a connection for the whole run.
+2. One set-based statement, in chunks so each transaction is short:
+   `UPDATE account SET balance = balance + round(balance * :rate, 2) WHERE type = 'SAVINGS' AND id > :lastId AND id <= :lastId + 10000`.
+   Write a ledger row per account in the same statement or chunk (interest is money movement). Mark `customer` as `LAZY` anyway.
+
+**Say it:** "The job used the ORM like an in-memory list: 200,000 entities, an EAGER customer each, and one long transaction. I replaced it with chunked set-based SQL, plus ledger rows in the same transaction, so memory stays flat and each chunk commits in seconds."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
-    question: "An endpoint fetches 100 invoices with findMany(), then loops over them calling findUnique() for each invoice's user. How many SQL queries run?",
+    question: "A screen loads 100 transfers, then reads transfer.getFromAccount().getIban() for each. @ManyToOne is LAZY. How many queries run?",
     options: [
-      { label: "101 queries (the N+1 problem)", description: "1 query fetches the 100 invoices, followed by 100 individual user queries.", correct: true },
-      { label: "2 queries, because the ORM automatically batches loops", description: "Standard await calls in a loop fire sequentially unless you use eager loading or a dataloader." },
-      { label: "1 query with an automatic JOIN", description: "A JOIN only runs if you explicitly request the relation via include, with, or join." }
+      { label: "Up to 101", description: "One for the list, then one per distinct account touched: N+1.", correct: true },
+      { label: "1", description: "Only with a join fetch, an entity graph or a DTO projection." },
+      { label: "2", description: "That's batch fetching (one IN query for the accounts), which you must turn on." }
     ]
   },
   {
-    question: "Which raw SQL call in Prisma is safe when passing a user-supplied email filter?",
+    question: "Which native query is safe with a user-supplied IBAN?",
     options: [
-      { label: "db.$queryRaw`SELECT id FROM users WHERE email = ${email}`", description: "Tagged template literals bind ${email} as a prepared statement parameter ($1).", correct: true },
-      { label: "db.$queryRawUnsafe(`SELECT id FROM users WHERE email = '${email}'`)", description: "Interpolating into $queryRawUnsafe creates a classic SQL injection vulnerability." },
-      { label: "db.$queryRawUnsafe('SELECT id FROM users WHERE email = ' + email)", description: "String concatenation mixes SQL syntax with untrusted user data." }
+      { label: "createNativeQuery(\"select * from account where iban = :iban\").setParameter(\"iban\", iban)", description: "The value is bound, so it can't change the SQL.", correct: true },
+      { label: "createNativeQuery(\"select * from account where iban = '\" + iban + \"'\")", description: "Concatenation lets input close the quote and add SQL." },
+      { label: "Concatenation after iban.replace(\"'\", \"\")", description: "Escaping by hand misses cases; bind parameters are the fix." }
+    ]
+  },
+  {
+    question: "With open-in-view off, a controller returns an entity and Jackson throws LazyInitializationException. What is the right fix? (Uses @Transactional boundaries.)",
+    options: [
+      { label: "Build a DTO inside the @Transactional service method, fetching what the response needs", description: "The data is loaded in one planned query while the transaction is open.", correct: true },
+      { label: "Turn open-in-view back on", description: "It hides the problem and runs lazy SQL during JSON writing, holding the connection longer." },
+      { label: "Make the relation EAGER", description: "Every other use case of the entity now pays for it too." }
     ]
   }
 ]} />
 
 ## Sources
-- [Prisma Docs: Query optimization & N+1](https://www.prisma.io/docs/orm/prisma-client/queries/query-optimization-performance)
-- [Prisma Docs: Raw SQL queries](https://www.prisma.io/docs/orm/prisma-client/using-raw-sql/raw-queries)
-- [Drizzle ORM Docs: Magic sql operator](https://orm.drizzle.team/docs/sql)
+- [Jakarta Persistence 3.2 specification](https://jakarta.ee/specifications/persistence/3.2/jakarta-persistence-spec-3.2)
+- [A Short Guide to Hibernate 7](https://docs.hibernate.org/orm/7.0/introduction/html_single/)
+- [Spring Boot reference: Spring Data JPA](https://docs.spring.io/spring-boot/reference/data/sql.html#data.sql.jpa-and-spring-data)
+- [Spring Framework: JdbcClient](https://docs.spring.io/spring-framework/reference/data-access/jdbc/core.html#jdbc-JdbcClient)
+- [OWASP: Query parameterization cheat sheet](https://cheatsheetseries.owasp.org/cheatsheets/Query_Parameterization_Cheat_Sheet.html)

@@ -1,57 +1,76 @@
 ---
 title: "Event-Driven Architecture & the Transactional Outbox"
-description: Distinguish commands from events, avoid the dual-write bug, and guarantee reliable event publishing with the transactional outbox pattern.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Commands vs events, the dual-write bug, the transactional outbox from MiniBank, the consumer inbox, at-least-once delivery and per-account ordering.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: concept
 type: explanation
 level: intermediate
-tags: [architecture, event-driven, outbox, kafka, reliability]
-tested_with:
-  typescript: "7.0.2"
+tags: [architecture, event-driven, outbox, kafka, reliability, banking, interview]
 cards:
-  - q: "What is the key difference between a Command and an Event?"
-    a: "A Command is an imperative request directed at a specific handler that can be rejected (PlaceOrder); an Event is an immutable past-tense fact broadcast to unknown consumers (OrderPlaced)."
-  - q: "What is the 'dual-write problem' when publishing events after a database write?"
-    a: "If you commit to Postgres and then call broker.publish(), a crash or network error between the two leaves the DB updated with no event published (or vice versa)."
-  - q: "How does the Transactional Outbox pattern solve the dual-write problem?"
-    a: "You insert the business row and the outbox event row in the SAME local ACID database transaction; a separate relay then reads the outbox table and publishes to the broker."
-  - q: "What delivery guarantee does a Transactional Outbox provide, and what must consumers do?"
-    a: "At-least-once delivery—if the relay crashes after publishing before marking the row sent, it will replay it, so consumers must be idempotent."
+  - q: "Command vs event?"
+    a: "A command asks one handler to do something and can be refused (ChargeFee). An event states a fact that already happened, for any listener (TransferCompleted)."
+  - q: "What is the dual-write problem?"
+    a: "Committing to the database and publishing to a broker are two separate writes. A crash between them loses the event, or publishes one for a change that rolled back."
+  - q: "How does the transactional outbox fix it?"
+    a: "The business rows and an outbox row are written in the same database transaction. A relay publishes outbox rows after commit."
+  - q: "What delivery does an outbox give, and what must the consumer do?"
+    a: "At-least-once: a crash after sending but before marking the row sent sends it again. The consumer dedupes by message id (an inbox table) in the same transaction as its own change."
+  - q: "Why is @TransactionalEventListener(AFTER_COMMIT) not an outbox?"
+    a: "It runs in memory after commit. If the app crashes between commit and the listener, the event is lost."
 related:
+  - banking/payment-states-and-timeouts
+  - banking/idempotency-keys
+  - spring/transactional
+  - architecture/queues-async
   - architecture/ddd-tactical
-  - architecture/monolith-vs-microservices
-  - architecture/cqrs
 sources:
-  - title: "Microservices.io: Transactional Outbox Pattern"
+  - title: "microservices.io: Transactional outbox"
     url: https://microservices.io/patterns/data/transactional-outbox.html
-  - title: "Martin Fowler: What do you mean by Event-Driven?"
+  - title: "microservices.io: Idempotent consumer"
+    url: https://microservices.io/patterns/communication-style/idempotent-consumer.html
+  - title: "microservices.io: Saga"
+    url: https://microservices.io/patterns/data/saga.html
+  - title: "Martin Fowler: What do you mean by 'Event-Driven'?"
     url: https://martinfowler.com/articles/201701-event-driven.html
+  - title: "Spring Framework: Transaction-bound events"
+    url: https://docs.spring.io/spring-framework/reference/data-access/transaction/event.html
+  - title: "PostgreSQL 19 docs: SELECT ... FOR UPDATE SKIP LOCKED"
+    url: https://www.postgresql.org/docs/current/sql-select.html#SQL-FOR-UPDATE-SHARE
 ---
 
 ## TL;DR
-**Events** (`OrderPlaced`) decouple producers from consumers, unlike **Commands** (`ChargeCard`). Never update your database and publish to Kafka/RabbitMQ in two separate calls (**dual-write bug**)—write the event to an **`outbox` table inside the same DB transaction**, and let a relay publish it with at-least-once delivery.
+An **event** is a fact others react to. Never commit to the database and publish to a broker as two separate writes.
+Write an **outbox row in the same transaction**; a relay publishes it **at least once**. Consumers dedupe with an **inbox**.
 
-## Intent
-<Intent>
-Guarantee that every committed state change in your database reliably produces its corresponding domain event—with zero lost events and zero phantom events on rollback.
-</Intent>
+## Key terms
 
-## Problem
-Consider the naive dual-write:
-1. `await db.orders.insert(order)` succeeds.
-2. `await broker.publish('OrderPlaced', ...)` times out or the pod crashes.
+| Term | Definition | Source |
+|---|---|---|
+| **Event** | A message that records a fact that already happened, sent to any interested listener, so that the sender doesn't need to know who reacts | [Fowler: Event-Driven](https://martinfowler.com/articles/201701-event-driven.html) |
+| **Command** | A message that asks one specific handler to perform an action, which it may refuse, so that the sender gets work done elsewhere | [Fowler: Event-Driven](https://martinfowler.com/articles/201701-event-driven.html) |
+| **Dual write** | A failure-prone pattern in which one operation writes to two systems without a shared transaction, so that a crash between the writes leaves them out of step | [microservices.io: Outbox](https://microservices.io/patterns/data/transactional-outbox.html) |
+| **Transactional outbox** | A messaging pattern that saves outgoing messages in a database table in the same transaction as the business change, so that a message exists if and only if the change committed | [microservices.io: Outbox](https://microservices.io/patterns/data/transactional-outbox.html) |
+| **Idempotent consumer** (inbox) | A message handler that records each processed message id in the same transaction as its own change, so that a redelivered message has no second effect | [microservices.io: Idempotent consumer](https://microservices.io/patterns/communication-style/idempotent-consumer.html) |
 
-Now the order exists in Postgres, but Inventory and Billing never hear about it. Wrapping it the other way (`publish` before `COMMIT`) is worse: if the transaction rolls back, consumers react to an order that doesn't exist.
+## Problem: the SMS for a transfer that never happened
+MiniBank completes a transfer, then sends "You sent $25" through a broker.
+
+| Order | Crash point | Result |
+|---|---|---|
+| Commit, then publish | After commit, before publish | Money moved, **no SMS**, no fraud check |
+| Publish, then commit | After publish, commit fails | **SMS for a transfer that rolled back** |
+
+Two systems, two writes, no shared transaction. Retrying doesn't fix it; the gap is always there.
 
 <Diagram
   id="outbox-dual-write-problem"
-  ariaLabel="Dual-write failure when writing to Database and Broker separately without an outbox"
-  caption="Two separate writes (DB + Broker) cannot be atomic; a crash between them loses or fakes events."
+  ariaLabel="Dual-write failure when writing to the database and the broker separately"
+  caption="Two separate writes can't be atomic; a crash between them loses or fakes events."
   nodes={[
-    { id: 'svc', label: 'Order Service', subtitle: 'Writes DB then MQ', icon: 'service', category: 'service', rank: 0, order: 0, variant: 'problem' },
-    { id: 'db', label: 'Orders DB', subtitle: 'Commits row', icon: 'db', category: 'data', rank: 1, order: 0 },
-    { id: 'mq', label: 'Message Broker', subtitle: 'Fails / drops msg', icon: 'queue', category: 'external', rank: 1, order: 1 },
+    { id: 'svc', label: 'Transfer Service', subtitle: 'DB, then broker', icon: 'service', category: 'service', rank: 0, order: 0, variant: 'problem' },
+    { id: 'db', label: 'Bank DB', subtitle: 'Commits transfer', icon: 'db', category: 'data', rank: 1, order: 0 },
+    { id: 'mq', label: 'Message Broker', subtitle: 'Never gets event', icon: 'queue', category: 'external', rank: 1, order: 1 },
   ]}
   edges={[
     { from: 'svc', to: 'db', kind: 'request' },
@@ -60,138 +79,211 @@ Now the order exists in Postgres, but Inventory and Billing never hear about it.
 />
 
 ## Solution
-The **Transactional Outbox** uses your database's own ACID transaction as the bridge:
+1. **One transaction:** the transfer, ledger rows and an `outbox_event` row commit together, or none do.
+2. **Relay:** a job reads unpublished rows (`FOR UPDATE SKIP LOCKED`, so several instances share the work) or tails the WAL with CDC (Debezium), sends them, and marks them published.
+3. **Inbox on the consumer:** the relay can send a row twice (crash after send, before marking). The consumer stores the message id in a unique column **in the same transaction** as its own change.
 
-1. **Single ACID transaction:** inside `BEGIN ... COMMIT`, insert into `orders` **and** insert `{ event_id, type: 'OrderPlaced', payload }` into `outbox`. Either both commit or both roll back.
-2. **Outbox Relay:** a background worker polls `outbox WHERE published_at IS NULL` (or tails Postgres WAL via Debezium CDC) and pushes messages to the broker.
-3. **Idempotent Consumers:** because the relay provides **at-least-once** delivery, consumers record `processed_event_id` so duplicate deliveries are harmless no-ops.
+### Delivery semantics
+
+| Guarantee | Meaning | Where you see it |
+|---|---|---|
+| At-most-once | Sent 0 or 1 times; may be lost | Publish without outbox, no retry |
+| **At-least-once** | Sent 1 or more times; never lost | Outbox relay, most brokers |
+| Effectively once | At-least-once + idempotent consumer | Outbox + inbox: the target |
+
+Kafka's "exactly-once" transactions cover Kafka-to-Kafka processing. A side effect outside Kafka (a database row, an SMS) still needs an idempotent consumer.
+
+### Ordering
+A broker keeps order only **per partition or queue**, and a relay with several workers can send rows out of order. When order matters (events for one account), use the **account id as the partition key**, and let the consumer ignore an event older than the version it already applied.
+
+### The MiniBank code
+
+```java title="labs/minibank/.../outbox/Outbox.java (excerpt)"
+/** MANDATORY: an event without the business change it describes would be a lie. */
+@Transactional(propagation = Propagation.MANDATORY)
+public void add(String type, String payload) {
+    jdbc.sql("INSERT INTO outbox_event (id, type, payload, created_at) VALUES (?, ?, ?, ?)")
+            .params(UUID.randomUUID(), type, payload, Timestamp.from(clock.instant()))
+            .update();
+}
+```
+
+`MANDATORY` throws if no transaction is active, so the outbox row can't be written apart from the transfer ([@Transactional](/docs/spring/transactional) covers propagation).
+
+```java title="labs/minibank/.../outbox/OutboxRelay.java (excerpt)"
+@Transactional
+public boolean publishNext() {
+    List<Event> next = jdbc.sql("""
+                    SELECT id, type, payload FROM outbox_event
+                    WHERE published_at IS NULL
+                    ORDER BY created_at
+                    LIMIT 1
+                    FOR UPDATE SKIP LOCKED
+                    """)
+            .query(Event.class).list();
+    if (next.isEmpty()) return false;
+
+    Event event = next.getFirst();
+    notifier.send(event.id(), event.type(), event.payload());   // crash after this line -> sent again
+    jdbc.sql("UPDATE outbox_event SET published_at = ? WHERE id = ?")
+            .params(Timestamp.from(clock.instant()), event.id())
+            .update();
+    return true;
+}
+```
+
+### The consumer inbox
+
+```java title="FraudCheckConsumer.java (excerpt, not run)"
+@Transactional
+public void on(TransferCompleted event) {
+    int inserted = jdbc.sql("""
+            INSERT INTO processed_message (message_id, processed_at) VALUES (?, now())
+            ON CONFLICT (message_id) DO NOTHING
+            """).params(event.messageId()).update();
+    if (inserted == 0) return;                // duplicate delivery: already handled
+    fraudCases.scoreTransfer(event);          // same transaction as the inbox row
+}
+```
+
+If the consumer's effect is outside its database (an SMS or a card charge), pass the message id to the provider as its idempotency key; see [idempotency keys](/docs/banking/idempotency-keys).
+
+<Callout title="Not an outbox: @TransactionalEventListener">
+`@TransactionalEventListener(phase = AFTER_COMMIT)` runs an in-memory listener after commit. If the app crashes between the commit and the listener, the event is **lost**. Use it for in-process cache eviction, not for messages that must arrive.
+</Callout>
 
 ## Real-world analogy
 <Analogy>
-Think of a **hotel front desk logbook**. When a guest checks in, the clerk writes the room assignment and drops a notification slip into the **physical outbox tray** in one motion. A bellhop (the relay) periodically empties the tray and delivers slips to housekeeping—even if the bellhop takes a break, no slip is lost.
+A bank clerk writes the transfer in the ledger and, in the same stroke, drops a notice slip into an outbox tray. A runner empties the tray and delivers slips. If the runner is unsure a slip arrived, they deliver it again; the branch keeps a list of slip numbers it already handled and ignores repeats.
 </Analogy>
 
 ## ▶ Flow: watch it work
 <Flow
   id="outbox-flow"
-  title="Transactional Outbox: DB + Outbox → Relay → Broker → Consumer"
+  title="Transactional outbox: DB + outbox, relay, broker, idempotent consumer"
   nodes={[
-    { id: 'svc', label: 'Order Service', subtitle: 'Single DB tx', icon: 'service', category: 'service', rank: 0, order: 0 },
-    { id: 'db', label: 'DB + Outbox', subtitle: 'orders + outbox', icon: 'db', category: 'data', rank: 1, order: 0 },
+    { id: 'svc', label: 'Transfer Service', subtitle: 'One DB transaction', icon: 'service', category: 'service', rank: 0, order: 0 },
+    { id: 'db', label: 'DB + Outbox', subtitle: 'transfer + outbox', icon: 'db', category: 'data', rank: 1, order: 0 },
     { id: 'relay', label: 'Outbox Relay', subtitle: 'Poll or CDC', icon: 'pod', category: 'concrete', rank: 2, order: 0 },
     { id: 'mq', label: 'Broker', subtitle: 'Kafka / RabbitMQ', icon: 'queue', category: 'edge', rank: 3, order: 0 },
-    { id: 'cons', label: 'Billing Consumer', subtitle: 'Idempotent', icon: 'service', category: 'external', rank: 4, order: 0 },
+    { id: 'cons', label: 'Fraud Consumer', subtitle: 'Inbox dedupe', icon: 'service', category: 'external', rank: 4, order: 0 },
   ]}
   steps={[
-    { edge: 'svc->db', title: 'Commit order + outbox row', text: 'One ACID transaction writes both the Order row and the Outbox event row.' },
-    { edge: 'db->svc', title: 'Confirm atomic commit', text: 'Postgres commits both rows together or rolls back both.', kind: 'response' },
-    { edge: 'db->relay', title: 'Relay reads unpublished rows', text: 'Outbox relay polls unpublished rows (or streams WAL via Debezium).' },
-    { edge: 'relay->mq', title: 'Publish event to broker', text: 'Relay publishes OrderPlaced to the message broker and marks row sent.' },
-    { edge: 'mq->cons', title: 'Deliver to consumer', text: 'Billing consumer receives OrderPlaced and checks event_id for idempotency.' },
+    { edge: 'svc->db', title: 'Commit transfer + outbox row', text: 'One transaction writes the transfer, ledger rows and the outbox row.' },
+    { edge: 'db->svc', title: 'All or nothing', text: 'PostgreSQL commits all rows together or rolls all back.', kind: 'response' },
+    { edge: 'db->relay', title: 'Relay reads unpublished rows', text: 'The relay locks one unpublished row with SKIP LOCKED (or streams the WAL).' },
+    { edge: 'relay->mq', title: 'Publish, then mark sent', text: 'It publishes TransferCompleted, then sets published_at. A crash in between means a resend.' },
+    { edge: 'mq->cons', title: 'Deliver at least once', text: 'The consumer inserts the message id into its inbox; a duplicate inserts 0 rows and is skipped.' },
   ]}
 />
-
-## Code
-Writing business state and the outbox event in one SQL transaction:
-
-```ts
-// TypeScript 7.0.2 (illustrative SQL transaction)
-export interface DbTx {
-  exec(sql: string, params: unknown[]): Promise<void>;
-}
-
-export async function placeOrderWithOutbox(
-  tx: DbTx,
-  order: { id: string; customerId: string; totalCents: number },
-) {
-  await tx.exec(
-    'INSERT INTO orders (id, customer_id, total_cents) VALUES ($1, $2, $3)',
-    [order.id, order.customerId, order.totalCents],
-  );
-
-  const eventId = crypto.randomUUID();
-  await tx.exec(
-    'INSERT INTO outbox (id, event_type, payload) VALUES ($1, $2, $3)',
-    [eventId, 'OrderPlaced', JSON.stringify(order)],
-  );
-}
-```
 
 ## When to use / when to avoid
 <Checklist
   use={[
-    'You publish domain events to a message broker (Kafka, RabbitMQ, SQS) and cannot afford lost or phantom events.',
-    'You are decoupling modules or services asynchronously via eventual consistency.',
+    'A database change must produce a message to a broker or another service, and losing or faking it is not acceptable.',
+    'Steps of a saga across services (each step commits locally and emits the next event).',
   ]}
   avoid={[
-    'Simple synchronous in-process calls inside a Modular Monolith where everything shares one DB transaction anyway.',
+    'In-process calls inside a modular monolith that already share one transaction.',
+    'Fire-and-forget telemetry where losing a message is fine.',
   ]}
 />
-
-## How to implement
-<Steps>
-  <Step>
-    ### Create an `outbox` table
-    Include `id` (UUID), `event_type`, `payload` (JSONB), `created_at`, and `published_at`.
-  </Step>
-  <Step>
-    ### Write in the same transaction
-    Insert into `outbox` inside the same DB transaction as your domain table.
-  </Step>
-  <Step>
-    ### Relay and deduplicate
-    Publish via polling (`FOR UPDATE SKIP LOCKED`) or Debezium CDC, and deduplicate by `event_id` on every consumer.
-  </Step>
-</Steps>
 
 ## Pros / Cons
 <ProsCons
   pros={[
-    'Eliminates the dual-write race condition without slow two-phase commit (2PC) protocols.',
-    'Works with any relational database (PostgreSQL, MySQL).',
+    'No dual-write gap, and no two-phase commit across the database and the broker.',
+    'Uses the database you already have; messages survive crashes.',
   ]}
   cons={[
-    'Adds an outbox table, relay worker (or CDC), and periodic cleanup of old published rows.',
-    'Consumers must handle duplicate deliveries (idempotency).',
+    'An outbox table, a relay (or CDC) and cleanup of old rows to run.',
+    'At-least-once only: every consumer needs an inbox or another idempotency guard.',
+    'Ordering needs a partition key and care with several relay workers.',
   ]}
 />
 
 ## Relations
 <Relations
   items={[
-    {
-      name: 'DDD Tactical Patterns',
-      href: '/docs/architecture/ddd-tactical',
-      summary: 'Domain Events emitted by Aggregates are what the Outbox reliably publishes.',
-    },
-    {
-      name: 'Monolith vs Microservices',
-      href: '/docs/architecture/monolith-vs-microservices',
-      summary: 'Async events + outbox avoid fragile synchronous call chains across services.',
-    },
+    { name: 'Payment states and timeouts', href: '/docs/banking/payment-states-and-timeouts', summary: 'The outbox hands payments to the partner; duplicates need idempotency there too.' },
+    { name: 'Queues and async work', href: '/docs/architecture/queues-async', summary: 'Retries, DLQs and consumer groups on the receiving side.' },
+    { name: '@Transactional', href: '/docs/spring/transactional', summary: 'Why the outbox uses MANDATORY propagation.' },
+    { name: 'DDD tactical patterns', href: '/docs/architecture/ddd-tactical', summary: 'Domain events from aggregates are what the outbox publishes.' },
   ]}
 />
+
+A **saga** chains local transactions across services with events, and undoes earlier steps with compensating actions. Each step uses an outbox to emit its event ([microservices.io: Saga](https://microservices.io/patterns/data/saga.html)).
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"The transactional outbox saves an outgoing message in a table in the same database transaction as the business change, and a relay publishes it after commit. It solves the dual write: commit-then-publish can lose the event, publish-then-commit can announce a transfer that rolled back. In MiniBank the transfer, ledger rows and outbox row commit together; the relay uses `FOR UPDATE SKIP LOCKED`, and the outbox method is `MANDATORY` so it can't run alone. The trade-off: delivery is at-least-once, so every consumer keeps an inbox of processed message ids, and ordering needs the account id as partition key."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Publish to Kafka right after `save()`." | "That's a dual write. I write an outbox row in the same transaction and let a relay publish." |
+| "The outbox gives exactly-once." | "At-least-once. The consumer makes it effectively once with an inbox table in its own transaction." |
+| "`@TransactionalEventListener` does the same." | "It's in memory; a crash after commit loses the event. Fine for cache eviction, not for money messages." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Polling vs CDC? | Polling is simple and enough for most loads; CDC (Debezium) reads the WAL with low latency but adds a component to run. |
+| How do you keep order for one account? | Partition by account id, and let the consumer skip events older than what it applied. |
+| How do you clean the outbox? | Delete or archive published rows after a retention period; a partial index on unpublished rows keeps polling fast. |
+| Why not 2PC (XA)? | Many brokers don't support it, it's slow, and a stuck coordinator blocks both sides. |
+
+## Practice: solve it, then explain it
+
+**Problem.** After a transfer, MiniBank must (a) send an SMS and (b) create a fraud-check case in another service. Today the code is: `transferRepo.save(t); smsClient.send(...); fraudClient.post(...);` inside one `@Transactional` method. Customers sometimes get an SMS for a transfer that failed, and fraud cases are sometimes created twice.
+
+1. Explain both bugs.
+2. Redesign it.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **SMS for a failed transfer:** the SMS goes out before commit; if the commit fails, the message was a lie. Network calls inside the transaction also hold locks and a connection. **Duplicate fraud cases:** a timeout on `fraudClient.post` gets retried, but the first call had worked.
+2. In the transfer transaction, write one outbox row `TransferCompleted {messageId, transferId, accountId}`. A relay publishes it after commit, keyed by account id. The SMS consumer passes `messageId` to the SMS provider as an idempotency key. The fraud service keeps a `processed_message` table with a unique `message_id`, inserted in the same transaction as the case, so a resend inserts 0 rows and is skipped.
+
+**Say it:** "Both bugs are dual writes. I'd move the side effects behind an outbox row written in the transfer transaction, so they only happen after a real commit, and make each consumer idempotent with the message id, because the relay delivers at least once."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
-    question: "Why does calling db.insert(order) followed by kafka.send(event) fail in production?",
+    question: "Why does transferRepo.save(t) followed by kafka.send(event) fail in production?",
     options: [
-      { label: "A crash or timeout between the two calls leaves the order committed in the DB with no event published (the dual-write problem)", description: "Two separate network calls to different systems cannot be made atomic without an outbox or 2PC.", correct: true },
-      { label: "Kafka rejects events that come from TypeScript services", description: "Kafka accepts events from any language; the bug is non-atomicity." },
-      { label: "Postgres automatically publishes to Kafka on INSERT", description: "Postgres does not publish to Kafka unless you configure an outbox relay or CDC." }
+      { label: "A crash between the two leaves a committed transfer with no event", description: "Two writes to two systems can't be atomic without an outbox (or 2PC).", correct: true },
+      { label: "Kafka rejects events from Java services", description: "Kafka accepts any client; the bug is the gap between the writes." },
+      { label: "PostgreSQL publishes to Kafka on INSERT anyway", description: "Only if you set up CDC or a relay, which is the outbox pattern." }
     ]
   },
   {
-    question: "Why must consumers of an Outbox-backed event stream be idempotent?",
+    question: "The relay crashes after sending an event but before setting published_at. What happens, and what protects the consumer?",
     options: [
-      { label: "If the relay crashes after publishing to the broker but before marking the outbox row published, it will send the event again", description: "Transactional Outbox guarantees at-least-once delivery, not exactly-once delivery.", correct: true },
-      { label: "Databases randomly duplicate rows inside ACID transactions", description: "ACID transactions don't duplicate rows; the at-least-once relay can." },
-      { label: "Idempotency makes SQL queries run faster", description: "Idempotency is about safe duplicate handling, not query speed." }
+      { label: "The event is sent again; the consumer's inbox (unique message id) skips it", description: "The outbox is at-least-once; the inbox makes the effect happen once.", correct: true },
+      { label: "The event is lost", description: "The row is still unpublished, so the relay picks it up again." },
+      { label: "PostgreSQL rolls back the broker send", description: "A database rollback can't undo a message already sent to another system." }
+    ]
+  },
+  {
+    question: "Outbox.add is @Transactional(propagation = MANDATORY). What happens if a controller calls it directly, with no transaction? (Uses propagation from @Transactional.)",
+    options: [
+      { label: "It throws, so an event can't be saved without its business change", description: "MANDATORY requires an active transaction and never starts one.", correct: true },
+      { label: "It starts a new transaction and saves the event", description: "That is REQUIRED or REQUIRES_NEW." },
+      { label: "It saves the event without a transaction", description: "That is SUPPORTS." }
     ]
   }
 ]} />
 
 ## Sources
-- [Microservices.io: Transactional Outbox Pattern](https://microservices.io/patterns/data/transactional-outbox.html)
-- [Martin Fowler: What do you mean by Event-Driven?](https://martinfowler.com/articles/201701-event-driven.html)
+- [microservices.io: Transactional outbox](https://microservices.io/patterns/data/transactional-outbox.html)
+- [microservices.io: Idempotent consumer](https://microservices.io/patterns/communication-style/idempotent-consumer.html)
+- [microservices.io: Saga](https://microservices.io/patterns/data/saga.html)
+- [Spring Framework: Transaction-bound events](https://docs.spring.io/spring-framework/reference/data-access/transaction/event.html)
+- [PostgreSQL 19 docs: SELECT, the locking clause](https://www.postgresql.org/docs/current/sql-select.html#SQL-FOR-UPDATE-SHARE)
+- [Martin Fowler: What do you mean by 'Event-Driven'?](https://martinfowler.com/articles/201701-event-driven.html)

@@ -1,14 +1,15 @@
 ---
 title: "Secure File Uploads & Downloads"
 description: How to validate uploaded files by content, enforce size limits, store outside the web root with random names, and serve safely with Content-Disposition.
-updated: "2026-11-26"
-verified: "2026-11-26"
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: note
 type: how-to
 level: intermediate
-tags: [security, uploads, files, storage, asvs]
+tags: [security, uploads, files, storage, asvs, java, interview]
 tested_with:
-  asvs: "5.0.0 (V5)"
+  java: "25 (compiled only)"
+  spring-boot: "4.2.0 (compiled only)"
 cards:
   - q: "Why is checking only file.mimetype or the filename extension unsafe for uploads?"
     a: "Both the HTTP Content-Type header and the filename are attacker-controlled; inspect magic bytes or re-encode the file with a safe parser (e.g. sharp for images)."
@@ -21,15 +22,102 @@ cards:
 related:
   - security/xss-csp
   - security/security-headers
+  - security/owasp-top-10
 sources:
   - title: "OWASP File Upload Cheat Sheet"
     url: https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html
   - title: "OWASP ASVS 5.0: V5 File Handling"
     url: https://github.com/OWASP/ASVS
+  - title: "Spring Boot reference: multipart file size limits"
+    url: https://docs.spring.io/spring-boot/reference/web/servlet.html
 ---
 
 ## TL;DR
-Never trust a client's filename or `Content-Type` header. Enforce **byte-size limits**, verify file type by **content/magic bytes** (or re-encode images), save under a **randomized key outside the web root**, **scan asynchronously** before publishing, and serve downloads from a **separate origin** with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`.
+Never trust the client's file name or `Content-Type`. Limit the size, check the **real bytes**,
+save under a **random name outside the web root**, scan before use,
+and serve files back as `attachment` with `nosniff`, ideally from another domain.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Magic bytes** | A fixed byte pattern at the start of a file format (PDF starts with `%PDF-`), so that code can check the real type, not the claimed one | OWASP File Upload Cheat Sheet |
+| **Web root** | The folder a web server serves files from directly, so that anything saved there can be fetched, or even run | OWASP File Upload Cheat Sheet |
+| **Path traversal** | An attack that puts `../` in a file name or path, so that the app reads or writes outside the intended folder | OWASP Path Traversal |
+| **Quarantine** | A holding area where new uploads wait until scanning passes, so that no one opens an unscanned file | OWASP File Upload Cheat Sheet |
+| **`Content-Disposition: attachment`** | A response header that tells the browser to download, not display, so that an uploaded HTML or SVG file can't run in your origin | MDN `Content-Disposition` |
+
+## In a bank: the bug, then the fix
+Customers upload their ID card as a PDF for KYC (know your customer). The first version:
+
+```java
+// ❌ Vulnerable: client name and type trusted, file saved where the web server can serve it
+import java.io.IOException;
+import java.nio.file.Path;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+@RestController
+class KycUploadUnsafe {
+    @PostMapping("/kyc/documents")
+    String upload(@RequestParam("file") MultipartFile file) throws IOException {
+        if (!"application/pdf".equals(file.getContentType())) {
+            throw new IllegalArgumentException("PDF only");
+        }
+        file.transferTo(Path.of("/srv/app/static/kyc", file.getOriginalFilename()));
+        return file.getOriginalFilename();
+    }
+}
+```
+
+An attacker sends `evil.html` with `Content-Type: application/pdf`. It passes, lands in the served folder, and runs as stored XSS for the teller who opens it.
+A crafted name can also try `../` to write elsewhere.
+
+**The fix:** size limit, check the bytes, random name, quarantine folder outside the web root.
+
+```java title="KycUploadController.java"
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.UUID;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+@RestController
+class KycUploadController {
+    private static final long MAX_BYTES = 5L * 1024 * 1024;
+    private static final byte[] PDF_MAGIC = "%PDF-".getBytes(StandardCharsets.US_ASCII);
+    private final Path quarantine = Path.of("/srv/kyc-quarantine");
+
+    @PostMapping("/kyc/documents")
+    UUID upload(@RequestParam("file") MultipartFile file) throws IOException {
+        if (file.isEmpty() || file.getSize() > MAX_BYTES) {
+            throw new IllegalArgumentException("File size not allowed");
+        }
+        try (InputStream in = file.getInputStream()) {
+            if (!Arrays.equals(in.readNBytes(PDF_MAGIC.length), PDF_MAGIC)) {
+                throw new IllegalArgumentException("PDF only");
+            }
+        }
+        UUID id = UUID.randomUUID();
+        try (InputStream in = file.getInputStream()) {
+            Files.copy(in, quarantine.resolve(id + ".pdf"));
+        }
+        return id;
+    }
+}
+```
+
+Also cap the request before it reaches this code: `spring.servlet.multipart.max-file-size=5MB` and a body limit at the proxy.
+A valid PDF can still carry malware or JavaScript, so a scanner moves files out of quarantine, and downloads use
+`ContentDisposition.attachment()` with `nosniff`.
 
 ## Why it exists
 File upload endpoints combine multiple high-severity risks in one place: remote code execution if a file lands inside a web root, stored XSS if HTML/SVG is served inline on your app origin, path traversal via `../` filenames, and denial of service via zip bombs or multi-gigabyte uploads.
@@ -44,6 +132,8 @@ File upload endpoints combine multiple high-severity risks in one place: remote 
 6. **Serve safely:** Serve user files from a **dedicated sandboxed domain** (e.g. `usercontent.example`) with:
    - `Content-Disposition: attachment; filename="safe-name.pdf"`
    - `X-Content-Type-Options: nosniff`
+
+The same pipeline in Node (TypeScript):
 
 ```ts
 // UNSAFE: trusts client filename and Content-Type, writes into public/ web root
@@ -80,9 +170,54 @@ export async function saveSafePng(bytes: Buffer, uploadDir: string) {
 - [ ] Malware scanning runs in quarantine before files become downloadable.
 - [ ] Downloads send `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff` from a separate origin.
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A secure upload treats the file name, the type and the bytes as attacker input. It matters because one upload endpoint can give stored XSS, path traversal, code execution or a full disk. For KYC documents I cap the size, check the PDF magic bytes, save under a random UUID in a quarantine folder outside the web root, scan it, and serve it back as an attachment with nosniff. The trade-off is extra moving parts, a scanner and a second storage area, and some delay before the file is usable."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I check the extension is `.pdf`." | "Extension and `Content-Type` come from the client. I check the bytes and keep an allowlist of types." |
+| "I save it with the user's file name." | "I generate a UUID and keep the original name only as metadata." |
+| "We scan with antivirus." | "Scan in quarantine before anyone opens it, and serve from another domain as an attachment." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Are magic bytes enough? | No. They prove the format, not that it is harmless. Scan it, or re-encode images. |
+| Why another domain for downloads? | A file that does render can't read cookies or call APIs on the bank's origin. |
+| How do you stop a zip bomb? | Limit uncompressed size and entry count while reading, not after. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A loan app accepts payslips as PDF, JPG or PNG up to 10 MB. Files go to an S3 bucket with the key `payslips/{customerId}/{originalName}`, and the app links to them with a public bucket URL.
+
+1. Name three problems.
+2. Fix each in one line.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. (a) The original name is in the key: overwrite or odd paths. (b) A public URL: anyone with the link reads a payslip (personal data). (c) Nothing checks the bytes or scans them.
+2. (a) Key = random UUID; name stored in the DB. (b) Private bucket; short-lived presigned URL after an ownership check ([BOLA](/docs/spring/object-level-authorization)). (c) Check magic bytes against the allowlist, quarantine, scan, then promote.
+
+**Say it:** "Upload safety is half the job; the other half is who can download. Private storage plus an ownership check before a short-lived link."
+
+</details>
+
 ## Check yourself
 
 <Quiz questions={[
+  {
+    question: "A KYC endpoint checks that the first bytes are %PDF- and saves under a UUID outside the web root. What is still missing?",
+    options: [
+      { label: "A malware scan in quarantine and a safe way to serve it back", description: "A real PDF can still carry malware or script; scan it and serve it as an attachment.", correct: true },
+      { label: "Nothing: magic bytes prove the file is safe", description: "They prove the format, not that the content is harmless." },
+      { label: "A check that the file name ends in .pdf", description: "The name comes from the client and adds nothing once you check the bytes." }
+    ]
+  },
   {
     question: "An upload handler checks file.mimetype === 'image/png' and saves file.originalname into /var/www/html/uploads/. What are the two main flaws?",
     options: [
@@ -104,3 +239,4 @@ export async function saveSafePng(bytes: Buffer, uploadDir: string) {
 ## Sources
 - [OWASP File Upload Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html)
 - [OWASP ASVS 5.0 (GitHub)](https://github.com/OWASP/ASVS)
+- [Spring Boot reference: servlet web applications (multipart limits)](https://docs.spring.io/spring-boot/reference/web/servlet.html)

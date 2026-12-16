@@ -1,29 +1,29 @@
 ---
 title: "OWASP ASVS 5.0 Overview"
-description: What OWASP ASVS 5.0 is, how L1–L3 levels work, all 17 chapters in one line each, and how to scope it on a real static site.
-updated: "2026-11-26"
-verified: "2026-11-26"
+description: What OWASP ASVS 5.0.0 is, how levels L1 to L3 work, all 17 chapters in one line each, and how to scope it for a bank API and for a static site.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: note
 type: reference
 level: beginner
-tags: [security, owasp, asvs, checklist, appsec]
-tested_with:
-  asvs: "5.0.0 (docs)"
+tags: [security, owasp, asvs, checklist, appsec, interview]
 cards:
-  - q: "How many chapters are in OWASP ASVS 5.0, and how does it differ from ASVS 4.x?"
-    a: "ASVS 5.0 has 17 chapters (V1–V17), reorganizing V1–V14 from 4.x into dedicated chapters such as V6 Authentication, V7 Session Management, V8 Authorization, V9 Self-contained Tokens, V10 OAuth/OIDC, and V17 WebRTC."
-  - q: "What do ASVS Levels L1, L2, and L3 represent?"
-    a: "L1 is the baseline for all web apps (defending against automated/opportunistic attacks), L2 is for apps handling sensitive data or standard business risk, and L3 is for high-value/critical systems (finance, healthcare, infrastructure)."
-  - q: "Why should you scope ASVS chapters before auditing a project?"
-    a: "ASVS requirements are conditional on architecture—a static site with no database or login skips V6–V10 and SQL injection checks, focusing instead on V3 Web Frontend, V12 TLS, V13 Configuration, V14 Client Data, and V15 Supply Chain."
-  - q: "What is the relationship between OWASP Top 10 and OWASP ASVS?"
-    a: "The Top 10 is an awareness list of the most critical risk categories, while ASVS is a testable, requirement-by-requirement verification standard for developers and auditors."
+  - q: "How many chapters does ASVS 5.0.0 have, and which ones cover identity?"
+    a: "17 (V1–V17). Identity sits in V6 Authentication, V7 Session Management, V8 Authorization, V9 Self-contained Tokens and V10 OAuth and OIDC."
+  - q: "How do ASVS levels relate to each other?"
+    a: "They are cumulative: L2 includes all of L1, and L3 includes L1 and L2. Pick the level by risk."
+  - q: "Why scope ASVS chapters before an audit?"
+    a: "Requirements depend on what the system has. No login means V6–V10 don't apply; write down why."
+  - q: "Top 10 vs ASVS?"
+    a: "The Top 10 is an awareness list of risk categories; ASVS is a testable, requirement-by-requirement verification standard."
 related:
   - security/owasp-top-10
+  - security/authn-vs-authz
+  - spring/security-filter-chain
   - ci-cd/this-site-pipeline
 sources:
-  - title: "OWASP Application Security Verification Standard (ASVS) 5.0 (GitHub)"
-    url: https://github.com/OWASP/ASVS
+  - title: "OWASP ASVS 5.0.0 chapters (GitHub, 5.0/en)"
+    url: https://github.com/OWASP/ASVS/tree/master/5.0/en
   - title: "OWASP ASVS Project Page"
     url: https://owasp.org/www-project-application-security-verification-standard/
   - title: "OWASP Top 10:2025"
@@ -31,19 +31,46 @@ sources:
 ---
 
 ## TL;DR
-**OWASP ASVS 5.0** is a testable security verification standard organized into **17 chapters (V1–V17)** across three assurance levels (**L1–L3**). Unlike the Top 10 awareness list, ASVS gives concrete pass/fail requirements you scope to the features your system actually has.
+**OWASP ASVS 5.0.0** is a list of testable security requirements in **17 chapters (V1–V17)** and three levels (**L1–L3**).
+You keep only the chapters your system has, pick a level by risk, and give each requirement a test or a check.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **ASVS** | A verification standard that lists testable security requirements for web apps and APIs, so that teams can build and check against one shared list | OWASP ASVS 5.0.0 |
+| **Requirement** | A single statement in ASVS (for example `V8.x.y`) that a system must meet and a tester can verify, so that "secure" becomes pass or fail | OWASP ASVS 5.0.0 |
+| **Level (L1–L3)** | A cumulative depth of verification, so that the effort matches the risk of the app | OWASP ASVS 5.0.0 |
+| **Scoping** | The step that removes chapters a system doesn't have and records why, so that the audit tests only what is real | OWASP ASVS 5.0.0, "Using the ASVS" |
+
+Not the same as: the [OWASP Top 10](/docs/security/owasp-top-10), which names risks but has nothing to test.
+
+## Start with a bank example
+MiniBank is a Spring Boot API with Keycloak login, accounts, transfers and a PostgreSQL database. Its scope:
+
+| ASVS 5.0.0 chapters | In scope? | Why |
+|---|---|---|
+| V4, V6–V10 | Yes, first | REST API, Keycloak login, bearer JWTs, roles and ownership checks |
+| V1, V2, V11, V13, V15, V16 | Yes | Input to SQL, business rules (limits), keys, config, dependencies, audit logs |
+| V12, V14 | Yes | TLS between services; personal and payment data |
+| V3 | Partly | Only for the web front end, not the API |
+| V5, V17 | No | No file uploads, no WebRTC |
+
+The team picks **L2**, because the app moves money and stores personal data. The author's PD-ERP project also targets ASVS 5.0.0 L2.
 
 ## Why it exists
-The [OWASP Top 10](/docs/security/owasp-top-10) explains *what* goes wrong most often, but it is too coarse to use as an engineering specification or PR checklist. ASVS turns application security into verifiable requirements so teams can design controls upfront, write targeted tests, and agree on what "secure enough" means for a given risk tier.
+The [OWASP Top 10](/docs/security/owasp-top-10) explains *what* goes wrong most often, but it is too coarse to use as a specification or PR checklist. ASVS turns security into requirements that you can design for, test, and agree on.
 
 ## Verification levels (L1–L3)
-ASVS 5.0 defines three cumulative levels (every L2 requirement includes L1, and L3 includes L1 + L2):
+Levels are **cumulative**: L2 includes every L1 requirement, and L3 includes L1 and L2.
 
-| Level | Target audience | Threat model |
+| Level | Depth | Typical use (decide by risk) |
 |---|---|---|
-| **L1** | Every web app and API | Opportunistic attackers and automated scanners; minimum baseline before shipping. |
-| **L2** | Most production B2B/B2C apps | Motivated attackers targeting sensitive user data, payments, or multi-tenant isolation. |
-| **L3** | High-assurance / regulated systems | Advanced persistent threats, critical infrastructure, healthcare, or high-value finance. |
+| **L1** | First layer of defence | Every app; the minimum before shipping |
+| **L2** | Standard depth | Most apps with personal data, payments, or many tenants |
+| **L3** | Highest depth | The most critical systems and functions |
+
+The exact wording of each level is in the "Using the ASVS" chapter of the standard; check it there before you quote it.
 
 ## All 17 ASVS 5.0 chapters in one line
 ASVS 5.0 restructured the 4.x chapters into 17 focused domains:
@@ -68,8 +95,8 @@ ASVS 5.0 restructured the 4.x chapters into 17 focused domains:
 | **V16** | Security Logging and Error Handling | Audit logs for security events without leaking secrets/PII, and fail-closed error handling. |
 | **V17** | WebRTC | Signaling authentication, DTLS-SRTP media encryption, and ICE/TURN relay security. |
 
-## Worked example: scoping ASVS 5.0 to this static site
-Using ASVS effectively means **scoping out chapters that do not exist in your architecture** instead of marking hundreds of rows "N/A" manually. Take **Mengty Learns** itself: a Next.js app (`output: 'standalone'` with every route pre-rendered at build time) deployed via OpenNext on Cloudflare Workers with no backend API, no database, no user accounts, and `localStorage` for flashcard/quiz progress.
+## Your turn: scoping ASVS 5.0 to this static site
+Take **Mengty Learns** itself: every route is pre-rendered at build time and served from Cloudflare Workers, with no backend API, no database, no user accounts, and `localStorage` for flashcard and quiz progress. Which chapters apply? Try it, then compare:
 
 | Scope | ASVS 5.0 Chapters | Why |
 |---|---|---|
@@ -93,6 +120,40 @@ Using ASVS effectively means **scoping out chapters that do not exist in your ar
 - [ ] Automatable checks (dependency audits, static analysis, header checks) run in CI on every PR.
 - [ ] High-risk chapters (V6–V10 Auth/Access Control, V1 Encoding, V13 Secrets) are verified on every auth or API change.
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"ASVS is OWASP's verification standard: testable security requirements in 17 chapters and three cumulative levels; the current version is 5.0.0. It exists because the Top 10 tells you what goes wrong but not how to check it. For a bank API like MiniBank I scope in the API, authentication, session, authorization, token and OAuth chapters and target Level 2. The trade-off is cost: every in-scope requirement needs a test or evidence, so we scope out chapters the system doesn't have and write down why."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "ASVS is like the Top 10 but longer." | "The Top 10 is awareness; ASVS is a requirement list you verify, scoped by architecture and level." |
+| "We should do Level 3 to be safe." | "Pick the level by risk. L2 for the bank API; L3 only where the damage is worst, because each level costs real tests." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Where are JWT rules? | V9 Self-contained Tokens. OAuth flows are in V10. |
+| How do you prove a requirement? | An automated test, a config check in CI, or a written manual check that anyone can repeat. |
+| What about 4.x numbers? | Don't mix them. 5.0.0 renumbered and split chapters. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A bank adds a "Upload ID card photo" feature to its onboarding API, which was scoped without V5. What do you change in the ASVS scope, and which requirements do you look at first?
+
+<details>
+<summary>Show a model answer</summary>
+
+- Bring **V5 File Handling** into scope: size and type limits, storage outside the web root, safe download headers.
+- Check **V14 Data Protection**: an ID card photo is sensitive personal data (retention, who can see it).
+- Check **V8 Authorization**: only the customer and onboarding staff may read the photo.
+
+**Say it:** "A new feature can bring a chapter back into scope. File upload means V5, and an ID photo means V14 and V8 too, so I update the scope document and add tests in the same change."
+
+</details>
+
 ## Check yourself
 
 <Quiz questions={[
@@ -102,6 +163,14 @@ Using ASVS effectively means **scoping out chapters that do not exist in your ar
       { label: "V10: OAuth and OIDC", description: "ASVS 5.0 dedicates V10 specifically to OAuth clients, authorization servers, resource servers, and OIDC.", correct: true },
       { label: "V6: Authentication", description: "V6 covers passwords, MFA, and credential recovery rather than OAuth/OIDC protocol flows." },
       { label: "V3: Web Frontend Security", description: "V3 covers browser security headers, CSP, CORS, and DOM defenses." }
+    ]
+  },
+  {
+    question: "Your bank API team wants to target ASVS L3 for everything. What is the best advice?",
+    options: [
+      { label: "Pick the level by risk: L2 for the API, L3 only for the most critical parts", description: "Higher levels add many requirements, each needing a test or evidence.", correct: true },
+      { label: "L1 is enough because it is the baseline", description: "L1 is a minimum; a payments API holds data that needs more." },
+      { label: "Levels don't matter; use the Top 10 instead", description: "The Top 10 has no testable requirements." }
     ]
   },
   {
@@ -115,6 +184,6 @@ Using ASVS effectively means **scoping out chapters that do not exist in your ar
 ]} />
 
 ## Sources
-- [OWASP ASVS 5.0 Repository (GitHub)](https://github.com/OWASP/ASVS)
+- [OWASP ASVS 5.0.0 chapters (GitHub)](https://github.com/OWASP/ASVS/tree/master/5.0/en)
 - [OWASP ASVS Project](https://owasp.org/www-project-application-security-verification-standard/)
 - [OWASP Top 10:2025](https://top10.owasp.org/2025/)

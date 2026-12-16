@@ -1,12 +1,29 @@
 ---
 title: Architecture
-description: Layered, hexagonal and how dependencies should point.
+description: How to structure a backend (layers, ports, modules, services, DDD, CQRS) and how to explain each choice in an interview.
 type: explanation
 level: beginner
 status: stable
-updated: 2026-11-27
+updated: "2026-12-16"
 ---
 
-Layered, hexagonal and how dependencies should point.
+## TL;DR
+Architecture is the set of decisions that are hard to change. Learn the styles here, then practise saying **which property each one buys and what it costs**.
+Every page uses the same bank example (accounts, transfers, payments) and ends with a 30-second interview answer.
+
+## Suggested order
+
+| Step | Pages | You will be able to say |
+|---|---|---|
+| 1. Dependency direction | [Layered](/docs/architecture/layered), [Dependency inversion](/docs/architecture/dependency-inversion), [Hexagonal](/docs/architecture/hexagonal) | Why the core owns its interfaces |
+| 2. Same rule, other names | [Onion](/docs/architecture/onion), [Clean](/docs/architecture/clean), [Compare styles](/docs/architecture/compare-styles) | How the four styles differ, in one sentence |
+| 3. Organizing a codebase | [Vertical slice](/docs/architecture/vertical-slice), [Modular monolith](/docs/architecture/modular-monolith), [Monolith vs microservices](/docs/architecture/monolith-vs-microservices) | When to split, and when not to |
+| 4. Modelling the domain | [DDD essentials](/docs/architecture/ddd-essentials), [DDD tactical](/docs/architecture/ddd-tactical) | Bounded contexts and aggregate rules |
+| 5. Reads, writes and history | [CQRS](/docs/architecture/cqrs), [Event sourcing](/docs/architecture/event-sourcing) | Why these are optional, and their costs |
+| 6. Deciding and drawing | [Choosing an architecture](/docs/architecture/choosing-an-architecture), [C4 model](/docs/architecture/c4-model) | How to pick, record and draw a design |
+
+<Callout title="How to use this in a design interview">
+Follow the 4 steps in [the 45-minute system design interview](/docs/career/system-design-framework): **clarify** requirements, sketch a **high-level design** (a C4 Level 1 and 2 view), **deep dive** on the hard parts, then **wrap up** with bottlenecks and failures. Use these pages in step 3: name the style, the property it buys, its cost, and when you would **not** use it.
+</Callout>
 
 <LearningMap section="architecture" />

@@ -1,33 +1,110 @@
 ---
 title: Dependency Inversion in Practice
-description: Break compile-time coupling between business logic and infrastructure by having both depend on an interface owned by the domain.
+description: "Break compile-time coupling between business rules and infrastructure: both depend on an interface the business side owns. With a Java example."
 kind: note
 type: explanation
 level: beginner
-tags: [architecture, solid, dependency-inversion, typescript]
+tags: [architecture, solid, dependency-inversion, java, typescript, interview]
 tested_with:
+  java: "25"
   typescript: "7.0.2"
 status: stable
-updated: "2026-11-26"
+updated: "2026-12-16"
 verified: "2026-11-26"
 cards:
   - q: "What does the Dependency Inversion Principle (DIP) state?"
-    a: "High-level policy should not depend on low-level details; both should depend on abstractions."
+    a: "(A) High-level modules should not depend on low-level modules; both should depend on abstractions. (B) Abstractions should not depend on details; details should depend on abstractions."
   - q: "Which module must own the OrderRepository interface for DIP to actually invert dependencies?"
     a: "The domain/business module that calls it—not the infrastructure module that implements it."
   - q: "How does DIP relate to the Bridge pattern?"
     a: "Both use composition over an interface: Bridge applies it at the OOP class level, while DIP applies it at architectural module boundaries."
+  - q: "Is dependency injection the same as dependency inversion?"
+    a: "No. Injection is how an object receives its collaborators. Inversion is about who owns the interface. You can inject a concrete JPA class and invert nothing."
+  - q: "What does clause B (abstractions should not depend on details) forbid in Java?"
+    a: "A port interface whose methods use JPA entities, SQLException or HTTP types. The interface must speak in business types."
 related:
   - design/bridge
   - architecture/hexagonal
   - architecture/layered
   - design/solid
 sources:
+  - title: "Robert C. Martin: Solid Relevance (2020), on the SOLID principles including DIP"
+    url: https://blog.cleancoder.com/uncle-bob/2020/10/18/Solid-Relevance.html
   - title: "Robert C. Martin: The Clean Architecture"
     url: https://blog.cleancoder.com/uncle-bob/2012/08/13/the-clean-architecture.html
   - title: "Martin Fowler: Inversion of Control Containers and the Dependency Injection pattern"
     url: https://martinfowler.com/articles/injection.html
 ---
+
+## TL;DR
+High-level business code must not import low-level code such as JPA or HTTP clients. **Both depend on an interface the business side owns.**
+Runtime calls still go business → database, but the source-code arrow points the other way. That is the "inversion".
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Dependency Inversion Principle** | A design principle with two clauses: (A) high-level modules do not depend on low-level modules, both depend on abstractions; (B) abstractions do not depend on details, so that policy stays stable when details change | Martin, *The Dependency Inversion Principle*, C++ Report (1996) |
+| **High-level module** | A module that holds business policy (transfer rules), so that it is the part worth protecting from change | Martin (1996) |
+| **Low-level module (detail)** | A module that does mechanical work such as SQL, HTTP or files, so that it can be swapped without touching policy | Martin (1996) |
+| **Dependency injection** | A technique in which an object receives its collaborators from outside, so that wiring is separate from use | Fowler, *Inversion of Control Containers and the Dependency Injection pattern* (2004) |
+
+Not the same: injection is **how** you get a collaborator; inversion is **who owns the interface**.
+
+## Example first: an SMS after a transfer
+
+`TransferService` must send an SMS. Before DIP it imports a vendor client. After DIP it owns a `CustomerNotifier` interface in business words; the vendor adapter implements it.
+
+```java
+// ❌ Before: business code imports the vendor detail.
+import java.math.BigDecimal;
+
+class VendorSmsClient {
+    void post(String phone, String text) { System.out.println(phone + ": " + text); }
+}
+
+class TransferService {
+    private final VendorSmsClient sms = new VendorSmsClient();
+
+    void transfer(String phone, BigDecimal amount) {
+        // ... debit and credit ...
+        sms.post(phone, "You sent " + amount);
+    }
+}
+```
+
+```java
+import java.math.BigDecimal;
+
+// Owned by the business module, in business words (clause B: no vendor types here).
+interface CustomerNotifier {
+    void moneySent(String customerId, BigDecimal amount);
+}
+
+class TransferService {
+    private final CustomerNotifier notifier;
+
+    TransferService(CustomerNotifier notifier) {
+        this.notifier = notifier;
+    }
+
+    void transfer(String customerId, BigDecimal amount) {
+        // ... debit and credit ...
+        notifier.moneySent(customerId, amount);
+    }
+}
+
+// Lives in the infrastructure module and imports the business interface.
+class SmsCustomerNotifier implements CustomerNotifier {
+    @Override
+    public void moneySent(String customerId, BigDecimal amount) {
+        System.out.println("SMS to " + customerId + ": you sent " + amount);
+    }
+}
+```
+
+Spring injects `SmsCustomerNotifier` into the constructor. Injection does the wiring; the interface location does the inversion.
+The rest of this page shows the same move on an Order repository in TypeScript.
 
 <Intent>
 The **Dependency Inversion Principle (DIP)** is the mechanism behind Hexagonal, Onion, and Clean architectures: high-level business rules (`PlaceOrderService`) do not import low-level drivers (`PostgresOrderRepo`). Instead, **both depend on an abstraction** (`OrderRepository`) owned by the business layer.
@@ -156,6 +233,42 @@ Notice how identical this structure is to the [Bridge Pattern](/docs/design/brid
 The most common mistake with Dependency Inversion is putting the `OrderRepository` interface in the `infra/` folder. If `domain/` imports an interface from `infra/`, you have not inverted anything—the domain still depends on infrastructure. Always place the interface in the module that **calls** it.
 </MyTake>
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"The Dependency Inversion Principle says high-level policy and low-level details both depend on abstractions, and the abstractions must not depend on details. It protects business rules from changes in databases, vendors and frameworks. When our transfer service had to send SMS, it owned a `CustomerNotifier` interface in business words and the vendor adapter implemented it, so switching SMS vendors touched one class. The cost is an extra interface, so I only invert at real boundaries with I/O or more than one implementation."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Depend on interfaces, not classes." | "Depend on interfaces **the caller owns**, in the caller's words. An interface in the infra package inverts nothing." |
+| "Spring does DIP for us." | "Spring does injection. Inversion is a package decision: where the interface lives and what types it uses." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| DIP vs DI vs IoC? | DIP: who owns the abstraction. DI: passing collaborators in. IoC: the framework calls your code and builds the object graph. |
+| Do you need an interface for every class? | No. Only at boundaries with I/O, a vendor, or real alternative implementations. |
+| What breaks clause B? | A port that returns JPA entities or throws `SQLException`: the abstraction now depends on a detail. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A teammate writes `interface PaymentGateway { ResponseEntity<String> charge(HttpHeaders h, String json); }` in the `payments.core` package and says "we follow DIP, the core owns the interface".
+
+1. What is still wrong?
+2. Rewrite the method signature.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Clause B: the abstraction depends on details. `ResponseEntity` and `HttpHeaders` are Spring Web types and the JSON string is a wire format, so the core still knows about HTTP.
+2. `ChargeResult charge(PaymentRequest request)`, where `PaymentRequest` holds amount, currency and reference, and `ChargeResult` is `APPROVED`, `DECLINED` or `UNKNOWN`. The adapter builds headers and JSON.
+
+**Say it:** "Owning the interface is half of DIP. It must also speak business types, or the core still depends on HTTP."
+
+</details>
+
 ## Check yourself
 
 <Quiz questions={[
@@ -174,10 +287,19 @@ The most common mistake with Dependency Inversion is putting the `OrderRepositor
       { label: "Both runtime control and compile-time imports point domain → Postgres", description: "That describes a standard layered dependency without inversion." },
       { label: "Both runtime control and compile-time imports point Postgres → domain", description: "The business service still initiates calls to save an order at runtime." }
     ]
+  },
+  {
+    question: "A Spring service gets a concrete JpaAccountDao through its constructor. Is that dependency inversion?",
+    options: [
+      { label: "No; it is dependency injection of a concrete detail", description: "Right. The service still imports the JPA class. Inversion needs an interface owned by the service's module.", correct: true },
+      { label: "Yes; constructor injection is DIP", description: "Wrong. Injection is about wiring, not about which module owns the abstraction." },
+      { label: "Yes, if the class is annotated with @Repository", description: "Wrong. An annotation does not change the import direction." }
+    ]
   }
 ]} />
 
 ### Sources
 
+- [Robert C. Martin: Solid Relevance (2020)](https://blog.cleancoder.com/uncle-bob/2020/10/18/Solid-Relevance.html)
 - [Robert C. Martin: The Clean Architecture (Dependency Rule)](https://blog.cleancoder.com/uncle-bob/2012/08/13/the-clean-architecture.html)
 - [Martin Fowler: Inversion of Control Containers and the Dependency Injection pattern](https://martinfowler.com/articles/injection.html)

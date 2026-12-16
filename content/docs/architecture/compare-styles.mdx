@@ -1,19 +1,17 @@
 ---
 title: "Layered vs Hexagonal vs Onion vs Clean"
-description: Compare the four major application architecture styles side by side using the same TypeScript Order service request.
+description: Compare Layered, Hexagonal, Onion and Clean side by side on one request, and learn the one arrow that separates them.
 kind: note
 type: explanation
 level: intermediate
-tags: [architecture, layered, hexagonal, onion, clean-architecture, typescript]
-tested_with:
-  typescript: "7.0.2"
+tags: [architecture, layered, hexagonal, onion, clean-architecture, interview]
 status: stable
-updated: "2026-11-26"
+updated: "2026-12-16"
 verified: "2026-11-26"
 cards:
   - q: "What is the single biggest difference between Layered and Hexagonal/Onion/Clean?"
     a: "Layered points dependencies downward toward the database, while Hexagonal, Onion, and Clean invert them inward toward the domain."
-  - q: "What mechanism do Hexagonal, Onion, and Clean share in TypeScript?"
+  - q: "What mechanism do Hexagonal, Onion, and Clean share?"
     a: "The domain core defines a repository/gateway interface, and outer infrastructure adapters implement it."
   - q: "When is Layered Architecture a better fit than Clean or Onion?"
     a: "For simple CRUD apps, internal admin tools, or fast prototypes where extra boundary interfaces are pure ceremony."
@@ -23,6 +21,7 @@ related:
   - architecture/layered
   - architecture/hexagonal
   - architecture/dependency-inversion
+  - architecture/choosing-an-architecture
 sources:
   - title: "Martin Fowler: PresentationDomainDataLayering"
     url: https://martinfowler.com/bliki/PresentationDomainDataLayering.html
@@ -33,6 +32,32 @@ sources:
   - title: "Robert C. Martin: The Clean Architecture"
     url: https://blog.cleancoder.com/uncle-bob/2012/08/13/the-clean-architecture.html
 ---
+
+## TL;DR
+**Layered** points dependencies **down** to the database. **Hexagonal**, **Onion** and **Clean** point them **inward** to the domain.
+The three inward styles share one trick: the core owns the repository interface. They differ mainly in names and rings.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Dependency direction** | The direction of source-code imports between parts of a system, so that you know which part must change when another changes | Martin, *The Clean Architecture* |
+| **Dependency Rule** | A design rule that source-code dependencies point only inward, toward business rules, so that rules never depend on frameworks | Martin (2012) |
+| **Port** | An interface owned by the core that names one conversation with the outside, so that any technology can plug in | Cockburn (2005) |
+| **Domain-centric style** | An architecture style that puts business rules at the center and infrastructure at the edge, so that rules outlive frameworks | Palermo (2008); Martin (2012) |
+
+## Example first: where does `AccountRepository` live?
+
+One question separates the four styles in a Java transfer service:
+
+| Style | `TransferService` imports… | `JpaAccountRepository` imports… |
+|---|---|---|
+| Layered | `JpaAccountRepository` (the concrete data class) | JPA only |
+| Hexagonal | `AccountStore`, a port in the core | `AccountStore` from the core |
+| Onion | `AccountRepository`, in the Domain Services ring | `AccountRepository` from the core |
+| Clean | `AccountGateway`, in the Use Cases circle | `AccountGateway` from the core |
+
+In the last three rows the arrow from the database code points **into** the core. That is the whole difference.
 
 <Intent>
 **Layered** points dependencies **downward** toward the database. **Hexagonal**, **Onion**, and **Clean** all invert that bottom arrow so dependencies point **inward** toward the domain—they mainly differ in how they subdivide the core and name the boundaries.
@@ -186,8 +211,53 @@ In TypeScript, **Hexagonal, Onion, and Clean share the exact same core mechanism
 - Choose **Onion** or **Clean** when your team wants explicit sub-layers inside the core (separating pure `Order` entity rules from `PlaceOrder` use-case orchestration).
 
 <MyTake>
-In practice, Hexagonal is the easiest inward-dependency style to explain and maintain in TypeScript projects. You get 90% of the benefits of Onion and Clean—fast in-memory tests and zero framework lock-in—without maintaining separate Presenter and Input/Output boundary DTOs for every endpoint.
+In practice, Hexagonal is the easiest inward-dependency style to explain and maintain in TypeScript projects. You get most of the benefits of Onion and Clean—fast in-memory tests and zero framework lock-in—without maintaining separate Presenter and Input/Output boundary DTOs for every endpoint.
 </MyTake>
+
+## When to use / when not to use
+
+| Style | Use when | Do not use when |
+|---|---|---|
+| Layered | CRUD, admin tools, small teams, prototypes | Rich rules that need fast tests without a database |
+| Hexagonal | Many entry points (REST, Kafka, batch) or many partners | Thin pass-through services |
+| Onion | Rich DDD model that must outlive frameworks | The team will not keep the ring rules |
+| Clean | Large systems, many UIs per use case | One REST caller per use case: presenters add ceremony |
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Layered points dependencies down: service to repository. Hexagonal, onion and clean point them inward: the core owns the repository interface and the database code implements it. That is dependency inversion at the architecture level, and it lets me test transfer rules without a database. Hexagonal talks about ports and adapters at the edge; onion and clean also name rings inside the core. In a CRUD service I use layers; when the rules are rich or there are many integrations, I use ports and adapters, and I enforce the direction with ArchUnit."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "They are four different architectures." | "One split: down vs inward. The three inward styles differ mostly in vocabulary and ring count." |
+| "Clean is the best." | "It depends on the rules. Inward styles cost interfaces and mapping; that pays off only when business logic is real." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Which do you use in Spring Boot? | Usually hexagonal-lite: core package with ports, adapters package for web and JPA, checked by ArchUnit. |
+| Can you mix styles? | Yes. A modular monolith can use hexagonal in a rich module and plain layers in a simple one. |
+| How do they relate to SOLID? | The inward arrow is the Dependency Inversion Principle applied to whole layers. |
+
+## Practice: solve it, then explain it
+
+**Problem.** Your team argues for a week about "onion or clean" for a new loan-repayment service. Rules are rich: schedules, penalties, early payoff.
+
+1. What matters, and what does not?
+2. What would you write in the decision record?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. What matters: the core owns its interfaces, no JPA or web types in the core, and a test that enforces it. Ring names do not matter much.
+2. "We use ports and adapters. Package `core` holds entities, use cases and ports; package `adapters` holds web, JPA and SMS. An ArchUnit test forbids `core` from importing `adapters` or Spring Web. We revisit if the module grows past one team."
+
+**Say it:** "Onion and clean share the same rule. I pick one set of names, write it down, and enforce the direction with a test."
+
+</details>
 
 ## Check yourself
 
@@ -206,6 +276,14 @@ In practice, Hexagonal is the easiest inward-dependency style to explain and mai
       { label: "Less boilerplate when domain rules are thin and map closely to database tables", description: "Layered avoids extra boundary interfaces, presenters, and DTO mapping when CRUD is all you need.", correct: true },
       { label: "Layered makes it easier to swap Postgres for an in-memory Map without interfaces", description: "Swapping databases without mocking internals is actually easier in Hexagonal/Onion/Clean." },
       { label: "Layered forbids controllers from validating HTTP payloads", description: "Presentation in Layered is specifically responsible for HTTP validation and formatting." }
+    ]
+  },
+  {
+    question: "Which SOLID principle, applied to whole layers, turns Layered into an inward style?",
+    options: [
+      { label: "Dependency Inversion", description: "Right. The core owns the abstraction and the database code depends on it.", correct: true },
+      { label: "Single Responsibility", description: "Wrong. Layers already split responsibilities; the arrow direction is the change." },
+      { label: "Liskov Substitution", description: "Wrong. LSP is about subtypes keeping the contract, not about which module owns an interface." }
     ]
   }
 ]} />

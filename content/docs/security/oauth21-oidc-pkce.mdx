@@ -1,44 +1,78 @@
 ---
 title: "OAuth 2.1, OIDC & PKCE"
-description: What OAuth 2.1 changes (mandatory PKCE, no implicit grant, exact redirects), how OIDC adds ID tokens, and the Authorization Code + PKCE flow.
-updated: "2026-11-26"
-verified: "2026-11-26"
+description: OAuth roles, what OAuth 2.1 changes, the exact PKCE rule, how OIDC adds ID tokens, Client Credentials for services, and what banks add with FAPI 2.0.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: concept
 type: explanation
 level: intermediate
-tags: [security, oauth2, oidc, pkce, authn, asvs]
+tags: [security, oauth2, oidc, pkce, authn, asvs, banking, interview]
 tested_with:
-  asvs: "5.0.0 (V10)"
-  specs: "OAuth 2.1 draft, RFC 7636, OIDC Core 1.0"
+  java: "25 (compiled, not run)"
 cards:
-  - q: "What are the three biggest security changes in OAuth 2.1 compared to OAuth 2.0?"
-    a: "PKCE is required for all authorization code clients, the Implicit grant and Resource Owner Password Credentials grant are removed, and redirect URIs must use exact string matching."
-  - q: "How does PKCE (RFC 7636) protect the Authorization Code flow?"
-    a: "The client sends a hashed code_challenge in the authorize request and proves possession of the original random code_verifier during token exchange, blocking intercepted-code replay."
-  - q: "What is the difference between an OIDC ID Token and an OAuth Access Token?"
-    a: "The ID Token is a JWT meant for the client app to verify who signed in (authentication); the Access Token is meant for resource APIs to authorize API calls."
-  - q: "Why must a client validate the state parameter (and nonce for OIDC)?"
-    a: "state binds the callback to the browser session to prevent login CSRF, while nonce binds the ID Token to the authentication request to prevent replay."
+  - q: "What are the four OAuth roles?"
+    a: "Resource owner (the user), client (the app), authorization server (issues tokens, e.g. Keycloak) and resource server (the API that accepts them). RFC 6749 §1.1."
+  - q: "Is PKCE required for every client in OAuth 2.1?"
+    a: "Required for public clients. A confidential client may skip it only if the server is sure it uses the OIDC nonce correctly; PKCE is still recommended."
+  - q: "ID token vs access token?"
+    a: "The ID token tells the client who signed in (aud = client_id). The access token is sent to the API (aud = the API). Never send an ID token to an API."
+  - q: "Which grant does a service use with no user involved?"
+    a: "Client Credentials: the service authenticates as itself (best with private_key_jwt or mTLS, not a shared secret)."
+  - q: "Is OAuth 2.1 an RFC?"
+    a: "No. As of December 2026 it is still an IETF Internet-Draft; RFC 9700 is the published security best practice."
 related:
+  - spring/security-filter-chain
   - security/sessions-vs-jwt
+  - security/keycloak-realms-clients-roles
   - security/authn-vs-authz
+  - banking/step-up-authentication
 sources:
   - title: "IETF Draft: The OAuth 2.1 Authorization Framework"
     url: https://datatracker.ietf.org/doc/draft-ietf-oauth-v2-1/
+  - title: "RFC 9700: Best Current Practice for OAuth 2.0 Security"
+    url: https://www.rfc-editor.org/rfc/rfc9700
+  - title: "RFC 6749: The OAuth 2.0 Authorization Framework (roles, §1.1)"
+    url: https://www.rfc-editor.org/rfc/rfc6749#section-1.1
   - title: "RFC 7636: Proof Key for Code Exchange (PKCE)"
     url: https://www.rfc-editor.org/rfc/rfc7636
   - title: "OpenID Connect Core 1.0"
     url: https://openid.net/specs/openid-connect-core-1_0.html
-  - title: "OWASP ASVS 5.0: V10 OAuth and OIDC"
-    url: https://github.com/OWASP/ASVS
+  - title: "OpenID Foundation: FAPI 2.0 Security Profile"
+    url: https://openid.net/specs/fapi-security-profile-2_0.html
+  - title: "OWASP ASVS 5.0.0: V10 OAuth and OIDC"
+    url: https://github.com/OWASP/ASVS/tree/master/5.0/en
 ---
 
 ## TL;DR
-**OAuth 2.1** consolidates modern OAuth 2.0 security best practices: **PKCE is mandatory**, the **Implicit** and **Password** grants are removed, and **exact `redirect_uri` matching** is required. **OpenID Connect (OIDC)** layers authentication on top of OAuth by issuing a signed **ID Token** for the client app alongside the **Access Token** for APIs.
+**OAuth** lets an app get a limited **access token** for an API without the user's password. **OIDC** adds an **ID token** that says who signed in.
+**OAuth 2.1** (still an IETF draft) keeps only safe flows: **Authorization Code + PKCE**, no Implicit, no Password grant, exact redirect URIs.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **OAuth 2.0** | An authorization framework that lets a client get limited access to an HTTP service with a token, so that the user never gives the client their password | RFC 6749 |
+| **OpenID Connect (OIDC)** | An identity layer on top of OAuth 2.0 that issues an ID token, so that the client can verify who the user is | OIDC Core 1.0 |
+| **Access token** | A credential that the client sends to a resource server, so that the API can decide what the call may do | RFC 6749 §1.4 |
+| **ID token** | A signed JWT about one sign-in event, meant for the client (`aud` = `client_id`), so that the client knows who logged in | OIDC Core 1.0 §2 |
+| **PKCE** | An extension where the client proves, at token exchange, that it started the request, so that a stolen authorization code is useless | RFC 7636 |
+| **Public / confidential client** | A client that can't keep a secret (mobile app, SPA) vs one that can (server-side app), so that the server knows how far to trust it | RFC 6749 §2.1 |
+
+### The four OAuth roles (RFC 6749 §1.1)
+
+| Role | In MiniBank |
+|---|---|
+| **Resource owner** | Dara, the customer |
+| **Client** | The MiniBank mobile app |
+| **Authorization server** | Keycloak |
+| **Resource server** | The MiniBank API (checks the access token) |
+
+## Start with a bank example
+Dara opens the MiniBank app. The app sends her to Keycloak, she logs in there (the app never sees her password), and the app gets back a one-time **code**. The app swaps the code, plus a secret **PKCE verifier** only it knows, for an **access token** (for the API) and an **ID token** (for itself). Then every API call carries `Authorization: Bearer <access token>`; how the API checks it is on [the filter chain page](/docs/spring/security-filter-chain).
 
 ## Intent
 <Intent>
-Understand why OAuth 2.1 drops legacy grants in favor of Authorization Code + PKCE, and keep OIDC ID Tokens (for your app's login) strictly separate from Access Tokens (for downstream APIs).
+Know why OAuth 2.1 keeps only Authorization Code + PKCE for users, keep ID tokens (for the app) apart from access tokens (for APIs), and pick the right grant for services.
 </Intent>
 
 ## Problem
@@ -60,20 +94,34 @@ OAuth 2.0 originally offered the Implicit grant (`response_type=token`) for SPAs
 />
 
 ## Solution
-Use **Authorization Code + PKCE (`S256`)** for every OAuth 2.1 client, and add **`scope=openid`** when you need user identity via OIDC:
+Use **Authorization Code + PKCE (`S256`)** for every user login, and add **`scope=openid`** when the app needs to know who the user is.
 
-- **OAuth 2.1 key changes:**
-  1. **PKCE required** (`code_challenge_method=S256`) for all authorization code flows, not just mobile/SPAs.
-  2. **Implicit (`token`) and Resource Owner Password (`password`) grants removed**—never collect a third-party user's password or return tokens in URL fragments.
-  3. **Exact `redirect_uri` matching**—no wildcards or open-redirect path prefixes.
-  4. **Refresh tokens** for public clients must be sender-constrained or rotated on use.
-- **OIDC identity layer:**
-  - **ID Token:** Always a JWT, always `aud === client_id`, verified by the client app (including `nonce` and `iss`). Never send the ID Token as a `Bearer` token to an API.
-  - **Access Token:** Opaque or JWT with `aud === api_identifier`, sent to Resource APIs.
+**What OAuth 2.1 changes** (draft-ietf-oauth-v2-1, checked 2026-12-16):
+1. **PKCE is required**, and the server must reject a public client's request without `code_challenge`. The only exception: a **confidential** client, when the server is sure it uses the OIDC `nonce` correctly. Even then PKCE is recommended. RFC 9700 says the same.
+2. **Implicit (`response_type=token`) and Resource Owner Password (`grant_type=password`) are removed.**
+3. **Exact `redirect_uri` matching**: no wildcards.
+4. **Refresh tokens for public clients** must be either sender-constrained or rotated on every use, so the server can detect replay.
+
+**OIDC identity layer:**
+- **ID token:** always a JWT, `aud` = `client_id`, checked by the client (signature, `iss`, `aud`, `exp`, `nonce`). Never send it as a bearer token to an API.
+- **Access token:** opaque or JWT, `aud` = the API, sent to resource servers.
+
+### Grants for machines, and what banks add
+
+| Need | Use | Note |
+|---|---|---|
+| A user logs in | Authorization Code + PKCE | Web, mobile, CLI |
+| A service calls a service, no user | **Client Credentials** | Authenticate with `private_key_jwt` or mTLS rather than a shared secret |
+| A service calls on behalf of a user | Token Exchange (RFC 8693) | See [SSO architecture](/docs/security/sso-architecture-keycloak) |
+| A stolen token must be useless | Sender-constrained tokens: **DPoP** (RFC 9449) or **mTLS** (RFC 8705) | The token is bound to a key the client holds |
+
+<Callout title="In a bank: FAPI 2.0">
+Open banking APIs often follow the OpenID Foundation's **FAPI 2.0 Security Profile**. It builds on these pieces: PKCE, pushed authorization requests (PAR), and sender-constrained tokens (DPoP or mTLS). If an interviewer says "open banking", name FAPI 2.0; check the profile for the exact rules.
+</Callout>
 
 ## Real-world analogy
 <Analogy>
-**PKCE** is like ordering a package online with a secret pickup PIN (`code_verifier`) whose hash (`code_challenge`) is printed on the receipt. Even if someone steals the claim slip (`authorization code`) from your mailbox, they cannot pick up the box without knowing the original PIN.
+**PKCE** is like ordering a package with a secret pickup PIN (`code_verifier`) whose hash (`code_challenge`) is printed on the order. Even if someone steals the claim slip (the authorization code) from your mailbox, they can't pick up the box without the original PIN.
 </Analogy>
 
 ## ▶ Flow: watch it work
@@ -98,42 +146,48 @@ Use **Authorization Code + PKCE (`S256`)** for every OAuth 2.1 client, and add *
   ]}
 />
 
-## Code
-Generating a PKCE `code_verifier` and `S256` `code_challenge` with Web Crypto:
+## Code: a PKCE pair in Java
+In a Spring app you rarely write this: Spring Security's OAuth2 client adds PKCE for public clients, and `OAuth2AuthorizationRequestCustomizers.withPkce()` turns it on for confidential ones (check your version's default). This shows what happens inside (RFC 7636, `S256`):
 
-```ts
-// UNSAFE: Implicit flow (response_type=token) leaks access tokens in URL fragments
-const unsafeAuthUrl =
-  'https://auth.example.com/authorize?response_type=token&client_id=web&redirect_uri=https://app.example.com/cb';
+```java title="Pkce.java"
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.util.Base64;
 
-// SAFE: OAuth 2.1 Authorization Code + PKCE (S256) + state + OIDC nonce (RFC 7636)
-const verifierBytes = crypto.getRandomValues(new Uint8Array(32));
-const codeVerifier = Buffer.from(verifierBytes).toString('base64url');
-const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(codeVerifier));
-const codeChallenge = Buffer.from(digest).toString('base64url');
+record PkcePair(String verifier, String challenge) {}
 
-const params = new URLSearchParams({
-  response_type: 'code',
-  client_id: 'web',
-  redirect_uri: 'https://app.example.com/callback',
-  scope: 'openid profile email',
-  code_challenge: codeChallenge,
-  code_challenge_method: 'S256',
-  state: crypto.randomUUID(),
-  nonce: crypto.randomUUID(),
-});
+final class Pkce {
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private static final Base64.Encoder BASE64URL = Base64.getUrlEncoder().withoutPadding();
+
+    private Pkce() {}
+
+    static PkcePair create() throws NoSuchAlgorithmException {
+        byte[] random = new byte[32];
+        RANDOM.nextBytes(random);
+        String verifier = BASE64URL.encodeToString(random);
+        byte[] hash = MessageDigest.getInstance("SHA-256")
+                .digest(verifier.getBytes(StandardCharsets.US_ASCII));
+        return new PkcePair(verifier, BASE64URL.encodeToString(hash));
+    }
+}
 ```
+
+The app sends `challenge` with `code_challenge_method=S256` to `/authorize`, keeps `verifier`, and sends it to `/token`. 32 random bytes give a 43-character verifier, the minimum length RFC 7636 allows.
 
 ## When to use / when to avoid
 <Checklist
   use={[
-    'Use OAuth 2.1 Authorization Code + PKCE for every web, mobile, and CLI login flow.',
-    'Use OIDC (scope=openid) when your app needs to authenticate the user, not just call an API.',
-    'Use a Backend-for-Frontend (BFF) when you want tokens kept out of browser memory entirely.',
+    'Use Authorization Code + PKCE for every web, mobile and CLI login.',
+    'Use OIDC (scope=openid) when your app needs to know who the user is, not only call an API.',
+    'Use a Backend-for-Frontend (BFF) when you want tokens kept out of the browser entirely.',
+    'Use Client Credentials for service-to-service calls with no user.',
   ]}
   avoid={[
-    'Never use response_type=token (Implicit) or grant_type=password (ROPC)—both are removed in OAuth 2.1.',
-    'Never accept an ID Token as an API Bearer credential, or skip validating aud and iss.',
+    'Never use response_type=token (Implicit) or grant_type=password (ROPC); OAuth 2.1 removes both.',
+    'Never accept an ID token as an API bearer credential, or skip checking aud and iss.',
   ]}
 />
 
@@ -181,6 +235,41 @@ const params = new URLSearchParams({
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"OAuth is an authorization framework: an app gets a limited access token for an API without ever seeing the user's password. OIDC adds an ID token so the app knows who signed in. For users I use Authorization Code with PKCE, which stops a stolen code being exchanged; OAuth 2.1, still a draft, removes Implicit and Password. In MiniBank the mobile app is a public client of Keycloak, and the API only checks the access token's signature, issuer, audience and expiry. The trade-off is more moving parts: redirects, key caching and token refresh."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "OAuth is for login." | "OAuth is delegated authorization; OIDC is the login layer on top, with the ID token." |
+| "PKCE is required for everyone." | "Required for public clients; a confidential client may use the OIDC nonce instead, though PKCE is still recommended." |
+| "Services use an API key." | "Client Credentials with `private_key_jwt` or mTLS, and sender-constrained tokens where the risk is high (FAPI 2.0)." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Why was Implicit removed? | It returned tokens in the URL fragment, where history, logs and referrers leak them. |
+| What does `state` do? | Ties the callback to the browser session, against login CSRF. PKCE or the OIDC nonce can also give this. |
+| Where do tokens live in a browser app? | Best in a BFF with an `HttpOnly` session cookie; see [sessions vs JWT](/docs/security/sessions-vs-jwt). |
+
+## Practice: solve it, then explain it
+
+**Problem.** A bank's mobile app team says: "We'll log users in with `grant_type=password`, it's simpler, and store the refresh token for 90 days." List what is wrong and what you would build instead.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. The Password grant (ROPC) is removed in OAuth 2.1: the app would see the user's password, and MFA or step-up at the IdP can't work.
+2. Use **Authorization Code + PKCE** in the system browser, with the app as a **public client**.
+3. Refresh tokens for a public client must be **rotated** (with reuse detection) or **sender-constrained** (DPoP), and they need a lifetime the bank's risk team agrees.
+
+**Say it:** "The app should never touch the password. I'd use Authorization Code with PKCE through Keycloak, rotate refresh tokens, and for payment APIs bind tokens to the device with DPoP."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
@@ -198,11 +287,30 @@ const params = new URLSearchParams({
       { label: "To authorize calls to third-party Resource APIs", description: "Resource APIs accept Access Tokens, not ID Tokens." },
       { label: "To replace TLS on the redirect URI", description: "OIDC always requires HTTPS/TLS." }
     ]
+  },
+  {
+    question: "A confidential server-side client skips PKCE. When does OAuth 2.1 allow this?",
+    options: [
+      { label: "Only when the server is sure the client uses the OIDC nonce correctly; PKCE is still recommended", description: "That is the single exception in the draft and in RFC 9700.", correct: true },
+      { label: "Always, because confidential clients have a secret", description: "A secret authenticates the client but doesn't stop code injection on its own." },
+      { label: "Never; PKCE is required for every client without exception", description: "Close, but the draft has one narrow exception for confidential clients." }
+    ]
+  },
+  {
+    question: "Earlier topic: the MiniBank API gets an ID token as a bearer token. What should the resource server do?",
+    options: [
+      { label: "Reject it: its audience is the client app, not the API", description: "The audience check in the JwtDecoder refuses tokens issued for another audience, so the caller gets 401.", correct: true },
+      { label: "Accept it, since it is signed by Keycloak", description: "A valid signature doesn't make a token meant for this API." },
+      { label: "Return 403 Forbidden", description: "An unusable token is an authentication failure: 401." }
+    ]
   }
 ]} />
 
 ## Sources
 - [IETF Draft: The OAuth 2.1 Authorization Framework](https://datatracker.ietf.org/doc/draft-ietf-oauth-v2-1/)
-- [RFC 7636: Proof Key for Code Exchange (PKCE)](https://www.rfc-editor.org/rfc/rfc7636)
+- [RFC 9700: Best Current Practice for OAuth 2.0 Security](https://www.rfc-editor.org/rfc/rfc9700)
+- [RFC 6749: OAuth 2.0](https://www.rfc-editor.org/rfc/rfc6749)
+- [RFC 7636: PKCE](https://www.rfc-editor.org/rfc/rfc7636)
 - [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html)
-- [OWASP ASVS 5.0 (GitHub)](https://github.com/OWASP/ASVS)
+- [FAPI 2.0 Security Profile](https://openid.net/specs/fapi-security-profile-2_0.html)
+- [OWASP ASVS 5.0.0 chapters](https://github.com/OWASP/ASVS/tree/master/5.0/en)

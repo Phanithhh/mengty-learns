@@ -1,12 +1,134 @@
 ---
 title: Security
-description: The common web risks and the habits that prevent them.
+description: The web and API risks a bank backend must stop, the standards that name them, and the order to learn them in for a Java interview.
 type: explanation
 level: beginner
 status: stable
-updated: 2026-11-27
+updated: "2026-12-16"
+verified: "2026-12-16"
+cards:
+  - q: "OWASP Top 10 or ASVS: which one do you test against?"
+    a: "ASVS. The Top 10 is an awareness list of risk categories; ASVS 5.0.0 is a list of testable requirements."
+  - q: "What is the most common risk in a banking API?"
+    a: "Broken access control, especially object-level (BOLA): a logged-in customer reads another customer's account by changing an id."
+  - q: "Which standard sets the password rules, and which one differs for card systems?"
+    a: "NIST SP 800-63B-4 sets modern password rules. PCI DSS v4.0.1 has its own, stricter rules for card data systems."
+related:
+  - security/owasp-top-10
+  - security/authn-vs-authz
+  - spring/security-filter-chain
+  - spring/object-level-authorization
+  - career/security-engineer-interview
+sources:
+  - title: "OWASP Top 10:2025"
+    url: https://top10.owasp.org/2025/
+  - title: "OWASP Application Security Verification Standard (ASVS) 5.0.0"
+    url: https://github.com/OWASP/ASVS
+  - title: "NIST SP 800-63B-4: Authentication and Authenticator Management"
+    url: https://pages.nist.gov/800-63-4/sp800-63b.html
 ---
 
-The common web risks and the habits that prevent them.
+## TL;DR
+A bank API must know **who** is calling, decide **what** they may touch, and survive abuse.
+The **OWASP Top 10:2025** names the risks; **ASVS 5.0.0** turns them into tests.
+Learn identity first (AuthN, AuthZ, tokens), then input, then abuse and supply chain.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Vulnerability** | A weakness in a system that an attacker can use, so that it must be found and fixed before it is exploited | OWASP glossary; NIST CSRC glossary |
+| **Threat** | A possible event or actor that could harm a system by using a vulnerability, so that you can plan controls against it | NIST CSRC glossary |
+| **Security control** | A safeguard (code, config or process) that reduces a risk, so that a threat can't use a weakness | NIST CSRC glossary |
+| **Authentication (AuthN)** | A check that proves the identity of a caller, so that the system knows who acts | NIST SP 800-63B-4 |
+| **Authorization (AuthZ)** | A decision that allows or denies a known caller an action on a resource, so that each user only reaches what they may | OWASP ASVS 5.0.0, V8 |
+
+## Start with a bank example
+Dara uses a mobile banking app. One request, `POST /api/v1/transfers`, touches most of this section:
+
+| Question | Risk if you get it wrong | Page |
+|---|---|---|
+| Is this really Dara? | Account takeover | [Passwords](/docs/security/passwords), [OAuth 2.1 and PKCE](/docs/security/oauth21-oidc-pkce) |
+| Is her token valid and for this API? | Forged or replayed tokens | [Sessions vs JWT](/docs/security/sessions-vs-jwt), [Spring filter chain](/docs/spring/security-filter-chain) |
+| May she send money? From this account? | Reading or moving someone else's money | [AuthN vs AuthZ](/docs/security/authn-vs-authz), [Object-level authorization](/docs/spring/object-level-authorization) |
+| Is the amount field safe? | Injection | [SQL injection](/docs/security/sql-injection) |
+| What if a bot tries 10,000 PINs? | Brute force | [Rate limiting](/docs/security/rate-limiting) |
+| Which standard proves we did it? | Failed audit | [ASVS 5.0](/docs/security/asvs-5-overview) |
 
 <LearningMap section="security" />
+
+## A learning order for Java banking interviews
+1. [OWASP Top 10:2025](/docs/security/owasp-top-10) and [ASVS 5.0](/docs/security/asvs-5-overview): the shared words.
+2. [AuthN vs AuthZ](/docs/security/authn-vs-authz), then [object-level authorization](/docs/spring/object-level-authorization).
+3. [OAuth 2.1, OIDC and PKCE](/docs/security/oauth21-oidc-pkce), [sessions vs JWT](/docs/security/sessions-vs-jwt), [Spring filter chain](/docs/spring/security-filter-chain).
+4. [Keycloak realms and roles](/docs/security/keycloak-realms-clients-roles), [SSO architecture](/docs/security/sso-architecture-keycloak), [internal vs external APIs](/docs/security/internal-vs-external-apis).
+5. [Passwords](/docs/security/passwords) and [rate limiting](/docs/security/rate-limiting).
+6. Input and browser risks: XSS, SQL injection, CSRF/SSRF, headers, uploads. Then secrets and supply chain.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview: 'How do you secure a banking API?' (30 seconds)">
+"I start from identity: the user logs in through an identity provider with OAuth 2.1 and PKCE, and the API checks the JWT's signature, issuer, audience and expiry. Then authorization at two levels: the role for the endpoint, and ownership of the account in the query, because broken access control is number one in the OWASP Top 10. In MiniBank a stranger's account returns 404. I verify against ASVS 5.0.0 Level 2. The trade-off is effort: L2 means real tests for every endpoint, so we scope the chapters to what the service actually has."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "We use HTTPS and Spring Security." | "TLS, then token checks, then role and ownership checks, each with a test; 401, 403 and 404 mean different things." |
+| "We follow the OWASP Top 10." | "The Top 10 tells me what to look for; I verify against ASVS 5.0.0 chapters, scoped to the service." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| What's the most common API bug? | BOLA: the role check passes, but nobody checked the account belongs to the caller. |
+| Which ASVS level for a bank? | Level 2 for most apps that handle money or personal data; Level 3 for the most critical parts, decided by risk. |
+| Where do you start in a review? | Login, token checks, and every endpoint that takes an id. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A new endpoint `GET /api/v1/cards/{cardId}/pin-reset` is added to a bank API. List the four checks it needs, in order, and the status code when each fails.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Valid token** (signature, issuer, audience, expiry), else **401**.
+2. **Role** allows PIN reset (for example `CUSTOMER`), else **403**.
+3. **The card belongs to the caller**, checked in the query, else **404**.
+4. **Rate limit** per customer and card, else **429** with `Retry-After`.
+
+**Say it:** "Identity, role, ownership, abuse. Each check has a different status code, and each one has a test."
+
+</details>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "Which document gives testable security requirements, chapter by chapter?",
+    options: [
+      { label: "OWASP ASVS 5.0.0", description: "It lists verifiable requirements in 17 chapters and three levels.", correct: true },
+      { label: "OWASP Top 10:2025", description: "It is an awareness list of ten risk categories, not a test list." },
+      { label: "RFC 9110", description: "It defines HTTP semantics such as status codes, not security requirements." }
+    ]
+  },
+  {
+    question: "A customer with a valid token reads another customer's statement by changing an id. Which risk is this?",
+    options: [
+      { label: "Broken access control (object level)", description: "The caller is known, but nobody checked the object belongs to them.", correct: true },
+      { label: "Authentication failure", description: "Authentication worked: the token was valid." },
+      { label: "Injection", description: "Nothing was interpreted as code; only an id changed." }
+    ]
+  },
+  {
+    question: "Which order of checks is right for a request that changes money?",
+    options: [
+      { label: "Token, then role, then ownership, then the business rule", description: "Each later check needs the identity from the earlier one.", correct: true },
+      { label: "Business rule, then token", description: "Running business logic before knowing the caller can leak data or change state." },
+      { label: "Only the role, because the UI hides other accounts", description: "The UI is not a security boundary; the API must check ownership." }
+    ]
+  }
+]} />
+
+## Sources
+- [OWASP Top 10:2025](https://top10.owasp.org/2025/)
+- [OWASP ASVS 5.0.0 (GitHub)](https://github.com/OWASP/ASVS)
+- [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html)

@@ -1,31 +1,38 @@
 ---
 title: Keycloak Realms, Clients, and Roles
-description: Design Keycloak realms for user-population isolation, clients per app and API, client roles for fine-grained permissions, and groups for organization structure.
+description: Keycloak realms per user population, one client per app and API, client roles for API permissions and groups for teams, with a bank example in Spring.
 kind: concept
 type: explanation
 level: intermediate
-tags: [security, keycloak, oauth2, oidc, rbac, iam]
+tags: [security, keycloak, oauth2, oidc, rbac, iam, interview]
 tested_with:
-  keycloak: "26.x (docs)"
+  java: "25 (compiled, not run)"
+  spring-boot: "4.2.0 (compiled, not run)"
 status: stable
-updated: "2026-11-27"
-verified: "2026-11-27"
+updated: "2026-12-16"
+verified: "2026-12-16"
 cards:
-  - q: "Should you create separate Keycloak realms for dev, staging, and production environments?"
-    a: "No. Realms isolate distinct user populations and security policies; dev, staging, and production should be separate Keycloak deployments so a staging misconfiguration cannot affect production."
-  - q: "Why should permissions like 'orders:write' be modeled as Client Roles rather than Realm Roles?"
-    a: "Client roles are scoped to a specific resource server, preventing name collisions across APIs and keeping access tokens small and auditable per API."
-  - q: "What is the difference between a Public client and a Confidential client in Keycloak?"
-    a: "Public clients (SPAs, mobile apps) cannot store secrets and use Authorization Code + PKCE; Confidential clients (BFFs, backend services) hold credentials and can use Client Credentials or Token Exchange."
-  - q: "How do Groups and Composite Roles simplify user onboarding and access reviews?"
-    a: "A Composite Role bundles fine-grained client roles into a job function, and assigning that role to a Group lets you onboard or audit an entire team or partner org with one membership change."
+  - q: "Should dev, staging and production be separate realms on one Keycloak?"
+    a: "No. Realms separate user populations. Environments should be separate Keycloak deployments, so a staging mistake can't touch production logins."
+  - q: "Why model 'transfers.approve' as a client role, not a realm role?"
+    a: "Client roles belong to one API, so names don't collide across APIs and tokens stay small and auditable."
+  - q: "Public vs confidential client in Keycloak?"
+    a: "Public clients (mobile, SPA) can't keep a secret and use Authorization Code + PKCE. Confidential clients (BFF, services) authenticate themselves and may use Client Credentials."
+  - q: "Where are client roles in a Keycloak access token?"
+    a: "In resource_access.<client-id>.roles. Realm roles are in realm_access.roles."
 related:
+  - spring/security-filter-chain
   - security/oauth21-oidc-pkce
+  - security/sso-architecture-keycloak
   - security/authn-vs-authz
-  - security/sessions-vs-jwt
+  - banking/maker-checker
 sources:
-  - title: "Keycloak Docs: Server Administration Guide (Realms, Clients, Roles)"
+  - title: "Keycloak Server Administration Guide (realms, clients, roles, groups)"
     url: https://www.keycloak.org/docs/latest/server_admin/
+  - title: "Keycloak release notes (26.8)"
+    url: https://www.keycloak.org/docs/latest/release_notes/
+  - title: "Spring Security: OAuth 2.0 resource server JWT (authorities)"
+    url: https://docs.spring.io/spring-security/reference/servlet/oauth2/resource-server/jwt.html
   - title: "RFC 8693: OAuth 2.0 Token Exchange"
     url: https://www.rfc-editor.org/rfc/rfc8693.html
   - title: "software-engineering: Keycloak Realms, Clients and Roles (author's notes)"
@@ -33,12 +40,36 @@ sources:
 ---
 
 ## TL;DR
-Use **one Keycloak realm per isolated user population** (never per environment), register **one client per frontend and one per backend API**, put API permissions in **client roles** (not global realm roles), and bundle job functions using **groups + composite roles**.
+**One realm per user population** (customers, staff), never per environment. **One client per app and per API.**
+API permissions are **client roles**; job functions are **groups + composite roles**. Keycloak's current line is 26.8.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Realm** | A Keycloak space that holds its own users, credentials, roles, clients and keys, so that user populations stay isolated | Keycloak Server Admin Guide |
+| **Client** | An application or service registered in a realm that asks Keycloak to authenticate users or itself, so that tokens name who they are for | Keycloak Server Admin Guide |
+| **Realm role** | A role defined for the whole realm, so that a broad identity tag (such as `employee`) is shared by all clients | Keycloak Server Admin Guide |
+| **Client role** | A role defined inside one client, so that a permission belongs to one API and can't collide with another | Keycloak Server Admin Guide |
+| **Composite role** | A role that contains other roles, so that one assignment grants a bundle | Keycloak Server Admin Guide |
+| **Group** | A set of users that share roles and attributes, so that you manage a team with one membership | Keycloak Server Admin Guide |
+
+## Start with a bank example
+A bank runs one Keycloak (per environment) with two realms:
+
+| Realm | Users | Clients | Example roles |
+|---|---|---|---|
+| `customers` | Retail customers | `mobile-app` (public, PKCE), `minibank-api` (resource server) | `minibank-api`: `CUSTOMER` |
+| `staff` | Tellers, back office | `backoffice-bff` (confidential), `limits-api` | `limits-api`: `LIMIT_MAKER`, `LIMIT_CHECKER` |
+
+Staff and customers never share a realm, so staff can have stricter MFA and their own login page. In the `staff` realm, the group `Branch-Ops` holds a composite role that bundles the maker roles; a new teller gets one group, not ten roles. The maker and checker split comes from [maker-checker](/docs/banking/maker-checker).
+
+MiniBank's demo keeps it simpler: one realm and **realm roles** (`realm_access.roles` becomes `ROLE_CUSTOMER`, see the [filter chain](/docs/spring/security-filter-chain)), because it has one API. With a second API, move permissions to client roles.
 
 ## 1. Intent
 
 <Intent>
-Structure Keycloak's identity model so permissions stay scoped per API, access tokens remain compact, and onboarding or auditing a team takes one group assignment.
+Structure Keycloak so permissions stay scoped per API, access tokens stay small, and onboarding or auditing a team takes one group assignment.
 </Intent>
 
 ## 2. Problem
@@ -122,36 +153,42 @@ Think of a **multi-tenant office building**. Different companies have separate b
   ]}
 />
 
-## 7. Code
+## 7. Code: read client roles in Spring
 
-When your resource server verifies a Keycloak JWT, read `resource_access[clientId].roles` (and validate `aud` / `iss`) instead of trusting global realm roles:
+The JWT decoder already checks the signature, `iss` and `aud` ([filter chain](/docs/spring/security-filter-chain)). This converter maps `resource_access.<client>.roles` to authorities:
 
-```ts
-export interface KeycloakJwtPayload {
-  sub: string;
-  iss: string;
-  aud: string | string[];
-  resource_access?: Record<string, { roles?: string[] }>;
-}
+```java title="ClientRolesConverter.java"
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import org.springframework.core.convert.converter.Converter;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.jwt.Jwt;
 
-export function extractClientRoles(
-  payload: KeycloakJwtPayload,
-  clientId: string,
-  expectedIssuer: string,
-): Set<string> {
-  if (payload.iss !== expectedIssuer) {
-    throw new Error('Untrusted token issuer');
-  }
+class ClientRolesConverter implements Converter<Jwt, Collection<GrantedAuthority>> {
+    private final String clientId;
 
-  const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
-  if (!audiences.includes(clientId)) {
-    throw new Error(`Token audience missing ${clientId}`);
-  }
+    ClientRolesConverter(String clientId) {
+        this.clientId = clientId;
+    }
 
-  const roles = payload.resource_access?.[clientId]?.roles ?? [];
-  return new Set(roles);
+    @Override
+    public Collection<GrantedAuthority> convert(Jwt jwt) {
+        Map<String, Object> resourceAccess = jwt.getClaimAsMap("resource_access");
+        if (resourceAccess == null
+                || !(resourceAccess.get(clientId) instanceof Map<?, ?> client)
+                || !(client.get("roles") instanceof Collection<?> roles)) {
+            return List.of();
+        }
+        return roles.stream()
+                .map(role -> (GrantedAuthority) new SimpleGrantedAuthority("ROLE_" + role))
+                .toList();
+    }
 }
 ```
+
+Plug it in with `JwtAuthenticationConverter.setJwtGrantedAuthoritiesConverter(new ClientRolesConverter("limits-api"))`. Roles of other clients in the same token are ignored, which is the point.
 
 ## 8. When to use / when to avoid
 
@@ -224,6 +261,41 @@ export function extractClientRoles(
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"In Keycloak a realm is an isolated space with its own users, clients, roles and keys; a client is an app or API registered in it. I use one realm per user population, because customers and staff need different login and MFA rules, and one client per app and per API. In a bank, a permission like approving a limit change is a client role on the limits API, bundled into a group for the team. The trade-off is more objects to manage, so the realm is kept as code and reviewed."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "One realm per environment: dev, staging, prod." | "Environments are separate deployments. Realms are for user populations." |
+| "We give users the `admin` role." | "Client roles per API, composite roles per job, assigned through groups, reviewed on a schedule." |
+| "The API checks the role in the token." | "The API checks signature, issuer and audience first, then reads only its own client's roles." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do you manage realm config? | As code: exported realm JSON or a Terraform/OpenTofu provider, reviewed in PRs. |
+| How do you stop a token for app A working on API B? | An audience mapper puts the API in `aud`, and the API checks `aud`. |
+| Realm role or client role for "customer"? | A broad identity tag can be a realm role; API permissions should be client roles. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A bank has one realm `bank` with customers and staff together, one shared client `web`, and realm roles `viewer` and `admin`. Branch staff use `admin` to approve limit changes. Find three problems and redesign it.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Customers and staff share a realm**: one password and MFA policy for both. Split into `customers` and `staff` realms.
+2. **One shared client**: tokens can't say which app or API they are for. Register `mobile-app`, `backoffice-bff`, `minibank-api` and `limits-api`, each with its own audience.
+3. **`admin` is too broad**: approving limits should be a client role `LIMIT_CHECKER` on `limits-api`, given through a group, and separate from `LIMIT_MAKER` (maker-checker).
+
+**Say it:** "Split by user population, register a client per app and API, and replace global admin with narrow client roles in groups, so each token only opens what that job needs."
+
+</details>
+
 ## 12. Check yourself
 
 <Quiz
@@ -250,6 +322,14 @@ export function extractClientRoles(
         { label: "A valid token issued for another service from being replayed against your API", description: "Audience validation ensures the token was explicitly minted for this resource server.", correct: true },
         { label: "SQL injection in PostgreSQL", description: "Parameterized queries prevent SQL injection, not JWT audience checks." },
         { label: "Users from logging out", description: "Logout is handled via OIDC end-session endpoints and session revocation." },
+      ],
+    },
+    {
+      question: "Earlier topic: a staff token with the LIMIT_MAKER role calls the approve endpoint, which needs LIMIT_CHECKER. What does Spring Security return?",
+      options: [
+        { label: "403 Forbidden", description: "The token is valid, so the caller is known; the role rule refuses.", correct: true },
+        { label: "401 Unauthorized", description: "401 is for missing or invalid tokens." },
+        { label: "404 Not Found", description: "404 hides other customers' objects; this is a role failure on a staff tool." },
       ],
     },
   ]}

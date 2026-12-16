@@ -1,14 +1,15 @@
 ---
 title: Hexagonal Architecture (Ports & Adapters)
-description: Isolate core business logic inside ports and plug in external drivers—REST, CLI, Postgres, or in-memory fakes—as interchangeable adapters.
+description: Keep business rules in a core that owns its ports, and plug REST, databases and test fakes in as adapters. With a Java transfer example.
 kind: concept
 type: explanation
 level: intermediate
-tags: [architecture, hexagonal, ports-and-adapters, typescript]
+tags: [architecture, hexagonal, ports-and-adapters, java, typescript, interview]
 tested_with:
+  java: "25"
   typescript: "7.0.2"
 status: stable
-updated: "2026-11-26"
+updated: "2026-12-16"
 verified: "2026-11-26"
 cards:
   - q: "In Hexagonal Architecture, what is the difference between a Driving and a Driven adapter?"
@@ -23,12 +24,94 @@ related:
   - architecture/dependency-inversion
   - architecture/layered
   - architecture/compare-styles
+  - architecture/clean
 sources:
   - title: "Alistair Cockburn: Hexagonal Architecture (Ports and Adapters)"
     url: https://alistair.cockburn.us/hexagonal-architecture/
   - title: "Martin Fowler: PresentationDomainDataLayering"
     url: https://martinfowler.com/bliki/PresentationDomainDataLayering.html
 ---
+
+## TL;DR
+The **core** holds the business rules and declares **ports** (interfaces) for what it needs.
+**Adapters** (REST controller, JPA repository, SMS client, test fake) plug into those ports from outside.
+All source-code dependencies point **inward**, so the core can be tested without a database or HTTP.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Port** | An interface at the edge of the application that names one purposeful conversation with the outside, so that any technology can take part in it | Cockburn, *Hexagonal Architecture* (2005) |
+| **Adapter** | A class that converts between one outside technology and a port, so that the core never sees that technology | Cockburn (2005) |
+| **Driving (primary) adapter** | An adapter that starts a call into the core (REST, CLI, a test), so that many entry points can use the same use case | Cockburn (2005) |
+| **Driven (secondary) adapter** | An adapter that the core calls through an outbound port (database, SMS, partner bank), so that it can be swapped or faked | Cockburn (2005) |
+
+Not the same as layered: in layered the service depends on the repository; here the repository depends on an interface the core owns.
+
+## Example first: a transfer core with two ports
+
+The transfer rules sit in `TransferCore`. It needs two things from outside: account storage and a notifier.
+It declares both as ports. The in-memory adapter below is what a unit test plugs in; a JPA adapter would plug into the same port in production.
+
+```java
+import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.Map;
+
+// Inbound port: what the outside may ask the core to do.
+interface SendMoney {
+    void send(String from, String to, BigDecimal amount);
+}
+
+// Outbound ports: what the core needs, in the core's own words.
+interface AccountStore {
+    BigDecimal balanceOf(String accountId);
+    void setBalance(String accountId, BigDecimal balance);
+}
+
+interface TransferNotifier {
+    void transferred(String from, String to, BigDecimal amount);
+}
+
+// The core: rules only, no Spring, JPA or HTTP imports.
+class TransferCore implements SendMoney {
+    private final AccountStore accounts;
+    private final TransferNotifier notifier;
+
+    TransferCore(AccountStore accounts, TransferNotifier notifier) {
+        this.accounts = accounts;
+        this.notifier = notifier;
+    }
+
+    @Override
+    public void send(String from, String to, BigDecimal amount) {
+        if (amount.signum() <= 0) throw new IllegalArgumentException("amount must be positive");
+        BigDecimal fromBalance = accounts.balanceOf(from);
+        if (fromBalance.compareTo(amount) < 0) throw new IllegalStateException("insufficient funds");
+        accounts.setBalance(from, fromBalance.subtract(amount));
+        accounts.setBalance(to, accounts.balanceOf(to).add(amount));
+        notifier.transferred(from, to, amount);
+    }
+}
+
+// Driven adapter for tests. Production would add a JpaAccountStore for the same port.
+class InMemoryAccountStore implements AccountStore {
+    private final Map<String, BigDecimal> balances = new HashMap<>();
+
+    @Override
+    public BigDecimal balanceOf(String accountId) {
+        return balances.getOrDefault(accountId, BigDecimal.ZERO);
+    }
+
+    @Override
+    public void setBalance(String accountId, BigDecimal balance) {
+        balances.put(accountId, balance);
+    }
+}
+```
+
+MiniBank uses the same idea for messages: its `Notifier` interface is an outbound port, and `LogNotifier` is the adapter
+(`labs/minibank/src/main/java/dev/minibank/outbox`). The rest of this page shows an Order service in TypeScript.
 
 ## 1. Intent
 
@@ -289,6 +372,44 @@ export class InMemoryOrderRepo implements OrderRepoPort {
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Hexagonal architecture, or ports and adapters, from Alistair Cockburn, puts the business rules in a core that owns interfaces called ports. Adapters such as a REST controller, a JPA repository or an SMS client plug into those ports from outside. That way the core can be driven by HTTP, a batch job or a test, and tested without a database. In a transfer service the core declares `AccountStore` and `TransferNotifier`; tests use in-memory adapters. The cost is more interfaces and mapping code, so I skip it for thin CRUD services."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "We use interfaces for repositories." | "The core owns the port and names it in business words; the adapter depends on the core, never the reverse." |
+| "It lets you swap the database." | "Swapping databases is rare. The real win is fast core tests and many entry points (REST, Kafka, batch) for one use case." |
+| "Every class gets an interface." | "Outbound ports pay off at once. I skip an inbound port interface when there is one use case class and one caller." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Hexagonal vs clean vs onion? | Same rule, dependencies point inward. They differ in names and in how many rings they draw. |
+| Where do JPA entities live? | In the adapter. The core has its own model; the adapter maps between them. Small teams sometimes accept JPA annotations in the core as a trade-off. |
+| Where does `@Transactional` go? | On the application service (use case) or a thin wrapper around it, not inside domain objects. |
+| How do you enforce the rule? | Separate Maven modules, or an ArchUnit test that fails if the core imports adapter packages. |
+
+## Practice: solve it, then explain it
+
+**Problem.** Your transfer core must now call a partner bank API for transfers to other banks. A teammate puts `RestClient` calls straight into `TransferCore`.
+
+1. What breaks?
+2. Design the port and adapters. What do tests use?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. The core now imports an HTTP client, so a unit test needs a fake server, and partner errors (timeouts, HTTP codes) leak into business code.
+2. Add an outbound port `InterbankTransfers` with `Result submit(TransferRequest req)`, in business words. Write `PartnerBankAdapter` with `RestClient` that maps HTTP errors to `Result.REJECTED` or `Result.UNKNOWN`. Tests use a `FakeInterbankTransfers` that returns each result on demand, so you can test the "unknown, check later" path without a network.
+
+**Say it:** "The partner bank is a driven adapter behind a port the core owns. The core only sees accepted, rejected or unknown, so I can test timeouts with a fake."
+
+</details>
+
 ## 12. Check yourself
 
 <MyTake>
@@ -310,6 +431,14 @@ When I use Hexagonal Architecture, I skip creating an inbound port interface if 
       { label: "The Vitest test runner calling PlaceOrderPort directly", description: "Tests drive the application core through the same inbound port as REST or CLI adapters.", correct: true },
       { label: "InMemoryOrderRepo", description: "InMemoryOrderRepo is a Driven (secondary) adapter implementing the outbound port." },
       { label: "PostgresOrderRepo", description: "PostgresOrderRepo is a Driven adapter and is swapped out in the InMemory test." }
+    ]
+  },
+  {
+    question: "TransferCore calls a TransferNotifier port, and SmsNotifier implements it. Which way does the source-code dependency point?",
+    options: [
+      { label: "SmsNotifier depends on the core's TransferNotifier interface", description: "Right. The adapter imports the port; the core never imports the adapter. That is dependency inversion.", correct: true },
+      { label: "TransferCore depends on SmsNotifier", description: "Wrong. That is the layered shape; the core would then need the SMS library to compile." },
+      { label: "Both depend on a shared utils package", description: "Wrong. A shared package hides the problem; the port must belong to the core." }
     ]
   }
 ]} />

@@ -1,13 +1,14 @@
 ---
 title: Vertical Slice Architecture
-description: Organize code by feature slice (request → handler → data) instead of horizontal technical layers, minimizing cross-feature coupling.
-updated: "2026-11-27"
+description: Organize code by feature slice (request, handler, data) instead of horizontal layers, so one change stays in one folder. With a Java bank example.
+updated: "2026-12-16"
 verified: "2026-11-27"
 kind: concept
 type: explanation
 level: intermediate
-tags: [architecture, vertical-slice, features, modularity]
+tags: [architecture, vertical-slice, features, modularity, java, interview]
 tested_with:
+  java: "25"
   typescript: "7.0.2"
 cards:
   - q: "How does Vertical Slice Architecture organize files compared to Layered Architecture?"
@@ -31,6 +32,62 @@ sources:
 
 ## TL;DR
 **Vertical Slice Architecture** organizes code **by feature** (`features/place-order/`, `features/cancel-order/`) rather than horizontal layers (`controllers/`, `services/`, `repos/`). Each slice owns its request, logic, and query end-to-end, so changing one feature doesn't ripple through shared layers.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Vertical slice** | A unit of code that holds everything one request needs (input, logic, data access), so that a feature changes in one place | Bogard, *Vertical Slice Architecture* (2018) |
+| **Coupling rule** | A design rule to minimize coupling between slices and maximize coupling inside a slice, so that features do not break each other | Bogard (2018) |
+| **Horizontal layer** | A group of code split by technical job (controller, service, repository), so that each job sits in one place, the opposite axis to a slice | Fowler, *PresentationDomainDataLayering* |
+
+## Example first: two bank features, two slices
+
+"Get statement" is a simple read. "Make transfer" has real rules. In layers both would pass through the same
+`AccountService`. As slices, each picks what it needs: the read goes straight to a query, the write uses the account rules.
+
+```java
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+
+// Slice 1: GetStatement. A plain query, no domain model needed.
+final class GetStatement {
+    private GetStatement() {}
+
+    record Query(String accountId, LocalDate from, LocalDate to) {}
+    record Line(LocalDate date, String text, BigDecimal amount) {}
+
+    interface Rows {
+        List<Line> between(String accountId, LocalDate from, LocalDate to);
+    }
+
+    static List<Line> handle(Query q, Rows rows) {
+        if (q.from().isAfter(q.to())) throw new IllegalArgumentException("from is after to");
+        return rows.between(q.accountId(), q.from(), q.to());
+    }
+}
+
+// Slice 2: MakeTransfer. Owns its rules; shares nothing with GetStatement.
+final class MakeTransfer {
+    private MakeTransfer() {}
+
+    record Command(String from, String to, BigDecimal amount) {}
+
+    static Map<String, BigDecimal> handle(Command c, Map<String, BigDecimal> balances) {
+        if (c.amount().signum() <= 0) throw new IllegalArgumentException("amount must be positive");
+        BigDecimal fromBalance = balances.getOrDefault(c.from(), BigDecimal.ZERO);
+        if (fromBalance.compareTo(c.amount()) < 0) throw new IllegalStateException("insufficient funds");
+        return Map.of(
+                c.from(), fromBalance.subtract(c.amount()),
+                c.to(), balances.getOrDefault(c.to(), BigDecimal.ZERO).add(c.amount()));
+    }
+}
+```
+
+In a Spring project each slice is a package (`statement/`, `transfer/`) with its own controller, handler and query.
+The rest of this page shows a slice in TypeScript.
 
 ## Intent
 <Intent>
@@ -157,6 +214,42 @@ export async function handlePlaceOrder(
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Vertical slice architecture, as Jimmy Bogard describes it, groups code by feature, not by technical layer: one slice holds the request, logic and data access for one use case. The goal is low coupling between slices and high coupling inside one, so a change to 'make transfer' does not touch 'get statement'. Each slice picks its own depth, a plain SQL query for a statement, real domain rules for a transfer. The cost is duplication: when two slices share a real rule, such as the overdraft check, I move it into a shared domain class."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "One folder per feature." | "One slice per request, cohesive inside, independent outside. Shared code is pulled out only when the rule is truly the same." |
+| "No more services and repositories." | "Slices can still use a domain model. The point is not forcing every endpoint through the same five layers." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Vertical slices vs modular monolith? | Slices organize code inside a module. A modular monolith draws bigger business boundaries (accounts, payments) with rules on who may call whom. |
+| Is it CQRS? | Often paired, because commands and queries become separate slices, but CQRS is not required. |
+| How do you avoid duplicate rules? | Shared invariants live in a domain class that write slices call; reads stay separate. |
+
+## Practice: solve it, then explain it
+
+**Problem.** Your bank app has `AccountService` with 40 methods used by 25 endpoints. Every small change causes merge conflicts, and one new field broke three unrelated endpoints.
+
+1. How would you move to slices, step by step?
+2. What must stay shared?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Do not rewrite. For each **new** endpoint, add a slice package. When you touch an old endpoint, move its method out of `AccountService` into its slice. Start with reads, which are the easiest. Stop when `AccountService` is empty or holds only shared rules.
+2. True invariants: overdraft, currency checks, limits. Put them in an `Account` domain class that the write slices call. Do not share DTOs between slices.
+
+**Say it:** "I would strangle the big service one endpoint at a time, keep invariants in a shared domain model, and let each slice own its own DTOs and queries."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
@@ -173,6 +266,14 @@ export async function handlePlaceOrder(
       { label: "Duplicating non-trivial business invariants across multiple write slices", description: "When two slices share the same invariant, extract it into a shared domain model/helper.", correct: true },
       { label: "Too few folders in src/", description: "Slices organize code into feature folders, which is intentional." },
       { label: "Inability to write unit tests", description: "Self-contained slices are easy to unit and integration test." }
+    ]
+  },
+  {
+    question: "Bogard's rule for slices is about coupling. Which version is right?",
+    options: [
+      { label: "Minimize coupling between slices, maximize coupling inside a slice", description: "Right. Code that changes together lives together; features stay independent.", correct: true },
+      { label: "Minimize coupling everywhere, including inside a slice", description: "Wrong. Splitting a slice into many small abstractions brings back the layer tax." },
+      { label: "Share one DTO per entity across all slices", description: "Wrong. Shared DTOs are exactly what couples unrelated features." }
     ]
   }
 ]} />

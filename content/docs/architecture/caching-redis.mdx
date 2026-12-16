@@ -1,141 +1,187 @@
 ---
 title: Caching Strategies & Redis
-description: Compare cache-aside, write-through, and write-behind caching, handle TTLs, stampedes, Redis RDB/AOF persistence, and degrade gracefully when the cache is down.
-updated: "2026-11-26"
-verified: "2026-11-26"
+description: Cache-aside, write-through and write-behind, the stale-refill race, stampedes, eviction, and why a Redis lock needs a fencing token.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: concept
 type: explanation
 level: intermediate
-tags: [architecture, caching, redis, performance, resilience]
+tags: [architecture, caching, redis, performance, resilience, interview]
 tested_with:
-  redis: "8.12.0 (docs)"
+  redis: "8.12.2 (redis:8-alpine)"
 cards:
-  - q: "In cache-aside (lazy loading), what happens on a cache miss?"
-    a: "The application reads the data from the primary database, writes the result into the cache with a TTL, and returns it to the caller."
-  - q: "What is a cache stampede (dogpile) and one common way to prevent it?"
-    a: "Many concurrent requests miss an expired hot key and hit the database at once; prevent it with per-key request coalescing (singleflight/mutex) or jittered TTLs."
-  - q: "How do Redis RDB snapshots and AOF logs differ?"
-    a: "RDB takes periodic point-in-time binary snapshots (faster restarts, possible minutes of data loss); AOF logs every write operation (better durability, larger file)."
-  - q: "How should an application behave if Redis is unreachable on a cache-aside read?"
-    a: "Log/metric the error and fall back to the primary database (degrade gracefully) rather than failing the request—unless your DB cannot survive the extra load."
+  - q: "In cache-aside, what happens on a cache miss?"
+    a: "The app reads the database, writes the result into the cache with a TTL, and returns it."
+  - q: "You update the DB, then delete the cache key. How can the cache still end up stale?"
+    a: "A reader that missed earlier read the old row, and writes it into the cache after your delete. It stays stale until the TTL ends."
+  - q: "What happens in Redis when maxmemory is reached under the noeviction policy?"
+    a: "Writes fail with 'OOM command not allowed when used memory > maxmemory'. Under allkeys-lru, Redis evicts keys instead."
+  - q: "Why does a Redis lock with a TTL need a fencing token?"
+    a: "A paused client can lose its lease and still write. The storage must reject writes that carry an older token than one it has seen."
+  - q: "Should an account balance be read from a cache?"
+    a: "No. Balances must come from the database inside the transaction that changes them. Cache things that tolerate seconds of staleness."
 related:
-  - architecture/layered
-  - foundations/networking-basics
+  - architecture/transactions-isolation
+  - sql/lost-update-and-locks
+  - spring/transactional
+  - architecture/failure-modes-resilience
 sources:
-  - title: "Redis Docs: Client-side caching & patterns"
-    url: https://redis.io/docs/latest/develop/use/patterns/
+  - title: "Redis Docs: Key eviction"
+    url: https://redis.io/docs/latest/develop/reference/eviction/
+  - title: "Redis Docs: SET command (NX, PX options)"
+    url: https://redis.io/docs/latest/commands/set/
   - title: "Redis Docs: Persistence (RDB and AOF)"
     url: https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/
-  - title: "Redis Docs: Key eviction policies"
-    url: https://redis.io/docs/latest/develop/reference/eviction/
+  - title: "Spring Framework reference: Cache abstraction"
+    url: https://docs.spring.io/spring-framework/reference/integration/cache.html
+  - title: "Martin Kleppmann (2016): How to do distributed locking"
+    url: https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html
 ---
 
 ## TL;DR
-**Cache-aside** is the default pattern: read Redis first, fall back to the DB on a miss, and populate Redis with a **TTL**. Guard hot keys against **stampedes**, pick **RDB/AOF** only if your cached/session data needs durability, and always **degrade instead of crashing** if Redis is down.
+**Cache-aside** is the default: read Redis, on a miss read the DB, then fill Redis with a **TTL**. No pattern keeps a cache strictly consistent with the DB; short TTLs bound the staleness.
+Set `maxmemory` and an eviction policy, degrade to the DB when Redis is down, and never trust a Redis lock without a **fencing token**.
 
-## Intent
-<Intent>
-Choose the right caching write/read strategy, prevent cache invalidation bugs and thundering herds, and understand Redis persistence and failure modes.
-</Intent>
+## Key terms
 
-## Problem
-Every uncached API call that hits Postgres pays disk/network latency and connection-pool contention. Adding Redis blindly creates a second set of problems: stale data after updates, simultaneous DB spikes when a popular key expires (**cache stampede**), and total site outages if the app treats a Redis timeout as a fatal 500 error.
+| Term | Definition | Source |
+|---|---|---|
+| **Cache-aside** | A caching pattern in which the application, not the cache, loads data from the database on a miss and stores it with a TTL, so that only data that is read takes memory | [Spring: Cache abstraction](https://docs.spring.io/spring-framework/reference/integration/cache.html) |
+| **Write-through** | A caching pattern that writes the cache and the database on every update, so that the cache stays warm; the two writes are not atomic | Kleppmann, *DDIA* (explains); [Spring: `@CachePut`](https://docs.spring.io/spring-framework/reference/integration/cache.html) |
+| **TTL** | An expiry time on a key after which Redis deletes it, so that stale data has an upper age | [Redis: SET (EX, PX)](https://redis.io/docs/latest/commands/set/) |
+| **Eviction policy** | A Redis setting (`maxmemory-policy`) that chooses which keys to drop when memory reaches `maxmemory`, so that the server keeps accepting writes | [Redis: Key eviction](https://redis.io/docs/latest/develop/reference/eviction/) |
+| **Cache stampede** | A load spike in which many requests miss the same expired hot key at once, so that they all hit the database together | Wikipedia "Cache stampede" (explains only) |
+| **Fencing token** | A number that increases with every lock grant and that the protected storage checks, so that a client holding an expired lock cannot overwrite newer work | [Kleppmann 2016](https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html) |
+
+Not the same as: **cache penetration** (requests for keys that don't exist, so every call misses) vs a **stampede** (a key that does exist expires).
+
+## Problem: the FX rate board
+A bank app shows the exchange-rate board (USD/KHR, THB/KHR) on every home screen. The rates change a few times a day, but 20,000 users open the app each morning. Every open runs the same `SELECT` against PostgreSQL.
+
+Cache the board for 60 seconds and the database answers once a minute instead of thousands of times. A customer who sees a rate 30 seconds old is fine. A **balance** 30 seconds old is not: never cache what you use to decide whether money can move.
 
 ## Solution
 
-### 1. Three core caching patterns
+### 1. Three caching patterns
 | Pattern | Read path | Write path | Trade-off |
 |---|---|---|---|
-| **Cache-aside** (lazy) | App checks cache → miss → reads DB → fills cache | App writes DB, then deletes/updates cache key | Simple and resilient; first read after expiry is a miss |
-| **Write-through** | App reads cache | App writes cache + DB synchronously | Cache stays warm and consistent, but every write pays double latency |
-| **Write-behind** (write-back) | App reads cache | App writes cache, flushes to DB asynchronously | Fastest writes, but risk of data loss if cache crashes before flush |
+| **Cache-aside** (lazy) | Cache → miss → DB → fill | Write DB, then **delete** the key | Simple; first read after a change is a miss |
+| **Write-through** | Read cache | Write DB and cache in the same request | Stays **warm, not strictly consistent**: one write can fail after the other succeeds |
+| **Write-behind** | Read cache | Write cache; flush to DB later | Fastest writes; data is lost if Redis dies before the flush. Not for money |
 
-### 2. TTLs, invalidation, and stampede protection
-- **Always set a TTL** (`SET key val EX 60`) and configure `maxmemory-policy` (e.g., `allkeys-lru`) so Redis never runs out of RAM.
-- **Prefer deleting** the cache key after a DB update rather than writing the new value from two concurrent requests (which can race and leave stale data).
-- **Prevent stampedes (dogpiles):** Add random jitter to TTLs (`60s + rand(0..10s)`), coalesce concurrent misses for the same key in-process (`singleflight`), or refresh hot keys asynchronously before expiry.
+### 2. The stale-refill race (why "delete after update" is not enough)
 
-### 3. Redis persistence (RDB vs AOF) and failure handling
-- **Pure cache:** You can disable disk persistence or use **RDB** snapshots—if Redis restarts empty, the DB repopulates it.
-- **Sessions / queues / rate limits:** Enable **AOF** (`appendonly yes`, `appendfsync everysec`) or RDB+AOF so restarts lose at most ~1 second of writes.
-- **Degrade, don't fail:** Wrap Redis calls in short timeouts (e.g., 50–100 ms) and circuit breakers. On error, fall back to the DB (with rate limiting if needed so the DB doesn't melt).
+| Time | Reader A | Writer B |
+|---|---|---|
+| 1 | `GET fx:board` → miss | |
+| 2 | `SELECT` → old rate 4,100 | |
+| 3 | | `UPDATE` rate to 4,105, commit |
+| 4 | | `DEL fx:board` |
+| 5 | `SET fx:board 4,100 EX 60` (stale) | |
+
+The cache now holds the old rate until the TTL ends. Fixes, from simplest:
+- **Short TTL.** Bounds how long the stale value lives. Often enough.
+- **Versioned keys.** Put the row version in the key (`fx:board:v42`). A late writer fills an old key nobody reads.
+- **Delayed double delete.** Delete after commit, then again a few hundred milliseconds later.
+- **Delete after commit, not inside the transaction.** If you evict before commit, a reader can refill the old row. See [@Transactional](/docs/spring/transactional).
+
+### 3. Stampedes, penetration and hot keys
+- **Stampede:** add jitter to TTLs (`60s + rand(0..10s)`), let one request rebuild a key while others wait (`sync = true` in Spring's `@Cacheable`), or refresh hot keys before they expire.
+- **Penetration:** cache "not found" for a short time, or check a Bloom filter first, so random IDs don't all reach the DB.
+- **Hot key:** one key on one Redis node gets most traffic. Add a small in-process cache (seconds) in front of Redis.
+
+### 4. Memory, eviction and persistence
+Redis keeps everything in RAM. When `maxmemory` is reached, the policy decides what happens. We ran this on Redis 8.12.2 with `maxmemory 2mb` and 3,000 writes of 500 bytes:
+
+| Policy | Result |
+|---|---|
+| `noeviction` (the default) | 2,025 of 3,000 `SET`s failed: `OOM command not allowed when used memory > 'maxmemory'` |
+| `allkeys-lru` | All 3,000 succeeded; `evicted_keys: 2117` |
+
+For a pure cache, use `allkeys-lru` (or `allkeys-lfu`) and no persistence: if Redis restarts empty, the DB refills it. For sessions or rate limits, enable **AOF** (`appendfsync everysec`), which can lose about one second of writes.
+
+### 5. Redis locks: a lease, not a lock
+`SET lock:acct:1 owner-a NX PX 30000` gives one client a **lease**: our test returned `OK` for the first owner and `nil` for the second. But if owner A pauses (GC, network) for longer than 30 seconds, the lease expires, B takes it, and A wakes up and writes anyway.
+
+The fix is a **fencing token**: each grant gets a higher number (`INCR fence:acct:1` returned 1, then 2), and the storage rejects any write with a lower token than it has seen. For money, skip Redis: lock the row in the database with `SELECT ... FOR UPDATE`, which ends with the transaction ([lost updates and row locks](/docs/sql/lost-update-and-locks)).
 
 ## Real-world analogy
 <Analogy>
-Cache-aside is like keeping sticky notes of frequent phone numbers on your monitor (**Redis**) instead of walking to the filing cabinet (**Postgres**) every time. If a sticky note is missing or smudged (TTL expired), you check the cabinet once and write a fresh note; if your sticky-note pad disappears, you can still walk to the cabinet.
+The rate board at a branch is a printed sheet (the cache) copied from the treasury system (the database). Staff reprint it every hour (TTL). Nobody uses the printed sheet to approve a withdrawal; for that they check the core system.
 </Analogy>
 
 ## ▶ Flow: watch it work
 <Flow
   id="caching-redis"
-  title="Cache-Aside Lifecycle: Miss → DB → Fill → Hit"
+  title="Cache-aside: miss, read DB, fill, hit"
   nodes={[
     { id: 'app', label: 'API Service', subtitle: 'Reads cache first', icon: 'pod', category: 'service', rank: 0, order: 0 },
     { id: 'redis', label: 'Redis Cache', subtitle: 'In-memory KV', icon: 'db', category: 'data', rank: 1, order: 0 },
     { id: 'db', label: 'Primary DB', subtitle: 'Source of truth', icon: 'db', category: 'concrete', rank: 2, order: 0 },
   ]}
   steps={[
-    { edge: 'app->redis', title: 'Check Redis for key', text: 'API requests user:42 from Redis before touching the database.', label: 'GET key' },
-    { edge: 'redis->app', title: 'Cache miss (nil)', text: 'Key is absent or TTL expired; Redis returns nil.', kind: 'response', label: 'nil' },
-    { edge: 'app->db', title: 'Query primary database', text: 'API falls back to Postgres to fetch the authoritative row.', label: 'SELECT' },
-    { edge: 'db->app', title: 'DB returns record', text: 'Postgres returns the row to the API service.', kind: 'response', label: 'Row' },
-    { edge: 'app->redis', title: 'Populate cache with TTL', text: 'API writes user:42 to Redis with a jittered TTL for future reads.', label: 'SET EX 60' },
-    { edge: 'redis->app', title: 'Confirm cache write', text: 'Redis acknowledges the SET EX 60 write with OK.', kind: 'response', label: 'OK' },
-    { edge: 'app->redis', title: 'Subsequent read requests key', text: 'Next request asks Redis for user:42.', label: 'GET key' },
-    { edge: 'redis->app', title: 'Cache hit returns value', text: 'Redis returns the cached user:42 JSON without touching Postgres.', kind: 'response', label: 'Hit' },
+    { edge: 'app->redis', title: 'Check Redis for key', text: 'The API asks Redis for fx:board before touching the database.', label: 'GET key' },
+    { edge: 'redis->app', title: 'Cache miss (nil)', text: 'The key is absent or its TTL ended; Redis returns nil.', kind: 'response', label: 'nil' },
+    { edge: 'app->db', title: 'Query primary database', text: 'The API reads the current rates from PostgreSQL.', label: 'SELECT' },
+    { edge: 'db->app', title: 'DB returns rows', text: 'PostgreSQL returns the rate board.', kind: 'response', label: 'Row' },
+    { edge: 'app->redis', title: 'Fill cache with TTL', text: 'The API writes fx:board with a jittered TTL.', label: 'SET EX 60' },
+    { edge: 'redis->app', title: 'Confirm cache write', text: 'Redis acknowledges the write with OK.', kind: 'response', label: 'OK' },
+    { edge: 'app->redis', title: 'Next request reads key', text: 'The next request asks Redis for fx:board.', label: 'GET key' },
+    { edge: 'redis->app', title: 'Cache hit', text: 'Redis returns the board without touching PostgreSQL.', kind: 'response', label: 'Hit' },
   ]}
 />
 
 ## Code
-Minimal cache-aside helper in TypeScript showing a short timeout, graceful degradation on Redis failure, and jittered TTL:
+Spring's cache abstraction does cache-aside for you. With `spring-boot-starter-data-redis` and `@EnableCaching`, the cache is Redis (not run):
 
-```typescript
-// Minimal cache-aside pattern with graceful degradation (not run)
-interface CacheClient {
-  get(key: string): Promise<string | null>;
-  set(key: string, value: string, opts: { EX: number }): Promise<void>;
-}
+```java title="FxRateService.java (excerpt, not run)"
+@Service
+public class FxRateService {
 
-export async function getUserCached(
-  cache: CacheClient,
-  fetchFromDb: (id: string) => Promise<{ id: string; name: string } | null>,
-  id: string,
-) {
-  const key = `user:${id}`;
-  try {
-    const hit = await cache.get(key);
-    if (hit) return JSON.parse(hit);
-  } catch {
-    // Cache down: degrade gracefully to the primary DB instead of throwing 500
-  }
+    private final FxRateRepository rates;
 
-  const row = await fetchFromDb(id);
-  if (!row) return null;
+    public FxRateService(FxRateRepository rates) { this.rates = rates; }
 
-  const ttlSeconds = 60 + Math.floor(Math.random() * 10);
-  try {
-    await cache.set(key, JSON.stringify(row), { EX: ttlSeconds });
-  } catch {
-    // Best-effort cache fill; do not fail the user request
-  }
-  return row;
+    // sync = true: one thread loads a missing key, others wait (stampede guard)
+    @Cacheable(cacheNames = "fxBoard", key = "#base", sync = true)
+    public FxBoard board(String base) {
+        return rates.loadBoard(base);
+    }
+
+    @Transactional
+    @CacheEvict(cacheNames = "fxBoard", key = "#base")
+    public void publish(String base, FxBoard board) {
+        rates.save(base, board);
+    }
 }
 ```
 
+```yaml title="application.yml (excerpt, not run)"
+spring:
+  cache:
+    redis:
+      time-to-live: 60s   # every entry expires: bounds staleness
+  data:
+    redis:
+      timeout: 100ms      # a slow cache must not slow the request
+```
+
+`@CacheEvict` runs when the method returns, which is **before** the surrounding transaction commits if `publish` is called inside a wider one. Make the cache manager transaction-aware (`RedisCacheManager.builder(...).transactionAware()`) so the evict waits for commit.
+
 ## When you DON'T need this
-- **Static sites or CDN-cacheable pages:** This site pre-renders every page at build time and serves it from Cloudflare's edge cache—adding Redis would add cost and a failure mode for zero benefit.
-- **Fast enough primary DB:** If your Postgres queries already take `< 10 ms` at your current traffic and you can scale with a read replica or better indexes, don't introduce cache invalidation complexity early.
-- **Cost / complexity trade-off:** Redis adds another stateful service to monitor, patch, and size in memory (RAM is much pricier per GB than disk). In return, you cut p99 read latency from milliseconds of DB work to sub-millisecond in-memory lookups.
+- **The DB is already fast enough.** If the query takes a few milliseconds at your load, fix indexes first ([database indexing](/docs/architecture/database-indexing)).
+- **Data used for decisions about money.** Balances, limits and idempotency keys belong in the DB, in the same transaction as the change.
+- **Pages a CDN can cache.** Static content doesn't need Redis.
 
 ## When to use / when to avoid
 <Checklist
   use={[
-    'Repeated, expensive read queries or aggregations that tolerate seconds of staleness.',
-    'Shared rate-limiting counters, distributed locks, or ephemeral session state across multiple app instances.',
+    'Repeated, expensive reads that tolerate seconds of staleness: FX boards, branch lists, product catalogs.',
+    'Shared rate-limit counters or session data across several app instances.',
   ]}
   avoid={[
-    'Financial balances or inventory counts where stale reads cause double-spending.',
-    'Caching an entire database in RAM before you have added basic SQL indexes.',
+    'Balances, limits or anything you check before moving money.',
+    'Locks that protect money: use a database row lock instead.',
   ]}
 />
 
@@ -143,67 +189,118 @@ export async function getUserCached(
 <Steps>
   <Step>
     ### Start with cache-aside and a short TTL
-    Read Redis first, fall back to the DB on miss, and write back with `EX` plus small random jitter.
+    Use `@Cacheable` with a TTL and jitter. Evict after commit.
   </Step>
   <Step>
-    ### Set `maxmemory` and an eviction policy
-    Configure `maxmemory-policy allkeys-lru` (or `volatile-ttl`) so Redis evicts old keys instead of failing writes with `OOM`.
+    ### Set `maxmemory` and `allkeys-lru`
+    The default `noeviction` rejects writes when memory is full.
   </Step>
   <Step>
-    ### Test Redis failure in staging
-    Kill or block Redis and verify your app degrades cleanly (slower responses, zero 500 errors).
+    ### Test Redis failure
+    Stop Redis in staging and check the app slows down but returns no 500 errors.
   </Step>
 </Steps>
 
 ## Pros / Cons
 <ProsCons
   pros={[
-    'Sub-millisecond read latency and huge reduction in primary DB CPU/connection load.',
-    'Cache-aside naturally tolerates cold starts and Redis restarts.',
+    'Sub-millisecond reads and much less load on the primary database.',
+    'Cache-aside survives cold starts and Redis restarts.',
   ]}
   cons={[
-    'Cache invalidation bugs (stale reads) and stampedes on hot-key expiry.',
-    'RAM-bound cost and another operational dependency to monitor.',
+    'Never strictly consistent: stale refills, stampedes and penetration need care.',
+    'Another stateful service to size, monitor and patch.',
   ]}
 />
 
 ## Relations
 <Relations
   items={[
-    {
-      name: 'Layered (N-Tier) Architecture',
-      href: '/docs/architecture/layered',
-      summary: 'See where caching sits between Business and Data layers.',
-    },
-    {
-      name: 'Networking Basics',
-      href: '/docs/foundations/networking-basics',
-      summary: 'Understand why an extra network hop to Redis still needs tight timeouts.',
-    },
+    { name: 'Lost updates and row locks', href: '/docs/sql/lost-update-and-locks', summary: 'The safe lock for money: FOR UPDATE inside a transaction.' },
+    { name: '@Transactional', href: '/docs/spring/transactional', summary: 'Why eviction must wait for commit.' },
+    { name: 'Failure modes and resilience', href: '/docs/architecture/failure-modes-resilience', summary: 'Timeouts and fallbacks when Redis is down.' },
   ]}
 />
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A cache keeps a copy of slow-to-get data in memory, usually cache-aside: read Redis, on a miss read the database and store the result with a TTL. It cuts database load and latency for hot reads. In a bank app I'd cache the FX rate board for 60 seconds, but never a balance. The trade-off is staleness: even delete-after-update can be refilled with an old row, so I rely on short TTLs, evict after commit, and I don't use Redis locks for money without fencing tokens."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Write-through keeps the cache consistent." | "It keeps the cache warm. The DB and cache writes aren't atomic, so they can diverge; TTL bounds it." |
+| "I delete the key after the update." | "After **commit**, and I know a slow reader can still refill old data, so I add a short TTL or versioned keys." |
+| "Use Redis `SETNX` as a distributed lock." | "That's a lease. A paused client can outlive it, so the storage needs a fencing token. For money I lock the DB row." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| What happens when Redis is full? | Depends on `maxmemory-policy`. Default `noeviction` fails writes with OOM; `allkeys-lru` drops least-recently-used keys. |
+| Redis is down. What does your API do? | Short timeout, log a metric, read from the DB. Rate-limit if the DB can't take the full load. |
+| How do you stop a stampede? | Jittered TTLs, one loader per key (`sync = true`), or refresh before expiry. |
+| RDB or AOF? | Pure cache: neither. Sessions or counters: AOF every second, accepting about one second of loss. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A wallet app caches each customer's "daily transfer limit used" in Redis with a 5-minute TTL, to avoid a `SUM` query. The transfer service reads the cached value, checks it against the 1,000 USD limit, then sends the transfer. Audit finds customers who sent 1,400 USD in one day. The team also uses `SET NX PX 10000` as a lock per customer.
+
+1. How did customers exceed the limit?
+2. Why doesn't the Redis lock stop it?
+3. What would you change?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Stale reads drive a money decision.** Two transfers read the same cached "used" value, or a refill wrote an old sum after an update. Both pass the check.
+2. **A lease, not a lock.** If one request pauses past 10 seconds (GC, slow partner call), the lease expires and a second request gets it. Nothing rejects the first request's late write, because there is no fencing token.
+3. **Move the check into the database.** In one transaction, `SELECT ... FOR UPDATE` the customer's limit row, check, insert the transfer, update "used", commit. Keep Redis only for display data such as the rate board.
+
+**Say it:** "The limit check read a cache, which is never strictly consistent, and the Redis lock is only a lease. I moved the limit check into the same database transaction as the transfer, with a row lock, so two transfers can't both pass."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
-    question: "A popular homepage key expires at 12:00:00 and 500 concurrent requests immediately query Postgres at once. What is this failure mode called?",
+    question: "Writer B updates a rate and deletes the key. Reader A had missed earlier and read the old row. What can happen?",
     options: [
-      { label: "Cache stampede (thundering herd / dogpile)", description: "Mitigate it with per-key request coalescing (singleflight), jittered TTLs, or early background refresh.", correct: true },
-      { label: "Write-behind data loss", description: "Write-behind data loss happens when un-flushed writes in cache are lost on crash." },
-      { label: "AOF rewrite stall", description: "AOF rewrite is a Redis persistence operation, not concurrent miss amplification." }
+      { label: "A writes the old value into the cache after B's delete, and it stays until the TTL ends", description: "The stale-refill race. Short TTLs, versioned keys or a delayed second delete limit it.", correct: true },
+      { label: "Nothing: deleting after update always keeps the cache correct", description: "The delete happened before A's late SET, so it doesn't help." },
+      { label: "Redis rejects A's SET because the key was deleted", description: "Redis accepts any SET; it has no idea the value is old." }
     ]
   },
   {
-    question: "In a cache-aside architecture, what should happen if Redis times out during a GET?",
+    question: "Redis has maxmemory set and the default policy. Memory fills up. What happens on the next SET?",
     options: [
-      { label: "Log the error, emit a metric, and fall back to querying the primary database", description: "A cache outage should degrade latency, not turn every read into an HTTP 500.", correct: true },
-      { label: "Immediately return HTTP 503 to the user", description: "Failing closed on a read cache turns a non-critical dependency into a full outage." },
-      { label: "Switch automatically to write-behind mode", description: "Write-behind is a write strategy and does not help when Redis itself is unreachable." }
+      { label: "It fails with an OOM error", description: "noeviction is the default; we saw 2,025 of 3,000 writes fail this way.", correct: true },
+      { label: "Redis evicts the least recently used key", description: "Only with allkeys-lru (or another eviction policy) configured." },
+      { label: "Redis writes the key to disk", description: "Redis is in-memory; persistence is for restarts, not overflow." }
+    ]
+  },
+  {
+    question: "A @Transactional publishRates() method evicts the cache, then does more work before commit. What is the risk?",
+    options: [
+      { label: "A reader refills the cache with the old, still-committed row before commit", description: "Evict after commit: a transaction-aware cache manager or an after-commit hook.", correct: true },
+      { label: "None: the evict is rolled back with the transaction", description: "Redis is not part of the database transaction; the evict is never rolled back." },
+      { label: "The transaction fails because Redis can't join it", description: "Spring doesn't require it; the evict simply runs at once." }
+    ]
+  },
+  {
+    question: "Why is SET lock NX PX 30000 not enough to protect a balance update?",
+    options: [
+      { label: "A paused holder can outlive the lease and write after another client got the lock", description: "Without a fencing token checked by the storage, the late write wins.", correct: true },
+      { label: "NX doesn't stop a second client from setting the key", description: "It does: our second owner got nil." },
+      { label: "Redis can't store keys with a TTL in milliseconds", description: "PX sets the TTL in milliseconds." }
     ]
   }
 ]} />
 
 ## Sources
-- [Redis Docs: Client-side caching & patterns](https://redis.io/docs/latest/develop/use/patterns/)
+- [Redis Docs: Key eviction](https://redis.io/docs/latest/develop/reference/eviction/)
+- [Redis Docs: SET command](https://redis.io/docs/latest/commands/set/)
 - [Redis Docs: Persistence (RDB and AOF)](https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/)
-- [Redis Docs: Key eviction policies](https://redis.io/docs/latest/develop/reference/eviction/)
+- [Spring Framework reference: Cache abstraction](https://docs.spring.io/spring-framework/reference/integration/cache.html)
+- [Martin Kleppmann: How to do distributed locking](https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html)

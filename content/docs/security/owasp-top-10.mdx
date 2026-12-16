@@ -1,80 +1,191 @@
 ---
 title: OWASP Top 10 (2025) Summary
-description: Summary of the current OWASP Top 10:2025 web application security risks, what changed from 2021, and practical mitigations.
-updated: "2026-11-26"
-verified: "2026-11-26"
+description: The ten OWASP Top 10:2025 risk categories with a bank example for each, what changed from 2021, and how to answer "what is the OWASP Top 10?" in an interview.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: note
 type: reference
 level: beginner
-tags: [security, owasp, web, appsec]
+tags: [security, owasp, web, appsec, interview]
+tested_with:
+  java: "25 (compiled, not run)"
+  spring-boot: "4.2.0 (compiled, not run)"
 cards:
-  - q: "Which OWASP Top 10 edition is current as of 2026?"
-    a: "OWASP Top 10:2025, which succeeded the 2021 edition."
-  - q: "What happened to Server-Side Request Forgery (SSRF) in OWASP Top 10:2025?"
-    a: "SSRF was absorbed into A01:2025 Broken Access Control instead of remaining a standalone category."
-  - q: "What are the two new categories introduced in OWASP Top 10:2025?"
-    a: "A03:2025 Software Supply Chain Failures (expanded from Vulnerable and Outdated Components) and A10:2025 Mishandling of Exceptional Conditions."
-  - q: "Why is Broken Access Control #1 in OWASP Top 10:2025?"
-    a: "Enforcing who can access which resource on every server-side endpoint is easy to miss, and a single missing check exposes other tenants' data."
+  - q: "Which OWASP Top 10 edition is current, and what is #1?"
+    a: "OWASP Top 10:2025. A01 is Broken Access Control, which now also includes SSRF."
+  - q: "Which two categories are new in the 2025 list?"
+    a: "A03 Software Supply Chain Failures (grown from Vulnerable and Outdated Components) and A10 Mishandling of Exceptional Conditions."
+  - q: "Top 10 vs ASVS in one line?"
+    a: "The Top 10 is an awareness list of risk categories; ASVS is a standard of testable requirements."
+  - q: "What is 'fail closed'?"
+    a: "When a check throws an error, the answer is 'deny', never 'allow' (A10:2025)."
 related:
-  - containers/dockerfile-best-practices
-  - ci-cd/github-actions
+  - security/asvs-5-overview
+  - security/authn-vs-authz
+  - spring/object-level-authorization
+  - security/supply-chain
+  - career/security-engineer-interview
 sources:
   - title: "OWASP Top 10:2025"
     url: https://top10.owasp.org/2025/
   - title: "OWASP Top 10 Project"
     url: https://owasp.org/www-project-top-ten/
+  - title: "OWASP API Security Top 10 (2023)"
+    url: https://owasp.org/API-Security/editions/2023/en/0x11-t10/
 ---
 
 ## TL;DR
-The current edition is **OWASP Top 10:2025**. It keeps **Broken Access Control** at #1 (now including SSRF), promotes **Security Misconfiguration** to #2, expands dependency risk into **Software Supply Chain Failures** (#3), and adds **Mishandling of Exceptional Conditions** (#10).
+The current edition is **OWASP Top 10:2025**. **Broken Access Control** is still #1 and now includes SSRF.
+New: **Software Supply Chain Failures** (#3) and **Mishandling of Exceptional Conditions** (#10).
+It is an awareness list; to test a system, use [ASVS 5.0](/docs/security/asvs-5-overview).
 
-## Why it exists
-Most web breaches come from a small set of recurring mistakes rather than exotic zero-days. The OWASP Top 10 gives engineering teams a shared, data-driven baseline for threat modeling, code reviews, and security checklists.
+## Key terms
 
-## The OWASP Top 10:2025 list
-
-| Rank | Category | What it covers & key mitigation |
+| Term | Standard meaning, in plain words | Source |
 |---|---|---|
-| **A01:2025** | Broken Access Control | Enforcing object- and function-level authorization on every request; now also absorbs **SSRF** (validate/allowlist outbound server requests). Deny by default on the server, never trust client-supplied IDs or roles. |
-| **A02:2025** | Security Misconfiguration | Default credentials, overly permissive CORS/cloud IAM, verbose stack traces, or unnecessary open ports. Harden defaults, automate config checks, and disable debug modes in production. |
-| **A03:2025** | Software Supply Chain Failures | Expands beyond outdated packages to cover compromised builds, CI/CD pipelines, lockfile tampering, and unpinned actions/images. Pin dependencies, verify lockfiles (`--frozen-lockfile`), and run automated audits. |
-| **A04:2025** | Cryptographic Failures | Weak ciphers, missing TLS, hardcoded keys, or unencrypted sensitive data at rest. Use TLS everywhere, modern AEAD ciphers, and dedicated secret managers. |
-| **A05:2025** | Injection | Untrusted input interpreted as SQL, OS commands, LDAP, or template expressions. Use parameterized queries, strict allowlists, and context-aware output encoding. |
-| **A06:2025** | Insecure Design | Missing security controls at the architecture stage (no rate limiting on password resets, missing abuse checks). Threat-model early before writing code. |
-| **A07:2025** | Authentication Failures | Weak password rules, credential stuffing, session fixation, or missing MFA. Use proven auth libraries, short-lived tokens, and rate limiting. |
-| **A08:2025** | Software or Data Integrity Failures | Deserializing untrusted data, auto-updating without signature checks, or trusting unverified CI artifacts. Verify signatures/checksums and avoid unsafe deserialization. |
-| **A09:2025** | Security Logging & Alerting Failures | Missing audit trails or unmonitored alerts when brute-force or privilege escalation occurs. Log auth/access events centrally without logging secrets, and wire alerts. |
-| **A10:2025** | Mishandling of Exceptional Conditions | Fail-open error handlers, uncaught exceptions leaking state, or partial-failure bugs. Fail closed, return safe generic errors to clients, and test error paths. |
+| **OWASP Top 10** | An awareness document that ranks the ten most critical web application risk categories, so that teams share one baseline | OWASP Top 10 project |
+| **Risk category** | A group of related weaknesses (CWEs) under one name, so that data and fixes can be compared | OWASP Top 10:2025 |
+| **CWE** | A catalogue entry that names one kind of software weakness, so that tools and people use the same id | MITRE CWE |
+| **Fail closed** | An error-handling rule that denies access when a check can't finish, so that a fault never grants rights | OWASP Top 10:2025, A10 |
+
+Not the same as: the **OWASP API Security Top 10 (2023)**, a separate list for APIs, where API1 is BOLA.
+
+## Start with a bank example
+A MiniBank customer opens "Statement". Each line below is a real way that one feature can fail:
+
+| Rank | Category (2025) | How it hits a bank statement page | Main fix |
+|---|---|---|---|
+| A01 | Broken Access Control | Change the account id, read someone else's statement; or make the server fetch an internal URL (SSRF) | Owner check in the query; deny by default; allowlist outbound URLs |
+| A02 | Security Misconfiguration | Actuator or stack traces open in production | Hardened config, checked in CI |
+| A03 | Software Supply Chain Failures | A compromised PDF library or CI action | Pin, verify and scan dependencies and actions |
+| A04 | Cryptographic Failures | Statement sent over plain HTTP; keys in the repo | TLS everywhere; keys in a secret manager |
+| A05 | Injection | `"... where month = '" + input + "'"` | Bind parameters |
+| A06 | Insecure Design | No limit on statement exports | Threat-model abuse cases early |
+| A07 | Authentication Failures | Credential stuffing on login | MFA, rate limits, breached-password checks |
+| A08 | Software or Data Integrity Failures | Unsigned update or unsafe deserialization | Verify signatures; no native deserialization of untrusted data |
+| A09 | Security Logging and Alerting Failures | Nobody notices 5,000 failed logins | Log security events, alert on them |
+| A10 | Mishandling of Exceptional Conditions | A DB timeout in the check returns "allowed" | Fail closed |
+
+### What changed from 2021
+- **SSRF** is no longer its own category; it is inside A01.
+- **Security Misconfiguration** moved up to #2.
+- **Vulnerable and Outdated Components** grew into **Software Supply Chain Failures** (builds, CI, registries too).
+- **Mishandling of Exceptional Conditions** is new at #10.
+- Two names changed: **Authentication Failures** (A07) and **Security Logging and Alerting Failures** (A09).
+
+## Do it: fail closed in Java
+
+```java
+// ❌ Fail open: a database error lets everyone see the statement
+class FailOpenCheck {
+    boolean mayView(java.util.function.BooleanSupplier ownsAccount) {
+        try {
+            return ownsAccount.getAsBoolean();
+        } catch (RuntimeException e) {
+            return true;
+        }
+    }
+}
+```
+
+```java title="StatementAccess.java"
+import java.util.UUID;
+
+interface AccountOwnership {
+    boolean owns(String subject, UUID accountId);
+}
+
+class StatementAccess {
+    private final AccountOwnership ownership;
+
+    StatementAccess(AccountOwnership ownership) {
+        this.ownership = ownership;
+    }
+
+    boolean mayView(String subject, UUID accountId) {
+        try {
+            return ownership.owns(subject, accountId);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+}
+```
+
+In a real Spring app you rarely write this by hand: let the exception reach the handler and return a generic 500 or 503. The point is that **no error path returns "allowed"**. The ownership check itself belongs in the query; see [object-level authorization](/docs/spring/object-level-authorization).
 
 ## Gotchas
-- **Checking authorization only in the UI:** Hiding a button in React does not protect an API route; enforce ownership and role checks on every backend handler.
-- **Treating `pnpm audit` as the whole supply chain:** A03:2025 covers build pipelines too — unpinned GitHub Actions, floating Docker tags (`:latest`), and missing lockfile enforcement are supply-chain risks.
-- **Fail-open `catch` blocks:** Returning `true` or skipping a check inside a `catch` block turns an unexpected error into an authentication or authorization bypass (A10:2025).
+- **Hiding a button is not access control.** The API must check every request (A01).
+- **`mvn dependency:tree` is not the whole supply chain.** Unpinned CI actions and floating image tags are A03 too.
+- **The Top 10 is not a checklist.** "We passed the Top 10" means nothing; testable rules live in ASVS.
 
-## Production checklist
-- [ ] Every API endpoint checks authentication and resource ownership on the server (deny by default).
-- [ ] Outbound URLs fetched by the server are validated against an allowlist and blocked from internal metadata IPs.
-- [ ] Lockfiles (`pnpm-lock.yaml`), container base tags, and CI actions are pinned.
-- [ ] Database queries use parameterized bindings, and error handlers fail closed without stack traces.
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"The OWASP Top 10 is an awareness list of the ten most critical web app risk categories; the current edition is 2025. Teams use it as a shared language for reviews and training. In a bank API the top one, Broken Access Control, is the one I see most: a customer changes an account id, so I check ownership in the query. The trade-off: it is not a test standard, so for verification I use ASVS 5.0.0."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "It's a list of the top 10 attacks, like SQL injection and XSS." | "It's ten risk categories, built from data and a community survey. Injection is #5 now; access control is #1." |
+| "We are OWASP compliant." | "There's no Top 10 compliance. We verify against ASVS 5.0.0 L2 and use the Top 10 for awareness." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Where did SSRF go? | Into A01 Broken Access Control. |
+| What is new in 2025? | Supply chain failures (A03) and mishandling of exceptional conditions (A10). |
+| Top 10 vs API Security Top 10? | Different lists. The API list (2023) puts BOLA first. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A transfer service calls a fraud-score API. When that API times out, the code logs the error and approves the transfer "so customers aren't blocked". Which categories apply, and what would you change?
+
+<details>
+<summary>Show a model answer</summary>
+
+- **A10 Mishandling of Exceptional Conditions**: the error path approves. It should fail closed: hold the transfer for review or refuse it.
+- **A06 Insecure Design**: nobody planned for the fraud service being down.
+- **A09**: a timeout on a fraud check should raise an alert, not only a log line.
+
+**Say it:** "A timeout must never mean 'approved'. I'd hold the payment in a pending state, alert on fraud-service errors, and add a test that simulates the timeout."
+
+</details>
 
 ## Check yourself
 
 <Quiz questions={[
   {
-    question: "In OWASP Top 10:2025, which category now includes Server-Side Request Forgery (SSRF)?",
+    question: "In OWASP Top 10:2025, which category now includes SSRF?",
     options: [
-      { label: "A01:2025 Broken Access Control", description: "SSRF was folded into Broken Access Control in the 2025 edition.", correct: true },
-      { label: "A05:2025 Injection", description: "Injection covers SQL, command, and template injection, not SSRF." },
-      { label: "A10:2025 Mishandling of Exceptional Conditions", description: "A10:2025 is a new category for error/exception handling flaws." }
+      { label: "A01:2025 Broken Access Control", description: "SSRF was folded into A01 in the 2025 edition.", correct: true },
+      { label: "A05:2025 Injection", description: "Injection covers SQL, command and template injection, not SSRF." },
+      { label: "A10:2025 Mishandling of Exceptional Conditions", description: "A10 is about error and exception handling." }
     ]
   },
   {
-    question: "A catch block logs an error and returns isAuthorized = true so users aren't blocked during a DB hiccup. Which OWASP Top 10:2025 risks does this violate?",
+    question: "A catch block returns isAuthorized = true during a database hiccup. Which categories does this break?",
     options: [
-      { label: "A01:2025 Broken Access Control and A10:2025 Mishandling of Exceptional Conditions", description: "Failing open on an exception is both an access-control bypass and an exception-handling flaw.", correct: true },
-      { label: "A04:2025 Cryptographic Failures", description: "No cryptographic primitive is involved in failing open." },
-      { label: "A03:2025 Software Supply Chain Failures", description: "Supply chain failures concern dependencies, builds, and distribution." }
+      { label: "A01 Broken Access Control and A10 Mishandling of Exceptional Conditions", description: "Failing open is both an access bypass and an error-handling flaw.", correct: true },
+      { label: "A04 Cryptographic Failures", description: "No cryptography is involved." },
+      { label: "A03 Software Supply Chain Failures", description: "Supply chain is about dependencies, builds and distribution." }
+    ]
+  },
+  {
+    question: "Your manager asks: 'Are we OWASP Top 10 compliant?' What is the best reply?",
+    options: [
+      { label: "The Top 10 is an awareness list; we verify against ASVS 5.0.0 at a chosen level", description: "ASVS has testable requirements; the Top 10 does not.", correct: true },
+      { label: "Yes, because we have no SQL injection", description: "Injection is one of ten categories, and the list is not a test standard." },
+      { label: "Yes, because we use Spring Security", description: "A framework helps, but it can't check ownership or design for you." }
+    ]
+  },
+  {
+    question: "Earlier topic: which HTTP status should a stranger get for another customer's statement in MiniBank?",
+    options: [
+      { label: "404 Not Found", description: "The same answer as a missing account, so ids can't be probed.", correct: true },
+      { label: "401 Unauthorized", description: "401 means no valid credentials; the stranger is logged in." },
+      { label: "200 with an empty body", description: "Hides the error and confuses clients and monitoring." }
     ]
   }
 ]} />
@@ -82,3 +193,4 @@ Most web breaches come from a small set of recurring mistakes rather than exotic
 ## Sources
 - [OWASP Top 10:2025](https://top10.owasp.org/2025/)
 - [OWASP Top 10 Project](https://owasp.org/www-project-top-ten/)
+- [OWASP API Security Top 10 (2023)](https://owasp.org/API-Security/editions/2023/en/0x11-t10/)

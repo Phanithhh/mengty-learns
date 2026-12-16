@@ -1,261 +1,322 @@
 ---
 title: Failure Modes & Resilience Patterns
-description: Contain slow or failing dependencies with decreasing timeouts, jittered retries on idempotent calls, circuit breakers, bulkheads, and deliberate degradation.
+description: Contain slow or failing dependencies with timeouts, jittered retries on safe calls, a circuit breaker with half-open probes, bulkheads, and fallbacks that fail closed for money.
 kind: concept
 type: explanation
 level: intermediate
-tags: [architecture, resilience, timeouts, circuit-breaker, retries, idempotency]
-tested_with:
-  typescript: "7.0.2"
+tags: [architecture, resilience, timeouts, circuit-breaker, retries, resilience4j, banking, interview]
 status: stable
-updated: "2026-11-27"
-verified: "2026-11-27"
+updated: "2026-12-16"
+verified: "2026-12-16"
 cards:
-  - q: "What are the five common remote failure modes and their primary mitigations?"
-    a: "Slow responses (Timeout), transient errors (Retry with exponential backoff + jitter), persistent outages (Circuit Breaker), duplicate delivery (Idempotency Key), and partial failure (Bulkhead + Graceful Degradation)."
-  - q: "Why must retries always include random jitter?"
-    a: "Without jitter, all clients that failed together retry at the exact same millisecond, creating a synchronized thundering herd that keeps the recovering dependency down."
-  - q: "Which HTTP requests are safe to retry automatically?"
-    a: "Idempotent operations (GET, HEAD, PUT, DELETE) or POST mutations protected by an Idempotency-Key—never retry 4xx client errors."
-  - q: "How does a Bulkhead prevent a non-critical dependency from taking down an entire API?"
-    a: "It isolates concurrency/thread pools per downstream dependency so a slow non-critical widget exhausts only its own small pool instead of starving core endpoints."
+  - q: "Which HTTP status codes do you retry, and how?"
+    a: "Retry 408, 429 and 503 (and network errors) with backoff and jitter, and honour Retry-After. Don't retry other 4xx: the request itself is wrong."
+  - q: "What are the three circuit breaker states?"
+    a: "Closed: calls pass and failures are counted. Open: calls fail at once. Half-open: after a wait, a few trial calls decide whether to close or open again."
+  - q: "What is the default Resilience4j aspect order in Spring Boot?"
+    a: "Retry ( CircuitBreaker ( RateLimiter ( TimeLimiter ( Bulkhead ( call ) ) ) ) ). Retry is outermost, so each attempt passes through the breaker."
+  - q: "Why must retries include random jitter?"
+    a: "Clients that failed together would otherwise retry at the same moment, and the synchronised wave keeps the recovering service down."
+  - q: "What fallback is wrong for a balance or fraud check?"
+    a: "A stale cached 'approved'. For money and security decisions, fail closed with a clear error."
 related:
-  - architecture/api-design
   - architecture/queues-async
-  - architecture/caching-redis
+  - architecture/api-design
+  - banking/idempotency-keys
+  - spring/connection-pool
 sources:
+  - title: "Resilience4j docs: Getting started with Spring Boot (aspect order)"
+    url: https://resilience4j.readme.io/docs/getting-started-3
+  - title: "Resilience4j docs: CircuitBreaker"
+    url: https://resilience4j.readme.io/docs/circuitbreaker
+  - title: "Google SRE book, ch. 22: Addressing cascading failures"
+    url: https://sre.google/sre-book/addressing-cascading-failures/
+  - title: "Google SRE book, ch. 21: Handling overload"
+    url: https://sre.google/sre-book/handling-overload/
+  - title: "RFC 9110: HTTP Semantics (Retry-After, 408, 503)"
+    url: https://www.rfc-editor.org/rfc/rfc9110.html#name-retry-after
+  - title: "RFC 6585: 429 Too Many Requests"
+    url: https://www.rfc-editor.org/rfc/rfc6585.html#section-4
   - title: "AWS Builders' Library: Timeouts, retries, and backoff with jitter"
     url: https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/
   - title: "Martin Fowler: Circuit Breaker"
     url: https://martinfowler.com/bliki/CircuitBreaker.html
-  - title: "software-engineering: Everything Remote Fails (author's notes)"
-    url: https://github.com/limme-learning/software-engineering/blob/main/01-core-concepts/03-failure-modes-and-resilience.md
 ---
 
 ## TL;DR
-Every remote call will eventually hang, fail, or arrive twice. Protect your service by combining **bounded timeouts** (shorter than your caller's), **bulkhead pool limits**, **jittered retries** (only on idempotent calls), a **circuit breaker**, and **explicit fallback behavior**.
+Every remote call will hang, fail or arrive twice. Give each call a **timeout** shorter than your caller's, **retry** only safe calls with **backoff + jitter**,
+and add a **circuit breaker** and **bulkhead** so one slow partner can't take down the whole API. For balances and fraud checks, **fail closed**.
 
-## 1. Intent
+## Key terms
 
-<Intent>
-Design outbound dependencies so a slow or broken downstream service degrades one feature cleanly instead of cascading into a full system outage.
-</Intent>
+| Term | Definition | Source |
+|---|---|---|
+| **Timeout** | A limit on how long a caller waits for a remote call, so that a hung dependency can't hold a thread or connection forever | [AWS Builders' Library](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/) |
+| **Retry with backoff and jitter** | A retry policy that waits longer after each failure plus a random amount, so that many clients don't retry at the same moment | [AWS Builders' Library](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/) |
+| **Circuit breaker** | A wrapper around a remote call that stops calling after too many failures and fails at once, so that a broken dependency gets time to recover | [Resilience4j: CircuitBreaker](https://resilience4j.readme.io/docs/circuitbreaker) |
+| **Bulkhead** | A limit on concurrent calls to one dependency, so that a slow dependency uses up only its own share of threads | [Resilience4j: Bulkhead](https://resilience4j.readme.io/docs/bulkhead) |
+| **Cascading failure** | A failure that grows by feedback, where overload in one part shifts load to others, so that a local fault becomes a full outage | [Google SRE book, ch. 22](https://sre.google/sre-book/addressing-cascading-failures/) |
+| **Fail closed** | A fallback that refuses the operation when a check can't run, so that an outage never approves something unsafe | [OWASP ASVS 5.0.0](https://github.com/OWASP/ASVS) |
 
-## 2. Problem
+Not the same as: **rate limiter**: it caps how often *you* call (or are called); a bulkhead caps how many calls run *at the same time*.
 
-Suppose your checkout API calls a third-party shipping-rate estimator. One afternoon the estimator accepts TCP connections but stops sending responses.
+## Problem: the fraud partner that stopped answering
 
-Without a timeout, every incoming request holds a worker thread or connection open indefinitely. Within 90 seconds the shared pool is full—now `/healthz`, `/orders`, and `/login` all fail too. Worse, a naive retry loop immediately hammers the struggling provider with 10× traffic, extending its outage.
+The transfer API calls a fraud-scoring partner before each transfer. One afternoon the partner accepts TCP connections but never answers.
+
+With no timeout, every transfer request holds a thread and a DB connection. The pool fills in about a minute, and now `/balance`, `/login` and `/healthz` fail too. A naive retry loop then sends the partner three times the traffic, so it stays down longer.
 
 <Diagram
   id="resilience-problem"
-  ariaLabel="Unbounded calls to a slow shipping provider exhaust the shared worker pool and crash unrelated endpoints"
-  caption="Without timeouts and bulkheads, one slow third-party call starves the entire API."
+  ariaLabel="Unbounded calls to a hung fraud partner fill the shared pool and break unrelated endpoints"
+  caption="Without timeouts and bulkheads, one slow partner starves the whole API."
   nodes={[
-    { id: 'api', label: 'Checkout API', subtitle: 'Shared pool full', icon: 'service', category: 'service', rank: 0, order: 0, variant: 'problem' },
-    { id: 'ship', label: 'Shipping Provider', subtitle: 'Hangs (no timeout)', icon: 'gateway', category: 'external', rank: 1, order: 0, variant: 'problem' },
-    { id: 'orders', label: 'Core Orders', subtitle: 'Starved!', icon: 'db', category: 'external', rank: 1, order: 1, variant: 'problem' },
+    { id: 'api', label: 'Transfer API', subtitle: 'Shared pool full', icon: 'service', category: 'service', rank: 0, order: 0, variant: 'problem' },
+    { id: 'fraud', label: 'Fraud Partner', subtitle: 'Hangs, no timeout', icon: 'gateway', category: 'external', rank: 1, order: 0, variant: 'problem' },
+    { id: 'bal', label: 'Balance API', subtitle: 'Starved', icon: 'db', category: 'external', rank: 1, order: 1, variant: 'problem' },
   ]}
   edges={[
-    { from: 'api', to: 'ship', label: 'hangs' },
-    { from: 'api', to: 'orders', label: 'blocked', kind: 'error' },
+    { from: 'api', to: 'fraud', label: 'hangs' },
+    { from: 'api', to: 'bal', label: 'blocked', kind: 'error' },
   ]}
 />
 
-## 3. Solution
-
-Layer five complementary controls around every remote call:
+## Solution
 
 | Failure mode | Control | Rule of thumb |
 |---|---|---|
-| **Slow** | **Timeout** | Always set connect + read timeouts shorter than your caller's deadline |
-| **Transient error (503 / reset)** | **Retry + Jitter** | Exponential backoff + random jitter, max 2–3 attempts, never on `4xx` |
-| **Persistent outage** | **Circuit Breaker** | Trip `OPEN` when failure rate spikes; fail fast in microseconds |
-| **Duplicate delivery** | **Idempotency Key** | Store `Idempotency-Key` with a unique constraint before mutating |
-| **Partial failure** | **Bulkhead + Degrade** | Cap concurrent calls per dependency; return cached/stale or queue async |
+| **Slow** | Timeout | Connect + read timeout, shorter than the caller's deadline |
+| **Transient error** | Retry + jitter | 2–3 attempts on 408, 429, 503 and network errors; honour `Retry-After` |
+| **Persistent outage** | Circuit breaker | Open on a high failure or slow-call rate; fail fast |
+| **Duplicate delivery** | Idempotency key | Retried writes carry a key; see [idempotency keys](/docs/banking/idempotency-keys) |
+| **Partial failure** | Bulkhead + fallback | Cap concurrent calls per dependency; degrade or fail closed |
 
-## 4. Real-world analogy
+### What to retry
+- **Retry:** network errors, `408 Request Timeout`, `429 Too Many Requests`, `503 Service Unavailable` (and usually `502`/`504`). If the response has `Retry-After`, wait at least that long.
+- **Don't retry other 4xx:** `400`, `401`, `403`, `404`, `422` mean the request is wrong; sending it again gives the same answer.
+- **Only safe calls:** `GET`, `PUT`, `DELETE`, or a `POST` with an `Idempotency-Key`. A retried transfer without a key can move money twice.
+- **Limit retries per request**, not only per call: if three layers each retry three times, one user click becomes 27 calls. The Google SRE book warns about exactly this retry amplification.
 
-<Analogy>
-Think of **watertight bulkheads and circuit breakers on a ship**. A circuit breaker trips immediately when a shorted wire draws too much current—preventing a fire—while watertight bulkheads ensure a leak in one compartment cannot flood the engine room and sink the whole vessel.
-</Analogy>
+### The circuit breaker's three states
+1. **Closed:** calls pass. The breaker records results in a sliding window (count- or time-based).
+2. **Open:** the failure rate or slow-call rate passed the threshold. Calls fail at once with `CallNotPermittedException`; the partner gets a rest.
+3. **Half-open:** after `waitDurationInOpenState`, a few trial calls (`permittedNumberOfCallsInHalfOpenState`) go through. If they succeed, the breaker closes; if not, it opens again.
 
-## 5. Flow: watch it work
+### Order of the wrappers
+Resilience4j's Spring Boot aspects run in this default order:
 
-<Flow
-  id="failure-modes-resilience"
-  title="Timeout, Retry, and Circuit Breaker Fallback"
-  nodes={[
-    { id: 'caller', label: 'Client', subtitle: 'Requests rate', icon: 'user', category: 'client', rank: 0, order: 0 },
-    { id: 'api', label: 'Order API', subtitle: 'Bulkhead + Cache', icon: 'service', category: 'service', rank: 1, order: 0 },
-    { id: 'breaker', label: 'Circuit Breaker', subtitle: 'Closed / Open', icon: 'gateway', category: 'edge', rank: 2, order: 0 },
-    { id: 'ext', label: 'Rate Provider', subtitle: '800ms timeout', icon: 'db', category: 'external', rank: 3, order: 0 },
-  ]}
-  steps={[
-    { edge: 'caller->api', title: 'Request shipping rate', text: 'Client asks Order API for live shipping estimate' },
-    { edge: 'api->breaker', title: 'Enter bulkhead & breaker', text: 'Order API acquires bulkhead slot and checks breaker state (Closed)' },
-    { edge: 'breaker->ext', title: 'Call with 800ms timeout', text: 'Breaker forwards request with strict 800ms AbortSignal timeout' },
-    { edge: 'ext->breaker', title: 'Timeout / 503 error', text: 'Provider hangs past 800ms; jittered retry also fails', kind: 'error' },
-    { edge: 'breaker->api', title: 'Trip breaker OPEN', text: 'Failure threshold exceeded; breaker opens to fail fast for 30s', kind: 'error' },
-    { edge: 'api->caller', title: 'Serve degraded fallback', text: 'Order API returns cached flat rate marked stale instead of 500', kind: 'response' },
-  ]}
-/>
+`Retry ( CircuitBreaker ( RateLimiter ( TimeLimiter ( Bulkhead ( call ) ) ) ) )`
 
-## 6. Structure
+**Retry is outermost.** Each attempt goes through the breaker, so each failed attempt counts towards opening it. Once the breaker is open, the next attempt throws `CallNotPermittedException` at once. Tell Retry to **ignore** that exception, or it will keep "retrying" an open breaker until attempts run out.
+
+The other order, **breaker outside retry**, counts one failure per *whole* retried call. It opens more slowly but never retries past an open breaker. Both are valid; pick one on purpose. You change the order with the `*AspectOrder` properties (for example `resilience4j.retry.retryAspectOrder`; a higher value means higher priority) or by chaining decorators in code.
 
 <Diagram
   id="resilience-layers"
-  ariaLabel="Call passes through bulkhead, circuit breaker, timeout, and retry layers before reaching the remote provider"
-  caption="Order matters: bulkhead and circuit breaker wrap retries and per-attempt timeouts."
+  ariaLabel="Resilience4j default order: retry wraps the circuit breaker, which wraps the time limiter and the bulkhead around the call"
+  caption="Resilience4j default order: Retry is outermost, Bulkhead is closest to the call."
   nodes={[
-    { id: 'bulk', label: 'Bulkhead', subtitle: 'Max N concurrent', icon: 'pod', category: 'service', rank: 0, order: 0 },
-    { id: 'cb', label: 'Circuit Breaker', subtitle: 'Fail fast if Open', icon: 'gateway', category: 'edge', rank: 1, order: 0 },
-    { id: 'retry', label: 'Jittered Retry', subtitle: 'Idempotent only', icon: 'ci', category: 'abstraction', rank: 2, order: 0 },
-    { id: 'to', label: 'Attempt Timeout', subtitle: 'AbortSignal', icon: 'db', category: 'external', rank: 3, order: 0 },
+    { id: 'retry', label: 'Retry', subtitle: 'Outermost', icon: 'ci', category: 'abstraction', rank: 0, order: 0 },
+    { id: 'cb', label: 'Circuit Breaker', subtitle: 'Fails fast if open', icon: 'gateway', category: 'edge', rank: 1, order: 0 },
+    { id: 'tl', label: 'Time Limiter', subtitle: 'Per attempt', icon: 'db', category: 'service', rank: 2, order: 0 },
+    { id: 'bulk', label: 'Bulkhead', subtitle: 'Max N concurrent', icon: 'pod', category: 'service', rank: 3, order: 0 },
   ]}
   edges={[
-    { from: 'bulk', to: 'cb', label: 'slot' },
-    { from: 'cb', to: 'retry', label: 'closed' },
-    { from: 'retry', to: 'to', label: 'attempt' },
+    { from: 'retry', to: 'cb', label: 'attempt' },
+    { from: 'cb', to: 'tl', label: 'if closed' },
+    { from: 'tl', to: 'bulk', label: 'slot' },
   ]}
 />
 
-## 7. Code
+## Real-world analogy
 
-```ts
-export async function fetchWithResilience<T>(
-  url: string,
-  options: { timeoutMs: number; maxAttempts: number; fallback: () => T },
-): Promise<{ data: T; stale: boolean }> {
-  for (let attempt = 0; attempt < options.maxAttempts; attempt++) {
-    try {
-      const res = await fetch(url, {
-        signal: AbortSignal.timeout(options.timeoutMs),
-      });
+<Analogy>
+A ship has **watertight bulkheads** and **electrical breakers**. A breaker trips when a wire shorts, before it starts a fire; a bulkhead keeps a leak in one compartment from flooding the engine room. After repairs, the engineer switches the breaker back on carefully: that is half-open.
+</Analogy>
 
-      if (res.status >= 400 && res.status < 500 && res.status !== 429) {
-        // Never retry permanent 4xx client errors
-        throw new Error(`Non-retryable client error: ${res.status}`);
-      }
-      if (!res.ok) {
-        throw new Error(`Transient upstream error: ${res.status}`);
-      }
+## Flow: watch it work
 
-      return { data: (await res.json()) as T, stale: false };
-    } catch (err) {
-      const isLast = attempt === options.maxAttempts - 1;
-      if (isLast || (err instanceof Error && err.message.startsWith('Non-retryable'))) {
-        return { data: options.fallback(), stale: true };
-      }
+<Flow
+  id="failure-modes-resilience"
+  title="Timeout, retry and circuit breaker on a fraud check"
+  nodes={[
+    { id: 'caller', label: 'Mobile App', subtitle: 'Sends transfer', icon: 'user', category: 'client', rank: 0, order: 0 },
+    { id: 'api', label: 'Transfer API', subtitle: 'Bulkhead', icon: 'service', category: 'service', rank: 1, order: 0 },
+    { id: 'breaker', label: 'Circuit Breaker', subtitle: 'Closed / Open', icon: 'gateway', category: 'edge', rank: 2, order: 0 },
+    { id: 'ext', label: 'Fraud Partner', subtitle: '800 ms timeout', icon: 'db', category: 'external', rank: 3, order: 0 },
+  ]}
+  steps={[
+    { edge: 'caller->api', title: 'Request a transfer', text: 'The app sends a $25 transfer with an Idempotency-Key.' },
+    { edge: 'api->breaker', title: 'Bulkhead slot and breaker', text: 'The API takes a bulkhead slot; the breaker is closed.' },
+    { edge: 'breaker->ext', title: 'Call with 800 ms timeout', text: 'The fraud check runs with a strict per-attempt timeout.' },
+    { edge: 'ext->breaker', title: 'Timeout / 503', text: 'The partner hangs past 800 ms; one jittered retry also fails.', kind: 'error' },
+    { edge: 'breaker->api', title: 'Breaker opens', text: 'The failure rate passes the threshold; calls now fail at once until the half-open probe.', kind: 'error' },
+    { edge: 'api->caller', title: 'Fail closed', text: 'The API rejects the transfer with a 503 problem response; it never approves without a fraud score.', kind: 'response' },
+  ]}
+/>
 
-      // Exponential backoff + full jitter prevents thundering herd
-      const baseMs = 100 * 2 ** attempt;
-      const jitterMs = Math.random() * baseMs;
-      await new Promise((r) => setTimeout(r, jitterMs));
-    }
+## Code
+
+Resilience4j annotations on a Spring bean (not run):
+
+```java title="FraudClient.java (excerpt)"
+@Service
+class FraudClient {
+  private final RestClient http;
+
+  FraudClient(RestClient http) { this.http = http; }
+
+  @Retry(name = "fraud")
+  @CircuitBreaker(name = "fraud", fallbackMethod = "failClosed")
+  @Bulkhead(name = "fraud")
+  public FraudScore score(TransferRequest req) {
+    return http.post().uri("/score").body(req).retrieve().body(FraudScore.class);
   }
 
-  return { data: options.fallback(), stale: true };
+  // Never approve without a score: reject the transfer instead.
+  private FraudScore failClosed(TransferRequest req, Throwable cause) {
+    throw new FraudCheckUnavailableException(req.transferId(), cause);
+  }
 }
 ```
 
-## 8. When to use / when to avoid
+```yaml title="application.yml (excerpt, not run)"
+resilience4j:
+  circuitbreaker:
+    instances:
+      fraud:
+        sliding-window-size: 20
+        failure-rate-threshold: 50
+        slow-call-duration-threshold: 800ms
+        wait-duration-in-open-state: 30s
+        permitted-number-of-calls-in-half-open-state: 3
+  retry:
+    instances:
+      fraud:
+        max-attempts: 2
+        wait-duration: 200ms
+        enable-exponential-backoff: true
+        enable-randomized-wait: true
+        ignore-exceptions:
+          - io.github.resilience4j.circuitbreaker.CallNotPermittedException
+  bulkhead:
+    instances:
+      fraud:
+        max-concurrent-calls: 20
+```
+
+Set the HTTP client's connect and read timeouts as well; the breaker only sees a slow call if the call ever returns. The numbers above are examples, not recommendations: tune them from your own latency data.
+
+## When to use / when to avoid
 
 <Checklist
   use={[
-    "Set bounded timeouts on every single network call (HTTP, DB, Redis, gRPC).",
-    "Use circuit breakers and bulkheads for external third-party APIs or non-critical enrichment calls.",
-    "Serve labeled stale cache or queue async work when eventual consistency is acceptable.",
+    "A timeout on every network call: HTTP, database, Redis, gRPC.",
+    "Breakers and bulkheads around partners and non-critical enrichment calls.",
+    "A labelled stale fallback for display data (exchange-rate banner, branch list).",
   ]}
   avoid={[
-    "Do not serve stale cached data for security checks, account balances, or fraud/sanctions decisions—fail closed instead.",
-    "Do not retry non-idempotent POST endpoints unless you send an Idempotency-Key.",
+    "Stale fallbacks for balances, limits, fraud or sanctions checks: fail closed.",
+    "Retrying a POST that has no Idempotency-Key.",
   ]}
 />
 
-## 9. How to implement
-
-<Steps>
-  <Step>
-    ### Set per-hop timeouts
-    Ensure downstream timeouts are strictly smaller than your API's overall SLA budget.
-  </Step>
-  <Step>
-    ### Isolate pools with bulkheads
-    Limit concurrent in-flight requests per dependency so one slow provider cannot starve others.
-  </Step>
-  <Step>
-    ### Add jittered retries for safe calls
-    Retry only idempotent reads or `Idempotency-Key` writes on `5xx`/network errors, never `4xx`.
-  </Step>
-  <Step>
-    ### Wrap with a circuit breaker and fallback
-    Trip open on sustained errors and return an explicit degraded response or fail cleanly.
-  </Step>
-</Steps>
-
-## 10. Pros / Cons
+## Pros / Cons
 
 <ProsCons
   pros={[
-    "Prevents cascading outages when a single third-party dependency hangs.",
-    "Protects recovering services from retry storms via jitter and open circuit breakers.",
-    "Turns silent thread-pool exhaustion into observable, fast-failing metrics.",
+    "Stops one hung partner from becoming a full outage.",
+    "Gives a recovering service room instead of a retry storm.",
+    "Turns silent pool exhaustion into fast, visible failures and metrics.",
   ]}
   cons={[
-    "Adds configuration parameters (thresholds, TTLs, pool sizes) that require tuning.",
-    "Requires testing failure paths explicitly with fault injection or mock timeouts.",
+    "Many settings (thresholds, windows, pool sizes) that need real data to tune.",
+    "Failure paths need their own tests (fault injection, stubbed timeouts).",
   ]}
 />
 
-## 11. Relations
+## Relations
 
 <Relations
   items={[
-    {
-      name: "HTTP API Design",
-      summary: "Covers Idempotency-Key headers and RFC 9110 method idempotency rules.",
-      href: "/docs/architecture/api-design",
-    },
-    {
-      name: "Queues & Async Work",
-      summary: "Absorbs downstream outages by buffering non-synchronous work in a queue with DLQs.",
-      href: "/docs/architecture/queues-async",
-    },
-    {
-      name: "Caching with Redis",
-      summary: "Provides stale-while-revalidate fallbacks when origin services are degraded.",
-      href: "/docs/architecture/caching-redis",
-    },
+    { name: "Queues & async work", summary: "Retry with backoff and a DLQ when the work can wait.", href: "/docs/architecture/queues-async" },
+    { name: "Idempotency keys", summary: "What makes a retried POST safe.", href: "/docs/banking/idempotency-keys" },
+    { name: "The connection pool", summary: "The shared resource a hung call quietly uses up.", href: "/docs/spring/connection-pool" },
   ]}
 />
 
-## 12. Check yourself
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Resilience patterns stop one failing dependency from taking down the whole system. Without them, a hung partner holds every thread and connection, and naive retries make its outage worse. For our fraud check I'd set an 800 ms timeout, retry once with jitter only on 503 or timeouts, and wrap it in a Resilience4j circuit breaker and bulkhead; when the breaker is open we reject the transfer rather than approve it unchecked. The cost is tuning thresholds and testing failure paths, and for a simple internal call a timeout alone is often enough."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I retry failed calls three times." | "Only safe calls, only 408/429/503 and network errors, with backoff, jitter and `Retry-After`, and a retry budget per request." |
+| "The circuit breaker stops calls when the service is down." | "It opens on a failure or slow-call rate, fails fast, then half-open probes decide when to close." |
+| "If the fraud API is down, use the cached result." | "Stale data is fine for display only. Money and security checks fail closed." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Retry inside or outside the breaker? | Resilience4j's default puts Retry outside; then ignore `CallNotPermittedException` in Retry. Breaker outside counts one failure per retried call. |
+| How do you pick the timeout? | From the dependency's measured p99 and your own deadline; each hop shorter than its caller's. |
+| What is half-open for? | To test recovery with a few calls instead of sending full traffic to a service that may still be down. |
+| How do retries cause cascading failure? | Each layer multiplies attempts, so load grows exactly when the system is weakest. |
+
+## Practice: solve it, then explain it
+
+**Problem.** Your KHQR payment service calls a partner bank. The partner has a 10-minute outage. Your logs show 3 retries per request at fixed 1-second intervals, the partner's traffic tripled during the outage, and after it recovered it fell over again at once. Some customers also see two debits.
+
+1. Name the three problems.
+2. Fix each one.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **No jitter, too many retries, no breaker; and non-idempotent retries.** Fixed intervals synchronise all clients; three retries triple the load; with no breaker the full wave hits the partner the moment it comes back. Retried `POST`s without a key cause double debits.
+2. **Fixes.** Exponential backoff with jitter and at most one or two attempts, honouring `Retry-After`. A circuit breaker that opens on the failure rate, so calls fail fast during the outage, and half-open probes that let traffic back slowly. Send an `Idempotency-Key` on every payment request so the partner drops duplicates, and reconcile the double debits.
+
+**Say it:** "Synchronised retries tripled the partner's load and hit it again the moment it recovered. I'd add jitter, cap attempts, put a circuit breaker with half-open probes in front, and send an idempotency key so a retry can never debit twice."
+
+</details>
+
+## Check yourself
 
 <Quiz
   questions={[
     {
-      question: "Why is adding random jitter to exponential backoff critical during an upstream outage?",
+      question: "A partner returns 429 with Retry-After: 5. What should the client do?",
       options: [
-        { label: "It reduces CPU usage in Node.js", description: "Timer jitter has negligible CPU impact." },
-        { label: "It spreads out retry attempts so clients do not slam the recovering service simultaneously", description: "Without jitter, synchronized retries create a thundering herd that keeps the recovering service down.", correct: true },
-        { label: "It bypasses HTTP 400 validation errors", description: "Client 4xx errors should never be retried regardless of jitter." },
+        { label: "Wait at least 5 seconds, then retry with backoff", description: "429 is retryable, and Retry-After says when to try again.", correct: true },
+        { label: "Never retry: it is a 4xx", description: "408 and 429 are the 4xx codes that are meant to be retried." },
+        { label: "Retry at once, three times", description: "That ignores the server's request and adds load while it is overloaded." },
       ],
     },
     {
-      question: "Which fallback is unsafe when a third-party fraud or balance-check API is down?",
+      question: "Which fallback is unsafe when the fraud-scoring partner is down?",
       options: [
-        { label: "Failing closed with a clear error", description: "Failing closed is the safe choice when stale data would cause financial or security harm." },
-        { label: "Serving a stale cached approval from 10 minutes ago", description: "Stale data is fine for decorative rates or catalogs, never for balances, limits, or security checks.", correct: true },
-        { label: "Tripping the circuit breaker to fail fast", description: "Failing fast protects your thread pool while still failing closed." },
+        { label: "Approve using a cached score from 10 minutes ago", description: "Stale data is fine for display, never for fraud, balance or limit decisions.", correct: true },
+        { label: "Reject the transfer with a clear 503 problem response", description: "Failing closed is the safe choice for money." },
+        { label: "Open the breaker and fail fast", description: "Failing fast protects your pool and still fails closed." },
       ],
     },
     {
-      question: "What happens if an inner retry loop wraps a circuit breaker instead of the circuit breaker wrapping retries?",
+      question: "With Resilience4j's default aspect order, the breaker is open. What happens on the next retry attempt?",
       options: [
-        { label: "Every retry attempt counts against the breaker, or retries keep firing even after the breaker opens", description: "Usually the circuit breaker wraps a single attempt (or the outer call) so an open breaker immediately aborts further retries.", correct: true },
-        { label: "The database automatically creates an index", description: "Resilience middleware has no effect on database indexes." },
-        { label: "Timeouts are disabled", description: "Per-attempt timeouts still apply independently." },
+        { label: "CallNotPermittedException at once; Retry should be told to ignore it", description: "Retry wraps the breaker, so each attempt hits the open breaker.", correct: true },
+        { label: "The call reaches the partner, because Retry is inside the breaker", description: "The default order puts Retry outside the breaker." },
+        { label: "The breaker moves straight to closed", description: "It moves to half-open only after waitDurationInOpenState." },
+      ],
+    },
+    {
+      question: "A retried POST /transfers timed out on the client but succeeded on the server. What stops a double transfer? (earlier topic: API design)",
+      options: [
+        { label: "An Idempotency-Key the server stores with a unique constraint", description: "The second request finds the key and returns the first result.", correct: true },
+        { label: "A shorter client timeout", description: "A shorter timeout makes this case more common, not less." },
+        { label: "A circuit breaker", description: "A breaker limits calls during outages; it doesn't detect duplicates." },
       ],
     },
   ]}

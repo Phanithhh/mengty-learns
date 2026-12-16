@@ -1,27 +1,35 @@
 ---
 title: "DDD Essentials: Ubiquitous Language, Bounded Context, Context Map"
-description: Align code and domain experts using Ubiquitous Language, isolate models inside Bounded Contexts, and document integration boundaries with a Context Map.
-updated: "2026-11-27"
+description: Strategic DDD for a bank. Shared words, one model per bounded context, core vs supporting subdomains, and context map patterns.
+updated: "2026-12-16"
 verified: "2026-11-27"
 kind: note
 type: explanation
 level: intermediate
-tags: [architecture, ddd, bounded-context, ubiquitous-language, context-map]
+tags: [architecture, ddd, bounded-context, ubiquitous-language, context-map, java, interview]
 tested_with:
-  typescript: "7.0.2"
+  java: "25"
 cards:
   - q: "What is Ubiquitous Language in Domain-Driven Design?"
-    a: "A shared, unambiguous vocabulary spoken by both domain experts and developers and mirrored directly in class, method, and module names."
-  - q: "Why does DDD split a large system into multiple Bounded Contexts instead of one shared enterprise model?"
-    a: "A word like 'Order' or 'Customer' means different things with different attributes in Sales, Billing, and Fulfillment; forcing one shared model creates a tangled god object."
-  - q: "What is a Context Map?"
-    a: "A diagram/document showing the Bounded Contexts in a system and how they translate or integrate with each other (e.g., Customer-Supplier, Anti-Corruption Layer, Published Language)."
+    a: "A shared vocabulary that domain experts and developers both speak inside one bounded context, and that the code uses in its class, method and module names."
+  - q: "Why does DDD split a large system into bounded contexts instead of one enterprise model?"
+    a: "A word like 'Account' means different things with different rules in Ledger, Onboarding and Cards. One shared model becomes a tangled god object."
+  - q: "What are core, supporting and generic subdomains?"
+    a: "Core: what makes the business special, so build it with your best people. Supporting: needed and specific, but not a differentiator. Generic: solved problems, so buy or reuse (email, identity)."
   - q: "What is an Anti-Corruption Layer (ACL)?"
-    a: "A translation boundary that converts an upstream or legacy model into your Bounded Context's own language so external quirks don't leak into your domain."
+    a: "A translation layer that converts an upstream or legacy model into your bounded context's own language, so outside quirks don't leak into your domain."
 related:
+  - architecture/ddd-tactical
+  - architecture/modular-monolith
   - architecture/hexagonal
-  - architecture/compare-styles
+  - banking/how-a-bank-system-fits-together
 sources:
+  - title: "Eric Evans: Domain-Driven Design (Addison-Wesley, 2003)"
+    url: https://www.informit.com/store/domain-driven-design-tackling-complexity-in-the-heart-9780321125217
+  - title: "Eric Evans: Domain-Driven Design Reference (2015)"
+    url: https://www.domainlanguage.com/ddd/reference/
+  - title: "Vaughn Vernon: Implementing Domain-Driven Design (Addison-Wesley, 2013)"
+    url: https://www.informit.com/store/implementing-domain-driven-design-9780321834577
   - title: "Martin Fowler: BoundedContext"
     url: https://martinfowler.com/bliki/BoundedContext.html
   - title: "Martin Fowler: UbiquitousLanguage"
@@ -29,93 +37,180 @@ sources:
 ---
 
 ## TL;DR
-Strategic DDD prevents big-ball-of-mud models: **Ubiquitous Language** keeps code and business terms identical, **Bounded Contexts** give each subdomain its own clean model (so `Order` in Checkout ≠ `Order` in Shipping), and a **Context Map** makes integration contracts explicit.
+Strategic DDD draws **language boundaries** before you pick services or databases.
+**Ubiquitous Language** makes code use the business's words. **Bounded contexts** give each part its own model.
+A **context map** names how contexts integrate, and **subdomain types** tell you where to invest.
 
-## Why it exists
-When an e-commerce team puts one `Order` table and one `Order` class at the center of Checkout, Billing, and Warehouse Shipping, every team adds columns they need (`trackingNumber`, `taxRate`, `refundReason`). Soon, changing a shipping rule breaks invoicing, and nobody agrees on what "Order completed" means.
+## Key terms
 
-## Mental model
-Strategic DDD draws **linguistic boundaries** first, before choosing databases or microservices:
-- **Ubiquitous Language:** if the warehouse team says "Pick Ticket" and "Shipment", the code uses `PickTicket` and `Shipment`—not `OrderDtoV2`.
-- **Bounded Context:** the explicit boundary within which a particular model and language apply.
-- **Context Map:** shows how contexts interact—using an **Anti-Corruption Layer (ACL)** when protecting a clean domain from a messy legacy API, or a **Published Language** (shared event schema) between peers.
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Domain** | The area of knowledge and activity the software serves (here, retail banking), so that the model has a clear subject | Evans (2003) |
+| **Ubiquitous Language** | A vocabulary shared by developers and domain experts inside one bounded context and used in code, so that talk and code mean the same | Evans, *DDD Reference* |
+| **Bounded context** | An explicit boundary inside which one model and its language apply consistently, so that the same word can mean different things in different places | Evans, *DDD Reference*; Fowler, *BoundedContext* |
+| **Subdomain** | A part of the business domain (core, supporting or generic), so that the team knows where to build and where to buy | Evans (2003); Vernon (2013) |
+| **Context map** | A document of the bounded contexts and the relationships between them, so that integration and team dependencies are explicit | Evans, *DDD Reference* |
+| **Anti-Corruption Layer** | A translation layer between your model and another system's model, so that the other model's quirks stay outside | Evans, *DDD Reference* |
+
+Not the same: a **subdomain** is part of the problem (the business); a **bounded context** is part of the solution (the software).
+
+## Example first: what does "Account" mean in a bank?
+
+| Context | "Account" means | Key rules |
+|---|---|---|
+| Ledger | A balance with double-entry postings | Debits = credits; postings are never edited |
+| Onboarding | A customer applying, with KYC documents | ID checked before activation |
+| Cards | A card account with a limit and statements | Credit limit, billing cycle |
+| Notifications | Just a phone number and a language | None worth modelling |
+
+One shared `Account` class would carry KYC files, card limits and ledger postings at once, and every team would break the others. Instead each context keeps its own model, and they talk through explicit contracts.
+
+## Subdomains: where to spend effort
+
+| Type | Meaning | Bank example | Strategy |
+|---|---|---|---|
+| **Core** | What makes this bank different | Loan pricing, risk scoring | Build in-house, best people, rich model |
+| **Supporting** | Specific to the bank, not a differentiator | Branch cash management | Build simply, or outsource |
+| **Generic** | Solved everywhere | Email, SMS, identity login | Buy or use open source |
+
+## Context map patterns
 
 <Diagram
   id="ddd-context-map"
-  ariaLabel="Context Map showing Checkout, Billing, and Shipping Bounded Contexts with Published Language and Anti-Corruption Layer"
-  caption="Each Bounded Context owns its own model of Order; integration happens across explicit translation boundaries."
+  ariaLabel="Context map: Payments publishes TransferDone to Ledger and Notifications; Payments reaches the legacy core banking system through an anti-corruption layer"
+  caption="Each context owns its model. Integration crosses explicit, named boundaries."
   nodes={[
-    { id: 'checkout', label: 'Checkout Context', subtitle: 'Cart → PlacedOrder', icon: 'service', category: 'service', rank: 0, order: 0 },
-    { id: 'billing', label: 'Billing Context', subtitle: 'Invoice & Payment', icon: 'interface', category: 'abstraction', rank: 1, order: 0 },
-    { id: 'shipping', label: 'Shipping Context', subtitle: 'ACL → Shipment', icon: 'pod', category: 'concrete', rank: 1, order: 1 },
-    { id: 'legacy', label: 'Legacy ERP', subtitle: 'External SOAP', icon: 'db', category: 'external', rank: 2, order: 1 },
+    { id: 'pay', label: 'Payments', subtitle: 'Core subdomain', icon: 'service', category: 'service', rank: 0, order: 0 },
+    { id: 'ledger', label: 'Ledger', subtitle: 'Postings', icon: 'interface', category: 'abstraction', rank: 1, order: 0 },
+    { id: 'notify', label: 'Notifications', subtitle: 'Generic', icon: 'pod', category: 'concrete', rank: 1, order: 1 },
+    { id: 'legacy', label: 'Legacy Core', subtitle: 'External SOAP', icon: 'db', category: 'external', rank: 1, order: 2 },
   ]}
   edges={[
-    { from: 'checkout', to: 'billing', kind: 'request', label: 'Pub Event' },
-    { from: 'checkout', to: 'shipping', kind: 'request', label: 'OrderPlaced' },
-    { from: 'shipping', to: 'legacy', kind: 'request', label: 'ACL' },
+    { from: 'pay', to: 'ledger', kind: 'request', label: 'TransferDone' },
+    { from: 'pay', to: 'notify', kind: 'request', label: 'TransferDone' },
+    { from: 'pay', to: 'legacy', kind: 'request', label: 'ACL' },
   ]}
 />
 
-## Do it
-You don't need separate microservices to apply Bounded Contexts—start with separate folders/modules and explicit DTO translation at boundaries:
+| Pattern | Relationship | When |
+|---|---|---|
+| **Partnership** | Two teams plan and release together | Both succeed or fail together |
+| **Shared Kernel** | A small shared model both teams own | Very close teams; keep it tiny |
+| **Customer-Supplier** | Upstream plans with downstream's needs in mind | Downstream has a voice |
+| **Conformist** | Downstream adopts upstream's model as is | Upstream will not change, model is fine |
+| **Anti-Corruption Layer** | Downstream translates upstream's model | Upstream is messy or legacy |
+| **Open Host Service / Published Language** | Upstream offers a documented protocol and format | Many consumers (for example ISO 20022 messages) |
+| **Separate Ways** | No integration at all | Cost of integrating is higher than the value |
 
-```ts
-// Verified pattern in TypeScript 7.0.2
-// --- Billing Context: translates Checkout's event into Billing's own language ---
-export interface CheckoutOrderPlacedEvent {
-  orderId: string;
-  customerId: string;
-  totalCents: number;
-}
+## Do it: an anti-corruption layer in Java
 
-export interface InvoiceDraft {
-  invoiceId: string;
-  accountId: string;
-  amountDueCents: number;
-}
+The legacy core returns status codes like `"X1"`. The Payments context translates them at the edge, so its own code only sees `TransferStatus`.
 
-// Anti-Corruption / translation function at the Billing boundary
-export function toInvoiceDraft(event: CheckoutOrderPlacedEvent): InvoiceDraft {
-  return {
-    invoiceId: `inv_${event.orderId}`,
-    accountId: event.customerId,
-    amountDueCents: event.totalCents,
-  };
+```java
+// Legacy model, as the old SOAP system sends it.
+record LegacyTxnResponse(String txnRef, String stsCd, String rsnCd) {}
+
+// Payments context's own language.
+enum TransferStatus { COMPLETED, REJECTED, PENDING }
+
+record TransferOutcome(String reference, TransferStatus status, String reason) {}
+
+// The anti-corruption layer: the only class that knows legacy codes.
+final class LegacyCoreTranslator {
+    private LegacyCoreTranslator() {}
+
+    static TransferOutcome toOutcome(LegacyTxnResponse r) {
+        TransferStatus status = switch (r.stsCd()) {
+            case "X1" -> TransferStatus.COMPLETED;
+            case "Z9" -> TransferStatus.REJECTED;
+            default -> TransferStatus.PENDING;
+        };
+        String reason = "51".equals(r.rsnCd()) ? "insufficient funds" : r.rsnCd();
+        return new TransferOutcome(r.txnRef(), status, reason);
+    }
 }
 ```
 
-## Gotchas
-- **1 Bounded Context ≠ 1 Microservice:** you can run three Bounded Contexts inside one modular monolith process and still get 90% of the design benefit without network latency.
-- **Shared Database across contexts:** letting Shipping read Checkout's internal tables bypasses the context boundary and re-couples both teams.
-- **Vocabulary drift:** if engineers say `User` in code while support says `Subscriber` and billing says `Account`, bugs happen in requirements before a line of code is written.
+Unknown codes become `PENDING`, not `COMPLETED`: for money, an unknown answer must be checked later, never assumed good.
 
-## Production checklist
-- [ ] Define a glossary for each Bounded Context and rename ambiguous classes to match it
-- [ ] Keep separate domain models per context—never share ORM entities across context boundaries
-- [ ] Document upstream/downstream relationships in a lightweight Context Map
-- [ ] Place an Anti-Corruption Layer in front of third-party or legacy APIs
+## When to use / when not to use
+
+- **Use it** when several teams share a large domain, words clash ("account", "transaction"), or you plan module or service boundaries.
+- **Do not use the full method** for a small CRUD app with one team and one meaning per word. A glossary is still cheap and useful.
+
+## Gotchas
+- **One bounded context ≠ one microservice.** Several contexts can live as modules in one [modular monolith](/docs/architecture/modular-monolith).
+- **Shared database across contexts:** if Notifications reads Ledger's tables, the boundary is gone.
+- **Vocabulary drift:** code says `User`, support says `Customer`, the ledger says `Account holder`. Bugs start in requirements.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A bounded context is a boundary inside which one model and one language apply, from Eric Evans' DDD. It stops one giant model where 'account' means a ledger balance, a KYC application and a card limit at once. In a bank I would separate Ledger, Onboarding, Cards and Payments, each with its own model, and put an anti-corruption layer in front of the legacy core. The trade-off is translation code and agreeing boundaries with the business, so for a small single-team app I keep just a glossary."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "DDD means entities and repositories." | "That is tactical DDD. Strategic DDD comes first: subdomains, bounded contexts and the context map." |
+| "One bounded context per microservice." | "Contexts are model boundaries. They can be modules in one app; I split to services only for team or scaling reasons." |
+| "We share one Customer table." | "Each context keeps its own customer view and syncs by events or an API, with one context owning the master data." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do you find bounded contexts? | Listen for words that change meaning, and for team and process boundaries; event storming helps. |
+| Subdomain vs bounded context? | Subdomain is the business problem; bounded context is the software boundary. Ideally they line up. |
+| Where do you put the most effort? | The core subdomain. Buy or reuse generic ones. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A microfinance company has one `Customer` table with 90 columns used by Loans, Savings, KYC and Marketing. Every change needs four teams to agree.
+
+1. Propose bounded contexts and who owns customer master data.
+2. Which subdomain is core?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Contexts: **KYC/Onboarding** (owns identity and documents, the master), **Loans** (borrower view: income, credit score), **Savings** (depositor view), **Marketing** (contact preferences). KYC publishes `CustomerVerified` and `CustomerUpdated` events; others keep only the fields they need. Move one context at a time.
+2. **Loans** (pricing, scoring, collection rules) is the core subdomain for a lender. Marketing email sending is generic.
+
+**Say it:** "I split the customer by meaning: KYC owns identity, each other context keeps its own view fed by events. Most effort goes to Loans, the core subdomain."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
-    question: "Why should the Shipping context and Billing context each have their own Order/Shipment model instead of sharing one Order class?",
+    question: "Why should Ledger and Cards each have their own Account model instead of sharing one class?",
     options: [
-      { label: "Each context cares about different attributes and invariants; sharing one model couples unrelated business rules", description: "Billing cares about tax and payment terms, while Shipping cares about weight, boxes, and carrier tracking.", correct: true },
-      { label: "TypeScript does not allow importing classes from another folder", description: "This is a modular design boundary, not a compiler limitation." },
-      { label: "Shared classes cannot be stored in PostgreSQL", description: "Database storage is independent of bounded-context modeling." }
+      { label: "Each context has different attributes and rules; one shared model couples unrelated rules", description: "Right. Ledger cares about postings; Cards cares about limits and billing cycles.", correct: true },
+      { label: "Java does not allow two classes with the same name", description: "Wrong. Different packages can both have an Account class; this is a modelling choice, not a compiler limit." },
+      { label: "Shared classes cannot be stored in PostgreSQL", description: "Wrong. Storage has nothing to do with bounded-context modelling." }
     ]
   },
   {
-    question: "You are integrating a new TypeScript domain with a messy legacy ERP whose status codes are 'X1', 'Z9'. Which Context Map pattern protects your domain?",
+    question: "You integrate with a legacy core whose status codes are 'X1' and 'Z9'. Which context map pattern protects your model?",
     options: [
-      { label: "Anti-Corruption Layer (ACL)", description: "An ACL translates the legacy ERP model into your domain's clean types and terminology at the boundary.", correct: true },
-      { label: "Shared Kernel", description: "A Shared Kernel shares code directly, which would pull legacy quirks into your new domain." },
-      { label: "Database View sharing", description: "Sharing database views couples your schema directly to the legacy system." }
+      { label: "Anti-Corruption Layer", description: "Right. It translates the legacy model into your own types at the boundary.", correct: true },
+      { label: "Shared Kernel", description: "Wrong. Sharing code with the legacy system pulls its quirks into your domain." },
+      { label: "Conformist", description: "Wrong. Conforming means adopting 'X1' and 'Z9' in your own code, which is what you want to avoid." }
+    ]
+  },
+  {
+    question: "A bank uses a bought SMS gateway and an in-house loan-pricing engine. Which is the core subdomain?",
+    options: [
+      { label: "Loan pricing", description: "Right. It differentiates the bank, so it gets the best people and a rich model.", correct: true },
+      { label: "SMS gateway", description: "Wrong. Sending SMS is a generic subdomain; buying it is the right call." },
+      { label: "Both equally", description: "Wrong. The point of the classification is to invest unevenly." }
     ]
   }
 ]} />
 
 ## Sources
+- [Eric Evans: *Domain-Driven Design* (Addison-Wesley, 2003)](https://www.informit.com/store/domain-driven-design-tackling-complexity-in-the-heart-9780321125217)
+- [Eric Evans: *Domain-Driven Design Reference* (2015)](https://www.domainlanguage.com/ddd/reference/)
+- [Vaughn Vernon: *Implementing Domain-Driven Design* (Addison-Wesley, 2013)](https://www.informit.com/store/implementing-domain-driven-design-9780321834577)
 - [Martin Fowler: BoundedContext](https://martinfowler.com/bliki/BoundedContext.html)
 - [Martin Fowler: UbiquitousLanguage](https://martinfowler.com/bliki/UbiquitousLanguage.html)

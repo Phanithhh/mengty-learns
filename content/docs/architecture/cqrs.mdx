@@ -1,13 +1,14 @@
 ---
 title: "CQRS: Command Query Responsibility Segregation"
-description: Separate write (command) models from read (query) models when read and write shapes diverge—and know when plain CRUD is better.
-updated: "2026-11-27"
+description: Separate the write model from the read model when their shapes differ, and know when plain CRUD is better. With a Java bank example.
+updated: "2026-12-16"
 verified: "2026-11-27"
 kind: concept
 type: explanation
 level: intermediate
-tags: [architecture, cqrs, commands, queries, projections]
+tags: [architecture, cqrs, commands, queries, projections, java, interview]
 tested_with:
+  java: "25"
   typescript: "7.0.2"
 cards:
   - q: "What is the core idea of CQRS?"
@@ -22,13 +23,87 @@ related:
   - architecture/ddd-tactical
   - architecture/vertical-slice
   - architecture/event-driven-outbox
+  - architecture/event-sourcing
 sources:
   - title: "Martin Fowler: CQRS"
     url: https://martinfowler.com/bliki/CQRS.html
+  - title: "Martin Fowler: CommandQuerySeparation (Bertrand Meyer's CQS)"
+    url: https://martinfowler.com/bliki/CommandQuerySeparation.html
+  - title: "Microsoft Azure Architecture Center: CQRS pattern"
+    url: https://learn.microsoft.com/en-us/azure/architecture/patterns/cqrs
 ---
 
 ## TL;DR
-**CQRS** splits **Commands** (writes that enforce invariants and change state) from **Queries** (reads tailored for UI/API shapes). You don't need Event Sourcing or two databases to start—often just bypassing heavy domain Aggregates on reads is enough—and you should skip CQRS for simple CRUD.
+**CQRS** splits **commands** (writes that check rules and change state) from **queries** (reads shaped for the screen).
+You don't need event sourcing or two databases: often reads just skip the domain model and use plain SQL.
+Skip CQRS for simple CRUD; Fowler warns it adds risky complexity for most systems.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Command-Query Separation (CQS)** | A method-level rule from Bertrand Meyer: a method either changes state (command) or returns data (query), not both, so that callers can ask questions safely | Fowler, *CommandQuerySeparation* |
+| **CQRS** | An architecture pattern that uses one model to update data and a different model to read it, so that each can fit its job | Fowler, *CQRS* (term by Greg Young) |
+| **Command** | A request to change state that may be refused (`TransferMoney`), so that rules are checked in one place | Azure Architecture Center, CQRS pattern |
+| **Query** | A request that returns data and changes nothing (`GetStatement`), so that reads can be shaped and scaled freely | Azure Architecture Center, CQRS pattern |
+| **Projection (read model)** | A copy of data built from writes or events in the shape a screen needs, so that reads need no joins over the write model | Azure Architecture Center, CQRS pattern |
+
+## Example first: transfer vs statement
+
+The **command** `TransferMoney` loads the `Account` aggregate, checks the overdraft rule and saves. The **query** `GetStatement` never touches the aggregate: it returns flat rows from a SQL view in exactly the shape the app shows.
+
+```java
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+
+// Write side: a command, a small domain model and a handler.
+record TransferMoney(UUID fromAccountId, UUID toAccountId, BigDecimal amount) {}
+
+final class LedgerAccount {
+    private BigDecimal balance;
+
+    LedgerAccount(BigDecimal balance) { this.balance = balance; }
+
+    void debit(BigDecimal amount) {
+        if (balance.compareTo(amount) < 0) throw new IllegalStateException("overdraft not allowed");
+        balance = balance.subtract(amount);
+    }
+
+    void credit(BigDecimal amount) { balance = balance.add(amount); }
+}
+
+interface LedgerAccounts {
+    LedgerAccount load(UUID id);
+    void save(UUID id, LedgerAccount account);
+}
+
+final class TransferMoneyHandler {
+    private final LedgerAccounts accounts;
+
+    TransferMoneyHandler(LedgerAccounts accounts) { this.accounts = accounts; }
+
+    void handle(TransferMoney cmd) {
+        LedgerAccount from = accounts.load(cmd.fromAccountId());
+        LedgerAccount to = accounts.load(cmd.toAccountId());
+        from.debit(cmd.amount());
+        to.credit(cmd.amount());
+        accounts.save(cmd.fromAccountId(), from);
+        accounts.save(cmd.toAccountId(), to);
+    }
+}
+
+// Read side: a flat DTO straight from SQL, no domain model.
+record StatementLine(LocalDate date, String description, BigDecimal amount, BigDecimal balanceAfter) {}
+
+interface StatementQuery {
+    // In Spring: JdbcClient over a view such as statement_lines_v.
+    List<StatementLine> lines(UUID accountId, LocalDate from, LocalDate to);
+}
+```
+
+Both sides can use the **same** PostgreSQL database. A separate read store fed by events is a later, optional step.
 
 ## Intent
 <Intent>
@@ -173,6 +248,43 @@ export async function getOrderDashboardQuery(
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"CQRS means using one model to change data and another to read it. It grew out of Meyer's command-query separation, applied to whole models. It helps when reads and writes have very different shapes: a transfer needs the account aggregate and its overdraft rule, while a statement screen needs flat, joined rows. I start with one PostgreSQL database, commands through the domain model and queries as plain SQL. A separate read store adds eventual consistency, so I add it only for real read-scale needs, and never for simple CRUD."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "CQRS needs two databases and Kafka." | "Same database is fine. Separate stores are a scaling step that brings lag." |
+| "CQRS and event sourcing are the same." | "Different patterns. Event sourcing often uses CQRS for reads, but CQRS works fine with normal tables." |
+| "Use it everywhere for clean code." | "Only in the parts where reads and writes differ. Fowler warns most systems don't need it." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do you handle read-after-write with async projections? | Return the new state in the command response, read your own writes from the primary, or show "processing". |
+| CQS vs CQRS? | CQS is per method; CQRS is per model or component. |
+| How is the read model kept up to date? | Same transaction (a view or table), or events through an outbox to a projector. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A bank's statement screen is slow: it loads the JPA `Account` with all `Transaction` children and computes running balances in Java. Product also wants search by merchant name.
+
+1. Apply CQRS with minimal risk.
+2. When would you add a separate read store?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Keep transfers through the `Account` aggregate. Add a `StatementQuery` that runs SQL on the same database: a window function for the running balance, an index on `(account_id, booked_at)`, keyset pagination. Return `StatementLine` records, not entities.
+2. When the search needs full-text or the read load hurts writes. Then publish `TransactionBooked` through an outbox into a search index, and tell users that new transactions appear within seconds.
+
+**Say it:** "I split the read path first on the same database: plain SQL into a DTO. A separate store comes only when read load or search needs it, and then I design for lag."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
@@ -190,8 +302,18 @@ export async function getOrderDashboardQuery(
       { label: "The database refuses all SELECT queries", description: "Queries still run; they just read slightly older projected data." },
       { label: "TypeScript fails to compile", description: "Eventual consistency is a runtime distributed-data behavior." }
     ]
+  },
+  {
+    question: "Where does CQRS come from?",
+    options: [
+      { label: "Bertrand Meyer's command-query separation, applied to whole models (Greg Young)", description: "Right. CQS splits methods; CQRS splits the models.", correct: true },
+      { label: "Event sourcing, of which it is a sub-pattern", description: "Wrong. They are often paired but are independent patterns." },
+      { label: "The GoF Command pattern", description: "Wrong. GoF Command wraps a request as an object; it says nothing about separate read models." }
+    ]
   }
 ]} />
 
 ## Sources
 - [Martin Fowler: CQRS](https://martinfowler.com/bliki/CQRS.html)
+- [Martin Fowler: CommandQuerySeparation](https://martinfowler.com/bliki/CommandQuerySeparation.html)
+- [Microsoft Azure Architecture Center: CQRS pattern](https://learn.microsoft.com/en-us/azure/architecture/patterns/cqrs)

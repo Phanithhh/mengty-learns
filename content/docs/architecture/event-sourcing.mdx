@@ -1,50 +1,117 @@
 ---
 title: "Event Sourcing: Overview, Projections, and Traps"
-description: Store every state change as an append-only sequence of events, rebuild state with projections and snapshots, and recognize when Event Sourcing is a trap.
-updated: "2026-11-27"
+description: Store every state change as an append-only event, rebuild state by replay, read through projections, and know when it is a trap.
+updated: "2026-12-16"
 verified: "2026-11-27"
 kind: note
 type: explanation
 level: advanced
-tags: [architecture, event-sourcing, projections, snapshots, cqrs]
+tags: [architecture, event-sourcing, projections, snapshots, cqrs, java, interview]
 tested_with:
-  typescript: "7.0.2"
+  java: "25"
 cards:
-  - q: "What is the single source of truth in an Event-Sourced system?"
-    a: "An append-only Event Store of immutable domain events (OrderCreated, ItemAdded, OrderPaid)—current state is derived by replaying them."
-  - q: "What is a Projection in Event Sourcing?"
-    a: "A read-only view (e.g., a Postgres table or search index) built by folding/subscribing to the event stream so queries don't have to replay events."
-  - q: "What problem do Snapshots solve?"
-    a: "They periodically save an Aggregate's state at version N so replaying a long stream only reads from version N onward instead of event 1."
-  - q: "Why is Event Sourcing often a trap for ordinary CRUD apps?"
-    a: "Schema evolution (upcasting old events), GDPR 'right to be forgotten' deletes on immutable logs, and debugging make simple apps far harder to maintain."
+  - q: "What is the source of truth in an event-sourced system?"
+    a: "An append-only store of immutable domain events (AccountOpened, MoneyDeposited, MoneyWithdrawn). Current state is derived by replaying them."
+  - q: "What is a projection in event sourcing?"
+    a: "A read model (for example a PostgreSQL table or a search index) built from the event stream, so queries don't have to replay events."
+  - q: "What problem do snapshots solve?"
+    a: "They save an aggregate's state at version N, so loading it replays only events after N instead of from the first event."
+  - q: "Is a bank's double-entry ledger the same as event sourcing?"
+    a: "No. Most ledgers are append-only journals of postings in normal tables, with balances kept alongside. Event sourcing rebuilds an aggregate's whole state from its own event stream."
+  - q: "Do you need event sourcing to publish events to Kafka?"
+    a: "No. A normal database with the transactional outbox publishes events reliably. That is event-driven, not event-sourced."
 related:
   - architecture/cqrs
   - architecture/event-driven-outbox
   - architecture/ddd-tactical
+  - banking/double-entry-ledger
 sources:
-  - title: "Martin Fowler: Event Sourcing"
+  - title: "Martin Fowler: Event Sourcing (2005)"
     url: https://martinfowler.com/eaaDev/EventSourcing.html
+  - title: "Martin Fowler: What do you mean by Event-Driven? (2017)"
+    url: https://martinfowler.com/articles/201701-event-driven.html
+  - title: "Microsoft Azure Architecture Center: Event Sourcing pattern"
+    url: https://learn.microsoft.com/en-us/azure/architecture/patterns/event-sourcing
+  - title: "Chris Richardson: Event sourcing (microservices.io)"
+    url: https://microservices.io/patterns/data/event-sourcing.html
 ---
 
 ## TL;DR
-**Event Sourcing** stores **every state change as an append-only event** (`OrderCreated`, `ItemAdded`, `OrderPaid`) instead of overwriting rows in place. **Projections** build queryable read tables from the stream, **snapshots** speed up long replays—and for 90% of apps, it's overkill compared to a normal DB + audit log.
+**Event sourcing** stores **every state change as an append-only event** instead of overwriting rows.
+Current state comes from **replaying** events; **projections** build query tables; **snapshots** speed up long replays.
+It is powerful and hard to undo. A normal database plus an audit table or ledger is enough for most systems.
 
-## Why it exists
-Traditional `UPDATE orders SET status = 'cancelled'` erases *how* and *why* state changed. In domains where the full history *is* the business (banking ledgers, accounting, git, collaborative editing, strict compliance), an immutable event log gives you a built-in audit trail, time-travel debugging, and the ability to build new read projections retroactively.
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Event sourcing** | A persistence pattern that saves every change to application state as an event in sequence, so that state can be rebuilt and history is never lost | Fowler, *Event Sourcing* (2005) |
+| **Event store** | An append-only database of events keyed by stream and version, so that writes are ordered and never edited | Azure Architecture Center, Event Sourcing pattern |
+| **Projection** | A read model built by processing events, so that queries do not replay streams | Azure Architecture Center |
+| **Snapshot** | A saved copy of an aggregate's state at one version, so that loading replays only later events | microservices.io, *Event sourcing* |
+| **Upcaster** | Code that converts an old event version to the current shape on read, so that old events stay usable | Common term; see Azure pattern, "Issues and considerations" |
+
+Not the same: **event-driven** (publishing events) does not require **event sourcing** (storing state as events). See Fowler, *What do you mean by Event-Driven?*
+
+## Example first: an account rebuilt from events
+
+Instead of storing `balance = 150.00`, the store keeps `[Opened, Deposited(200.00), Withdrawn(50.00)]`. Loading the account folds them in order.
+
+```java
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.UUID;
+
+// Events: facts in past tense, never changed after they are written.
+sealed interface AccountEvent permits Opened, Deposited, Withdrawn {}
+record Opened(UUID accountId) implements AccountEvent {}
+record Deposited(BigDecimal amount) implements AccountEvent {}
+record Withdrawn(BigDecimal amount) implements AccountEvent {}
+
+// State is derived: fold the events from first to last.
+record AccountState(UUID id, BigDecimal balance, long version) {
+    static AccountState replay(List<AccountEvent> events) {
+        AccountState s = new AccountState(null, BigDecimal.ZERO, 0);
+        for (AccountEvent e : events) s = s.apply(e);
+        return s;
+    }
+
+    AccountState apply(AccountEvent e) {
+        return switch (e) {
+            case Opened o -> new AccountState(o.accountId(), BigDecimal.ZERO, version + 1);
+            case Deposited d -> new AccountState(id, balance.add(d.amount()), version + 1);
+            case Withdrawn w -> new AccountState(id, balance.subtract(w.amount()), version + 1);
+        };
+    }
+
+    // A command checks the rule on current state and returns the new event; it does not mutate.
+    Withdrawn withdraw(BigDecimal amount) {
+        if (balance.compareTo(amount) < 0) throw new IllegalStateException("overdraft not allowed");
+        return new Withdrawn(amount);
+    }
+}
+
+interface EventStore {
+    List<AccountEvent> load(UUID streamId);
+    // Fails if another writer appended after expectedVersion (optimistic concurrency).
+    void append(UUID streamId, long expectedVersion, AccountEvent event);
+}
+```
+
+The sealed interface lets the `switch` cover every event type without a `default`, so adding a new event forces you to handle it.
 
 ## Mental model
-Instead of storing `balance = 150`, you store `[Deposited(200), Withdrawn(50)]` and fold them (`reduce`) to compute `150`:
-- **Event Store:** append-only log keyed by `(stream_id, version)` with optimistic concurrency (`expected_version`).
-- **Projection:** background worker that turns events into normal SQL tables for fast `SELECT` queries (pairs with CQRS).
-- **Snapshot:** checkpoint of folded state at event `#1000` so replaying `#1001..#1020` stays fast.
+
+- **Event store:** append-only log keyed by `(stream_id, version)`, with a unique constraint so two writers cannot both append version 4.
+- **Projection:** a worker turns events into normal SQL tables for fast `SELECT` (this is [CQRS](/docs/architecture/cqrs)).
+- **Snapshot:** state saved at version 1000, so a load replays only 1001 onward.
 
 <Diagram
   id="event-sourcing-overview"
-  ariaLabel="Append-only Event Store feeds both Aggregate Replay with Snapshots and Read Projections"
-  caption="Writes append events; Aggregates replay from snapshots while Projections build query tables."
+  ariaLabel="Append-only event store feeds both aggregate replay with snapshots and read projections"
+  caption="Writes append events; aggregates replay from snapshots while projections build query tables."
   nodes={[
-    { id: 'cmd', label: 'Command', subtitle: 'PlaceOrder', icon: 'gateway', category: 'edge', rank: 0, order: 0 },
+    { id: 'cmd', label: 'Command', subtitle: 'Withdraw', icon: 'gateway', category: 'edge', rank: 0, order: 0 },
     { id: 'store', label: 'Event Store', subtitle: 'Append-only log', icon: 'db', category: 'data', rank: 1, order: 0 },
     { id: 'snap', label: 'Snapshot + Fold', subtitle: 'Rebuild state', icon: 'service', category: 'service', rank: 2, order: 0 },
     { id: 'proj', label: 'Read Projection', subtitle: 'SQL query table', icon: 'interface', category: 'abstraction', rank: 2, order: 1 },
@@ -56,69 +123,106 @@ Instead of storing `balance = 150`, you store `[Deposited(200), Withdrawn(50)]` 
   ]}
 />
 
-## Do it
-Folding an Order's current state from its event stream in TypeScript:
+## Banks and event sourcing: a common mix-up
 
-```ts
-// TypeScript 7.0.2
-type OrderEvent =
-  | { type: 'OrderCreated'; orderId: string }
-  | { type: 'ItemAdded'; priceCents: number; qty: number }
-  | { type: 'OrderPlaced' };
+A bank's [double-entry ledger](/docs/banking/double-entry-ledger) is append-only too: postings are never edited, and mistakes are fixed with reversal entries. But most ledgers are **journals in normal tables**, with the balance stored and updated in the same transaction. That gives audit and history without event sourcing. Event sourcing goes further: the account's **whole state** exists only as its event stream.
 
-interface OrderState {
-  id: string;
-  totalCents: number;
-  status: 'draft' | 'placed';
-}
+## When to use / when not to use
 
-export function foldOrder(events: OrderEvent[]): OrderState {
-  return events.reduce<OrderState>(
-    (state, evt) => {
-      switch (evt.type) {
-        case 'OrderCreated':
-          return { ...state, id: evt.orderId };
-        case 'ItemAdded':
-          return { ...state, totalCents: state.totalCents + evt.priceCents * evt.qty };
-        case 'OrderPlaced':
-          return { ...state, status: 'placed' };
-      }
-    },
-    { id: '', totalCents: 0, status: 'draft' },
-  );
-}
-```
+**Use it when:**
+- The history **is** the product: you must answer "what did we know at 10:00 on 3 March?" for any object.
+- You need new read models from old history (for example a new fraud view over past events).
+- The team has done it before, or has time to learn it.
+
+**Do not use it when:**
+- An `audit_log` table or an append-only ledger already answers the audit question.
+- The app is mostly CRUD, or reporting needs ad-hoc SQL over current state.
+- You cannot invest in versioning events, rebuilding projections and handling personal-data deletion.
+
+<MyTake>
+Most systems I have seen are better served by a normal database plus an audit table or ledger. I would choose event sourcing only for one bounded context where history is the core value, not for the whole system.
+</MyTake>
 
 ## Gotchas (when it's a trap)
-- **Eventual consistency everywhere:** you cannot run `SELECT * FROM orders WHERE email = ?` against an event stream without maintaining a separate projection.
-- **Event schema evolution:** old events live forever—renaming or splitting fields requires **upcasters** that translate v1 events to v2 on every read.
-- **GDPR / PII deletion:** deleting a user's personal data conflicts with an "immutable" append-only log (requires **crypto-shredding**—encrypting PII per user and deleting the key).
-- **Confusing Event Sourcing with Event-Driven:** you can publish domain events (via Transactional Outbox) **without** Event Sourcing your database!
+- **Queries need projections:** you cannot run `SELECT … WHERE phone = ?` against a stream; you maintain a read model and accept lag.
+- **Event schema evolution:** old events live forever. Renaming or splitting fields needs upcasters on every read.
+- **Personal data deletion:** deleting a customer's data conflicts with an immutable log. A common fix is crypto-shredding: encrypt personal data per customer and delete the key.
+- **Event-driven is not event-sourced:** publish events with the [transactional outbox](/docs/architecture/event-driven-outbox) without changing how you store state.
 
 ## Production checklist
-- [ ] Confirm you actually need full historical state reconstruction (not just a standard `audit_logs` table)
-- [ ] Enforce optimistic concurrency (`expected_version`) on every stream append
-- [ ] Version every event schema and write unit-tested upcasters before changing event shapes
-- [ ] Keep PII out of events—or encrypt it per subject key (crypto-shredding) for deletion compliance
+- [ ] Confirm you need full state history, not just an audit table or ledger
+- [ ] Enforce optimistic concurrency (`expectedVersion`) on every append
+- [ ] Version every event type; unit-test upcasters before changing event shapes
+- [ ] Keep personal data out of events, or encrypt it per customer for deletion
+- [ ] Practise rebuilding every projection from scratch
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Event sourcing stores every change as an immutable event, and current state is rebuilt by replaying them, as Fowler describes. It gives full history, time travel and new read models from old data. For an account, the stream is opened, deposited 200, withdrew 50, and the balance is a fold; reads come from projections, so it pairs with CQRS. The costs are event versioning, projection lag, and deleting personal data from an immutable log. Most bank ledgers are append-only journals in normal tables, so I would use event sourcing only where history itself is the core need."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Save events instead of rows." | "Events are the source of truth; tables are projections that can be rebuilt. Appends use optimistic concurrency per stream." |
+| "Banks use event sourcing for ledgers." | "Ledgers are append-only, but most are double-entry journals with stored balances, not event-sourced aggregates." |
+| "It gives an audit log for free." | "It gives history, at the cost of versioning, projections and personal-data deletion. An audit table is often enough." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do two concurrent withdrawals not overdraw? | Both read version 3; the store accepts only one append of version 4; the other retries on fresh state. |
+| How do you change an event's shape? | Add a new version, keep old ones readable with an upcaster, never edit stored events. |
+| How do you fix a wrong event? | Append a correcting event (like a reversal entry), never delete or edit. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A product owner wants event sourcing for the whole new mobile-banking backend "because regulators want audit". Features: login, profile, transfers, bill pay, notifications, statements.
+
+1. What do you recommend?
+2. How do you meet the audit need?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Not for the whole system. Login, profile and notifications are CRUD. Transfers and bill pay need correctness and history, but an append-only double-entry ledger plus an outbox gives that with normal tables. Consider event sourcing later only for one context where history is the product, such as a loan's life cycle with many state changes.
+2. An append-only `audit_log` row (who, what, when, before/after) written in the same transaction as each change, an immutable ledger with reversal entries, and retention rules. That answers "who changed what and when" without event-sourcing every table.
+
+**Say it:** "Audit is a requirement; event sourcing is one costly way to meet it. A ledger plus an audit table in the same transaction meets it for most of the system."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
-    question: "In Event Sourcing, what is the purpose of a Snapshot?",
+    question: "In event sourcing, what is the purpose of a snapshot?",
     options: [
-      { label: "To cache an Aggregate's folded state at version N so future loads don't have to replay thousands of historical events from version 1", description: "Snapshots are a pure performance optimization; the Event Store remains the source of truth.", correct: true },
-      { label: "To replace the Event Store and delete old events", description: "Snapshots optimize reads; the event stream stays intact." },
-      { label: "To serve SQL JOIN queries for the UI", description: "UI queries are served by Read Projections, not Aggregate Snapshots." }
+      { label: "To save an aggregate's state at version N so loads don't replay every event from version 1", description: "Right. Snapshots are a performance optimization; the event store stays the source of truth.", correct: true },
+      { label: "To replace the event store and delete old events", description: "Wrong. Snapshots speed up reads; the event stream stays intact." },
+      { label: "To serve SQL JOIN queries for the UI", description: "Wrong. UI queries are served by read projections, not aggregate snapshots." }
     ]
   },
   {
-    question: "Your team wants to publish OrderPlaced to Kafka when orders are placed. Do you need Event Sourcing?",
+    question: "Your team wants to publish TransferCompleted to Kafka. Do you need event sourcing?",
     options: [
-      { label: "No—use a normal relational database with the Transactional Outbox pattern", description: "Event-Driven Architecture (publishing events) does not require Event Sourcing (storing state as events).", correct: true },
-      { label: "Yes—Kafka requires Event Sourcing in Postgres", description: "Kafka works with any producer, including a standard Outbox relay." }
+      { label: "No; use a normal database with the transactional outbox", description: "Right. Publishing events (event-driven) does not require storing state as events (event-sourced).", correct: true },
+      { label: "Yes; Kafka requires an event-sourced database", description: "Wrong. Kafka accepts events from any producer, including an outbox relay." },
+      { label: "Yes; otherwise events could be lost", description: "Wrong. The outbox writes the event in the same transaction as the change, so it is not lost." }
+    ]
+  },
+  {
+    question: "Two requests withdraw from the same event-sourced account at the same time, both based on version 3. What should happen?",
+    options: [
+      { label: "The store accepts only one append at version 4; the other fails and retries on fresh state", description: "Right. Optimistic concurrency on (stream, version) stops lost updates and overdrafts.", correct: true },
+      { label: "Both append, and a nightly job fixes the balance", description: "Wrong. The account could go overdrawn, and a later fix does not undo money already paid out." },
+      { label: "The second event overwrites the first", description: "Wrong. Events are never overwritten in an append-only store." }
     ]
   }
 ]} />
 
 ## Sources
-- [Martin Fowler: Event Sourcing](https://martinfowler.com/eaaDev/EventSourcing.html)
+- [Martin Fowler: Event Sourcing (2005)](https://martinfowler.com/eaaDev/EventSourcing.html)
+- [Martin Fowler: What do you mean by "Event-Driven"? (2017)](https://martinfowler.com/articles/201701-event-driven.html)
+- [Microsoft Azure Architecture Center: Event Sourcing pattern](https://learn.microsoft.com/en-us/azure/architecture/patterns/event-sourcing)
+- [Chris Richardson: Event sourcing](https://microservices.io/patterns/data/event-sourcing.html)

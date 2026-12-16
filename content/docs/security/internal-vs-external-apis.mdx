@@ -1,44 +1,70 @@
 ---
 title: Securing Internal vs External APIs
-description: Why "it's internal" is not an authentication mechanism—pair edge gateways, per-identity quotas, and WAFs with internal mTLS, workload identity, and per-route authz.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Why "it's internal" is not authentication. Protect the edge with a gateway and per-client limits, and inner calls with mTLS, scoped tokens and route checks.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: note
 type: explanation
 level: intermediate
-tags: [security, zero-trust, mtls, api-gateway, spiffe, authz]
-tested_with:
-  owasp_api_top10: "2023"
+tags: [security, zero-trust, mtls, api-gateway, spiffe, authz, interview]
 cards:
-  - q: "Why is relying solely on a VPC or firewall ('internal network') dangerous for microservice-to-microservice calls?"
-    a: "If a single internet-facing pod is compromised via a dependency vulnerability, an unauthenticated internal mesh allows unrestricted lateral movement to sensitive endpoints."
-  - q: "What is the core principle of Zero Trust for internal APIs?"
-    a: "Every call carries a verifiable cryptographic identity (workload mTLS cert + scoped token), and every callee authenticates and authorizes it regardless of network location."
-  - q: "Why should external API rate limiting be keyed on authenticated identity (client/partner ID) rather than IP address alone?"
-    a: "Corporate partners and mobile users often share NAT gateways, so IP-based limits either block legitimate traffic or fail to stop distributed abuse."
-  - q: "What is the difference between coarse OAuth scopes at an API gateway and object-level authorization in the service?"
-    a: "Gateway scopes check capability (e.g. orders:read), while the service must still verify ownership/tenant predicates (WHERE tenant_id = ?) to prevent BOLA/IDOR."
+  - q: "Why is 'it's inside our VPC' not enough for service-to-service calls?"
+    a: "If one internet-facing pod is compromised, an unauthenticated internal network lets the attacker call every internal endpoint."
+  - q: "What is the core idea of zero trust for internal APIs?"
+    a: "Every call carries a verifiable identity (workload certificate and scoped token), and every callee authenticates and authorizes it, wherever it comes from."
+  - q: "What does mTLS add over normal TLS?"
+    a: "The client also presents a certificate, so the server knows which workload is calling, not only that the line is encrypted."
+  - q: "Gateway scope check vs service check?"
+    a: "The gateway checks capability (ledger.post); the service must still check the object (this account, this tenant) to stop BOLA."
 related:
-  - security/authn-vs-authz
   - security/sso-architecture-keycloak
+  - spring/security-filter-chain
+  - spring/object-level-authorization
   - security/rate-limiting
 sources:
   - title: "NIST SP 800-207: Zero Trust Architecture"
     url: https://csrc.nist.gov/pubs/sp/800/207/final
-  - title: "OWASP API Security Top 10"
+  - title: "RFC 8446: TLS 1.3 (client certificate authentication)"
+    url: https://www.rfc-editor.org/rfc/rfc8446
+  - title: "RFC 8705: OAuth 2.0 Mutual-TLS Client Authentication and Certificate-Bound Access Tokens"
+    url: https://www.rfc-editor.org/rfc/rfc8705
+  - title: "OWASP API Security Top 10 (2023)"
     url: https://owasp.org/API-Security/
+  - title: "SPIFFE concepts"
+    url: https://spiffe.io/docs/latest/spiffe-about/spiffe-concepts/
   - title: "software-engineering: Securing Internal vs External APIs (author's notes)"
     url: https://github.com/limme-learning/software-engineering/blob/main/04-security-and-authentication/07-securing-internal-vs-external-apis.md
 ---
 
 ## TL;DR
-A network perimeter answers *where* a packet came from, not *who* sent it. Defend **external APIs** with a gateway, WAF, per-identity rate limits, and OAuth/mTLS; defend **internal APIs** with **mTLS workload identity**, **scoped tokens**, and **per-endpoint authorization** so one compromised pod cannot pivot across your mesh.
+A network tells you *where* a packet came from, not *who* sent it.
+**External APIs:** gateway, WAF, OAuth, per-client rate limits. **Internal APIs:** **mTLS workload identity**, **scoped tokens**, and **per-endpoint authorization**, so one hacked pod can't reach everything.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Zero trust** | A security model that grants no trust based on network location and checks every request, so that a breach inside the network doesn't spread | NIST SP 800-207 |
+| **mTLS (mutual TLS)** | A TLS connection where both sides present certificates, so that each side knows which workload it talks to | RFC 8446 (client authentication) |
+| **Workload identity** | A cryptographic identity given to a running service (for example a SPIFFE ID in an X.509 certificate), so that services authenticate without shared secrets | SPIFFE concepts |
+| **API gateway** | A proxy at the edge that routes, authenticates and limits API traffic, so that common checks run in one place | OWASP API Security Top 10 (context) |
+| **Certificate-bound token** | An access token tied to the client's mTLS certificate, so that a stolen token is useless without the private key | RFC 8705 |
+
+## Start with a bank example
+MiniBank's **transfer service** calls the internal **ledger service** to post entries. The ledger is "internal", so a developer wants to skip auth on `/internal/postings`. Suppose a PDF-parsing library in another pod has a remote-code bug. With no auth inside, that pod can post ledger entries directly: money created from nothing, with no actor in the audit log. With mTLS and a scoped token, the ledger only accepts the transfer service, and only for `ledger.post`.
+
+## How mTLS works, in four steps
+1. A private CA (or the mesh) gives each service a short-lived certificate with its identity.
+2. The client checks the server's certificate, as in normal TLS.
+3. The server asks for the client's certificate and checks it against the same CA.
+4. The server now knows **which workload** is calling and applies its rules. Certificates rotate automatically, often every few hours in a service mesh.
 
 ## Why it exists
-Teams frequently put strong OAuth, WAF, and rate limits on their public gateway while leaving internal service-to-service HTTP calls completely unauthenticated. The first RCE in an edge-adjacent pod (such as a file parser) then gets free access to internal admin and payment endpoints with zero audit actor.
+Teams often put strong OAuth, WAF and rate limits on the public gateway, and leave internal calls unauthenticated. The first remote-code bug in an edge pod then gets free access to internal admin and payment endpoints.
 
 ## Mental model
-**Two boundaries, zero implicit trust:**
+**Two boundaries, no implicit trust:**
+
 
 <Diagram
   id="internal-external-zero-trust"
@@ -66,6 +92,17 @@ Teams frequently put strong OAuth, WAF, and rate limits on their public gateway 
 | **Authorization** | Coarse scopes at gateway + object check in service | Default-deny mesh policy + per-route `@PreAuthorize`/guard |
 | **Abuse protection** | WAF, schema validation, per-identity rate limits | Circuit breakers, bulkheads, per-caller quotas |
 
+In Spring, an internal route still has its own rule. A Spring Security 7 excerpt for the ledger:
+
+```java title="LedgerSecurityConfig.java (excerpt)"
+        .authorizeHttpRequests(rules -> rules
+                .requestMatchers(HttpMethod.POST, "/internal/postings").hasAuthority("SCOPE_ledger.post")
+                .anyRequest().denyAll())
+        .oauth2ResourceServer(server -> server.jwt(Customizer.withDefaults()))
+```
+
+The token must also carry `aud: ledger-api`, and mTLS (at the mesh or the server) proves the caller is the transfer service. Full chain and 401/403 behaviour: [filter chain](/docs/spring/security-filter-chain).
+
 ## Gotchas
 - **Static API keys as sole auth:** Long-lived API keys without expiry or scopes leak into repos and logs; pair partner mTLS or OAuth client credentials instead.
 - **Checking auth only at the gateway:** If an internal service skips token/audience checks, any lateral call inside the cluster bypasses authorization.
@@ -76,6 +113,40 @@ Teams frequently put strong OAuth, WAF, and rate limits on their public gateway 
 - [ ] Require authentication and explicit authorization checks on every internal route, including admin/override endpoints.
 - [ ] Key external rate limits on authenticated client/partner ID rather than IP alone.
 - [ ] Write negative tests verifying 401 (missing/wrong audience), 403 (missing role), and 404/403 (cross-tenant access).
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Zero trust means no call is trusted because of where it comes from; every call proves who it is and is authorized. It matters because one compromised pod on a flat internal network can reach everything. In a bank, the ledger service only accepts the transfer service over mTLS, with a token scoped to ledger posting, and still checks the account itself. The trade-off is operations: a private CA or service mesh, certificate rotation, and more config to debug."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Internal APIs are behind the firewall, so they are safe." | "The firewall says where, not who. Every internal call has a workload identity and a scoped token." |
+| "The gateway checks the token, so services don't need to." | "The gateway does coarse checks; each service checks audience, scope and object ownership itself." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| mTLS or tokens? | Both: mTLS says which service; the token says which user and what scope. |
+| Who issues the certificates? | A private CA, often run by the service mesh or SPIFFE/SPIRE, with short lifetimes. |
+| What about partners? | OAuth Client Credentials with mTLS or `private_key_jwt`, per-partner limits, and certificate-bound tokens where risk is high. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A partner fintech calls a bank's `GET /partner/v1/accounts/{id}/balance` with a static API key in a header. Rate limits are per IP. Two partners share a cloud NAT. List the problems and your design.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Static API key**: no expiry, no scope, leaks in logs. Use OAuth **Client Credentials** with mTLS or `private_key_jwt`.
+2. **Per-IP limits**: partners behind one NAT block each other. Limit **per client id**.
+3. **No object check**: the partner may read any account id. Check the customer gave this partner consent for this account (BOLA); a stranger's id gets **404**.
+
+**Say it:** "I'd replace the key with Client Credentials over mTLS, limit per partner, and check consent per account, so one partner can't read another bank customer's balance."
+
+</details>
 
 ## Check yourself
 
@@ -95,6 +166,14 @@ Teams frequently put strong OAuth, WAF, and rate limits on their public gateway 
         { label: "Broken Object Level Authorization (BOLA), where Partner A requests Partner B's order ID", description: "The target service must enforce tenant/ownership predicates in its data query.", correct: true },
         { label: "Missing TLS on the public edge", description: "The gateway terminates public TLS." },
         { label: "Expired JWT signatures", description: "The gateway validates token signature and expiration." },
+      ],
+    },
+    {
+      question: "Earlier topic: the transfer service calls the ledger on behalf of a customer. Which way of getting a token keeps the customer in the ledger's audit log?",
+      options: [
+        { label: "Token Exchange (RFC 8693) for aud ledger-api", description: "The new token keeps the customer's sub but is narrowed to the ledger.", correct: true },
+        { label: "Client Credentials", description: "The token names only the transfer service, so the customer is lost." },
+        { label: "Forward the customer's original token", description: "It has the wrong audience and too much scope." },
       ],
     },
   ]}

@@ -1,19 +1,21 @@
 ---
 title: Compliance Engineering (PCI DSS, GDPR, SOC 2)
-description: Engineering overview (not legal advice) of how PCI DSS, GDPR, and SOC 2 translate into concrete architecture—scope reduction, crypto-shredding, and automated pipeline evidence.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: How PCI DSS v4.0.1, GDPR and SOC 2 turn into code and architecture, with tokenization, crypto-shredding and CI evidence. Not legal advice.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: note
 type: explanation
 level: intermediate
-tags: [security, compliance, pci-dss, gdpr, soc2, architecture]
+tags: [security, compliance, pci-dss, gdpr, soc2, architecture, banking, java, interview]
 tested_with:
-  pci_dss: "4.0.1 (overview)"
+  java: "25 (compiled only)"
 cards:
   - q: "What is the single highest-leverage architectural move for PCI DSS compliance?"
     a: "Scope reduction via tokenization at the edge so raw card numbers (PANs) never enter your application services, databases, or logs."
-  - q: "How does crypto-shredding resolve the tension between GDPR right-to-erasure and immutable audit logs?"
-    a: "Encrypt personal data with a per-subject key and store only a subject reference + hash in immutable logs; erasing the subject's encryption key renders all copies unreadable without mutating append-only logs."
+  - q: "Is an unkeyed SHA-256 hash of a customer's phone number anonymous under GDPR?"
+    a: "No. Phone numbers are few enough to hash them all and match, so the hash is pseudonymised personal data, still in GDPR scope (Recital 26)."
+  - q: "May you store the CVV after a card payment is authorised?"
+    a: "No. CVV is sensitive authentication data (SAD); PCI DSS forbids keeping it after authorisation, even encrypted."
   - q: "Why is 'anonymized' production data in UAT (with only names removed) still a GDPR risk?"
     a: "If individuals remain identifiable via postcode, birth date, or salary, it is pseudonymized personal data—not truly anonymous—and stays in scope for GDPR."
   - q: "How should teams produce SOC 2 Type II evidence without manual spreadsheet chases?"
@@ -22,9 +24,13 @@ related:
   - security/secrets-management
   - security/supply-chain
   - architecture/schema-migrations
+  - banking/regulation-for-developers
+  - security/asvs-5-overview
 sources:
   - title: "PCI Security Standards Council: PCI DSS Overview"
     url: https://www.pcisecuritystandards.org/standards/pci-dss/
+  - title: "PCI SSC blog: e-commerce requirements 6.4.3 and 11.6.1, effective 31 March 2025 (v4.0.1)"
+    url: https://blog.pcisecuritystandards.org/coffee-with-the-council-podcast-guidance-for-pci-dss-e-commerce-requirements-effective-after-31-march-2025
   - title: "EUR-Lex: General Data Protection Regulation (GDPR Art. 17)"
     url: https://eur-lex.europa.eu/eli/reg/2016/679/oj
   - title: "AICPA: SOC 2 Trust Services Criteria"
@@ -34,7 +40,64 @@ sources:
 ---
 
 ## TL;DR
-*Engineering overview, not legal advice.* Compliance obligations attach to **data** and **controls**. Shrink **PCI DSS** scope by tokenizing card data at the edge, satisfy **GDPR** erasure with **crypto-shredding** and synthetic test data, and automate **SOC 2** evidence directly in your CI/CD pipeline.
+*Engineering overview, not legal advice.* Shrink **PCI DSS** scope by tokenizing cards so PANs never reach your services.
+For **GDPR**, a hash of personal data is still personal data: log opaque IDs and use **crypto-shredding** for erasure.
+Produce **SOC 2** evidence from CI on every release.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **PAN** | The primary account number printed on a card, which defines cardholder data, so that anything storing it is in PCI scope | PCI DSS v4.0.1 glossary |
+| **SAD** | Sensitive authentication data (CVV, full track, PIN block), which must not be kept after authorisation, so that stolen data can't make new payments | PCI DSS v4.0.1, Req 3.3 |
+| **CDE** | The cardholder data environment: people, processes and systems that store, process or send card data, plus anything connected, so that scope is clear | PCI DSS v4.0.1 glossary |
+| **Tokenization** | A replacement of the PAN with a value that has no use outside the token vault, so that your services can leave the CDE | PCI SSC tokenization guidance |
+| **Pseudonymisation** | A processing step after which data needs extra, separately kept information to identify a person, so that risk is lower; the data stays personal data | GDPR Art. 4(5), Recital 26 |
+| **Crypto-shredding** | An erasure technique that encrypts each person's data with their own key and deletes the key, so that every copy becomes unreadable at once | Engineering practice (not a legal term) |
+
+Not the same as: **anonymous data**. Only data that can no longer identify anyone, by any reasonable means, is outside GDPR.
+
+## In a bank: the bug, then the fix
+A card-payment service logs each request "for support":
+
+```java
+// ❌ Vulnerable: full card number and CVV go into the logs
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+record CardPayment(String customerPhone, String pan, String cvv, long amountCents) {}
+
+class PaymentLogUnsafe {
+    private static final Logger log = LoggerFactory.getLogger(PaymentLogUnsafe.class);
+
+    void received(CardPayment p) {
+        log.info("Payment received {}", p);
+    }
+}
+```
+
+The record's `toString` writes the PAN, the CVV and the phone number into every log store and backup. That pulls the whole logging stack into the CDE, breaks the "no SAD after authorisation" rule, and copies personal data where erasure is hard.
+
+**The fix:** the card never reaches this service (the payment provider's hosted fields return a token), and the log holds only opaque IDs.
+
+```java title="PaymentLog.java"
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+record TokenizedPayment(UUID customerId, String cardToken, String last4, long amountCents) {}
+
+class PaymentLog {
+    private static final Logger log = LoggerFactory.getLogger(PaymentLog.class);
+
+    void received(TokenizedPayment p) {
+        log.info("Payment received customer={} card=****{} amount={}", p.customerId(), p.last4(), p.amountCents());
+    }
+}
+```
+
+The customer UUID is still pseudonymised personal data, but it is meaningless without the customer table, and erasing or crypto-shredding that row covers the logs too.
+**Don't** swap the phone for `sha256(phone)`: there are few enough phone numbers to hash them all and match. If you need a stable reference to an email or phone, use a keyed HMAC with the key in a secret manager.
 
 ## Why it exists
 Treating compliance as an annual spreadsheet exercise fails during audits: raw PII leaks into debug logs, immutable audit trails conflict with deletion requests, and 90-day CI logs expire before auditors ask for Q1 release approvals. Building controls into architecture makes compliance automatic.
@@ -55,7 +118,7 @@ Minimize where sensitive data can exist, and separate **event evidence** from **
   edges={[
     { from: 'client', to: 'vault', label: 'PAN' },
     { from: 'vault', to: 'app', label: 'tok_xxx' },
-    { from: 'app', to: 'logs', label: 'ref + hash' },
+    { from: 'app', to: 'logs', label: 'opaque ID' },
   ]}
 />
 
@@ -63,9 +126,28 @@ Minimize where sensitive data can exist, and separate **event evidence** from **
 
 | Standard | Core engineering demand | Architectural pattern |
 |---|---|---|
-| **PCI DSS 4.x** | Protect cardholder data (PAN); prevent log leaks & client-side script tampering | Tokenize at PSP/edge; never store or log PANs; inventory & SRI-check payment scripts |
+| **PCI DSS v4.0.1** | Protect cardholder data (PAN); prevent log leaks & client-side script tampering | Tokenize at PSP/edge; never store or log PANs; inventory & SRI-check payment scripts |
 | **GDPR** | Data minimization, purpose limitation, and timely erasure (Art. 17) | Store PII in one place; use **synthetic data** in non-prod; use **crypto-shredding** for backups/logs |
 | **SOC 2** | Prove security & change controls operated continuously over time | Enforce branch protection + 1+ review; emit immutable CI evidence bundles keyed by digest |
+
+**Version check (2026-12-16):** PCI DSS **v4.0.1** is the only active version; v4.0 retired at the end of 2024. The future-dated v4.0.1 requirements became mandatory on **31 March 2025**.
+The PCI SSC has asked for comments on the next revision; check the PCI SSC site for a newer version before you quote one.
+
+### PCI DSS v4.0.1 requirements a developer touches
+
+| Req | In plain words | What you build |
+|---|---|---|
+| 3.3 | No SAD (CVV, PIN, track) after authorisation | Never persist or log CVV, even encrypted |
+| 3.4 / 3.5 | Mask PAN when shown; unreadable when stored | Show at most first 6 / last 4; tokenize or encrypt |
+| 3.6 / 3.7 | Manage the keys that protect PAN | KMS or HSM, rotation, split roles |
+| 4.2 | Strong crypto for PAN on open networks | Strong TLS (1.2 or later in practice) wherever card data moves |
+| 6.4.3 / 11.6.1 | Payment-page scripts authorised, checked, and watched for changes | Script inventory, SRI or CSP, change alerts |
+| 8.4.2 / 10 | MFA into the CDE; log and review access | MFA for admins; central audit logs |
+
+Only 6.4.3, 11.6.1 and the 31 March 2025 date were re-checked against a PCI SSC source for this page. Confirm the other numbers in the standard.
+
+### GDPR: erasure vs audit logs
+Art. 17 gives a right to erasure, but Art. 17(3)(b) allows keeping data when a legal obligation requires it. Banks must keep transaction records for anti-money-laundering rules, so "delete" often means "restrict and delete after the retention period". Ask your DPO which rule wins for each field.
 
 ## Gotchas
 - **Debug logging full domain objects:** A single `JSON.stringify(paymentAttempt)` in an error handler can copy millions of sensitive fields into log aggregators and cold backups. Redact at the serializer level.
@@ -74,9 +156,48 @@ Minimize where sensitive data can exist, and separate **event evidence** from **
 
 ## Production checklist
 - [ ] Keep raw payment card numbers (PANs) out of application databases, queues, and logs via edge tokenization.
-- [ ] Never put raw PII into immutable audit log payloads—log a subject ID and payload hash instead.
+- [ ] Never put PII into immutable audit log payloads: log an opaque subject ID (or a keyed HMAC), never a plain hash of email or phone.
 - [ ] Use generated synthetic datasets in dev/staging/CI instead of production database dumps.
 - [ ] Emit PR approval, test, and SBOM/scan evidence automatically in CI on every production release.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Compliance engineering is turning rules like PCI DSS v4.0.1 and GDPR into design choices and evidence, not spreadsheets. The biggest lever is scope: if card numbers never enter our services, most PCI requirements don't apply to them. In a card-payment service, the provider's hosted fields return a token, logs hold only an opaque customer ID and last four digits, and CVV is never stored. The trade-off is dependence on the payment provider, and GDPR erasure still meets legal retention rules, so some data is restricted rather than deleted."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "We hash personal data, so it's anonymous." | "An unkeyed hash of a phone is reversible by brute force. It's pseudonymised, still in scope." |
+| "We encrypt card numbers in the DB." | "Encryption still leaves us in scope. Tokenization keeps PANs out of our systems." |
+| "SOC 2 is an audit once a year." | "Type II covers a period, so CI produces the evidence on every release." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Which PCI DSS version applies now? | v4.0.1; the future-dated requirements have been mandatory since 31 March 2025. |
+| What's in a SOC 2 Type I vs Type II report? | Type I: controls are designed well at one date. Type II: they worked over a period. |
+| Erasure request, but AML rules say keep records for years? | Restrict use, keep what the law requires, delete the rest; document the legal basis. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A support tool stores `{phone, sha256(phone), pan_last4, cvv, reason}` for each card dispute, in an append-only table kept for 7 years.
+
+1. Which field breaks PCI DSS, and why?
+2. Which field is falsely "anonymous"?
+3. Redesign the row.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. `cvv`: SAD must not be kept after authorisation, encrypted or not.
+2. `sha256(phone)`: phone numbers can all be hashed and matched, so it is pseudonymised personal data.
+3. `{customer_id (opaque UUID), card_token, pan_last4, reason}`. Personal data stays in the customer table, where erasure or crypto-shredding happens; the 7-year retention needs a legal basis.
+
+**Say it:** "Remove what's forbidden, replace what identifies people with IDs, and keep personal data in one place you can erase."
+
+</details>
 
 ## Check yourself
 
@@ -91,11 +212,19 @@ Minimize where sensitive data can exist, and separate **event evidence** from **
       ],
     },
     {
-      question: "Why should audit logs store a subject ID and action hash rather than full PII payloads?",
+      question: "An audit log stores sha256(email) instead of the email, and the team says it's now outside GDPR. Are they right?",
       options: [
-        { label: "It keeps immutable audit logs intact when a user exercises a GDPR erasure request", description: "Deleting the user's PII record (or encryption key) does not require rewriting append-only audit logs.", correct: true },
-        { label: "JSON does not support strings", description: "JSON supports strings; the issue is immutability vs erasure." },
-        { label: "It disables SOC 2 logging", description: "Logging subject references and hashes still satisfies audit traceability." },
+        { label: "No: an unkeyed hash of an email can be matched by hashing known emails, so it is still personal data", description: "Log an opaque subject ID, or a keyed HMAC, and keep personal data where you can erase it.", correct: true },
+        { label: "Yes: SHA-256 can't be reversed", description: "It can't be inverted, but guessing and comparing works for emails and phones." },
+        { label: "Yes, if the log is append-only", description: "Immutability makes erasure harder; it doesn't change whether data is personal." },
+      ],
+    },
+    {
+      question: "A payment API stores the CVV encrypted with AES-256 so recurring payments are easier. Is that allowed under PCI DSS v4.0.1?",
+      options: [
+        { label: "No: CVV is SAD and must not be kept after authorisation, encrypted or not", description: "Use the provider's token or network tokens for recurring payments.", correct: true },
+        { label: "Yes: strong encryption makes any storage fine", description: "Encryption is allowed for PAN, not for SAD after authorisation." },
+        { label: "Yes, if the key is in an HSM", description: "Key storage doesn't change the ban on keeping SAD." },
       ],
     },
   ]}

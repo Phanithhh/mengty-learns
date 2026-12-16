@@ -1,44 +1,61 @@
 ---
 title: "Rate Limiting & Brute-Force Protection"
-description: Token bucket vs fixed/sliding windows, edge vs app enforcement, rate-limit keys, and returning 429 Too Many Requests with Retry-After.
-updated: "2026-11-26"
-verified: "2026-11-26"
+description: Token bucket vs fixed and sliding windows, edge vs app limits, which key to limit on, and how a bank API answers 429 Too Many Requests with Retry-After.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: concept
 type: explanation
 level: intermediate
-tags: [security, rate-limiting, availability, api, asvs]
+tags: [security, rate-limiting, availability, api, asvs, interview]
 tested_with:
-  asvs: "5.0.0 (V2, V6, V15)"
-  rfc: "RFC 9110 (429 / Retry-After)"
+  java: "25 (compiled, not run)"
 cards:
-  - q: "Why does a Fixed Window rate limiter suffer from boundary bursts?"
-    a: "A client can send the full limit at 00:59 and another full limit at 01:01, effectively doubling the rate across the window boundary."
-  - q: "How does Token Bucket differ from Sliding Window?"
-    a: "Token Bucket refills tokens at a steady rate up to a burst capacity (allowing controlled short bursts), while Sliding Window smooths counts across a rolling time window."
-  - q: "Why should rate limiting run at both the edge and the application layer?"
-    a: "The edge absorbs volumetric IP floods cheaply before hitting app servers, while the app layer enforces user/account/action-specific limits (such as login or password reset)."
-  - q: "What HTTP status code and header should a rate-limited response return?"
-    a: "HTTP 429 Too Many Requests with a Retry-After header (seconds or HTTP-date) telling clients when to retry."
+  - q: "Why does a fixed window limiter allow boundary bursts?"
+    a: "A client can send the full limit at 00:59 and again at 01:01: double the rate across the boundary."
+  - q: "Token bucket vs sliding window?"
+    a: "Token bucket refills at a steady rate up to a burst size, so short bursts pass. Sliding window counts over a rolling period, so the rate stays smooth."
+  - q: "Which status code and header does a rate-limited response use, and where are they defined?"
+    a: "429 Too Many Requests (RFC 6585) with Retry-After (RFC 9110 §10.2.3)."
+  - q: "What key should an OTP-verify endpoint be limited on?"
+    a: "The account or transaction it protects (plus IP), not IP alone, because attackers rotate IPs."
 related:
   - security/passwords
+  - security/internal-vs-external-apis
   - security/owasp-top-10
+  - banking/step-up-authentication
 sources:
+  - title: "RFC 6585: Additional HTTP Status Codes (429 Too Many Requests)"
+    url: https://www.rfc-editor.org/rfc/rfc6585#section-4
   - title: "RFC 9110: HTTP Semantics (Retry-After)"
     url: https://www.rfc-editor.org/rfc/rfc9110#section-10.2.3
-  - title: "RFC 6585: Additional HTTP Status Codes (429 Too Many Requests)"
-    url: https://www.rfc-editor.org/rfc/rfc6585
-  - title: "OWASP ASVS 5.0: V6 Authentication & V15 Secure Coding and Architecture"
-    url: https://github.com/OWASP/ASVS
+  - title: "OWASP API Security Top 10 2023: API4 Unrestricted Resource Consumption"
+    url: https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/
+  - title: "OWASP ASVS 5.0.0 (V2 business logic, V6 authentication)"
+    url: https://github.com/OWASP/ASVS/tree/master/5.0/en
   - title: "OWASP Denial of Service Cheat Sheet"
     url: https://cheatsheetseries.owasp.org/cheatsheets/Denial_of_Service_Cheat_Sheet.html
 ---
 
 ## TL;DR
-**Rate limiting** caps request rates per key (**IP**, **user ID**, **API token**, or **email**) to stop brute force, credential stuffing, and resource exhaustion. Use **Token Bucket** for controlled bursts or **Sliding Window** for smooth limits, enforce coarse limits at the **edge** and business limits in the **app**, and return **`429 Too Many Requests`** with **`Retry-After`**.
+**Rate limiting** caps requests per key (IP, user, client, account) to stop brute force, OTP guessing and resource exhaustion.
+Coarse limits at the **edge**, business limits in the **app**. Answer **`429 Too Many Requests`** (RFC 6585) with **`Retry-After`** (RFC 9110).
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Rate limiting** | A control that caps how many requests a key may make in a period, so that one caller can't exhaust a resource or guess secrets | OWASP API4:2023 |
+| **Token bucket** | A rate-limit algorithm that refills tokens at a steady rate up to a capacity and spends one per request, so that short bursts pass but the average stays capped | Common algorithm (no single standard) |
+| **Sliding window** | A rate-limit algorithm that counts requests over a rolling period, so that there is no burst at window edges | Common algorithm |
+| **429 Too Many Requests** | An HTTP status code that says the client sent too many requests in a given time, so that it should slow down | RFC 6585 §4 |
+| **Retry-After** | An HTTP response header that says how long to wait, so that clients back off instead of retrying in a loop | RFC 9110 §10.2.3 |
+
+## Start with a bank example
+To approve a 2,000 USD transfer, MiniBank sends a 6-digit OTP. There are 1,000,000 codes. Without a limit, a script tries them all in minutes. The bank limits OTP checks to **5 per transaction**, then cancels the challenge; logins get **10 per account per 15 minutes**, with growing delays. Each refused call gets `429` and `Retry-After`. These numbers are examples; the bank's risk team sets the real ones. Step-up itself is on [step-up authentication](/docs/banking/step-up-authentication).
 
 ## Intent
 <Intent>
-Pick the right rate-limiting algorithm and key, place enforcement at both the edge and application layers, and signal backoff cleanly with `429` + `Retry-After`.
+Pick the right algorithm and key, enforce limits at both the edge and the app, and signal backoff cleanly with `429` + `Retry-After`.
 </Intent>
 
 ## Problem
@@ -94,39 +111,59 @@ A **Token Bucket** is a coffee punch card that automatically gains 1 stamp every
     { edge: 'store->limiter', title: '3. Tokens remaining: 4', text: 'Bucket has tokens left, so Redis returns allowed=true.', kind: 'response' },
     { edge: 'limiter->api', title: '4. Forward to App Handler', text: 'Limiter forwards the request to the application login handler.' },
     { edge: 'api->limiter', title: '5. Handler returns 200', text: 'App processes the login and returns the response.', kind: 'response' },
-    { edge: 'limiter->client', title: '6. Client receives 200 OK', text: 'Client gets 200 OK plus RateLimit headers.', kind: 'response' },
+    { edge: 'limiter->client', title: '6. Client receives 200 OK', text: 'Client gets 200 OK.', kind: 'response' },
     { edge: 'store->limiter', title: '7. Empty bucket (0 tokens)', text: 'On a burst past capacity, Redis returns allowed=false and retryAfter=12s.', kind: 'error', label: 'Empty' },
     { edge: 'limiter->client', title: '8. Return 429 + Retry-After', text: 'Limiter short-circuits with HTTP 429 and Retry-After: 12.', kind: 'error', label: '429' },
   ]}
 />
 
-## Code
-An in-memory token bucket (suitable for single-instance demos; use atomic Redis Lua scripts in multi-instance production):
+## Code: a token bucket in Java
+One bucket per key, in memory. Good for one instance or a test; with several instances, keep the counter in Redis (atomic script) or use a library such as Bucket4j, or your gateway's limiter.
 
-```ts
-// SAFE: token bucket with explicit capacity, refill rate, and Retry-After calculation
-type Bucket = { tokens: number; updatedAt: number };
-const buckets = new Map<string, Bucket>();
+```java title="TokenBucket.java"
+import java.time.Clock;
 
-export function checkTokenBucket(
-  key: string,
-  capacity = 5,
-  refillPerSec = 0.5,
-  now = Date.now(),
-): { allowed: boolean; retryAfterSec: number } {
-  const b = buckets.get(key) ?? { tokens: capacity, updatedAt: now };
-  const elapsedSec = Math.max(0, (now - b.updatedAt) / 1000);
-  const tokens = Math.min(capacity, b.tokens + elapsedSec * refillPerSec);
+final class TokenBucket {
+    private final double capacity;
+    private final double refillPerSecond;
+    private final Clock clock;
+    private double tokens;
+    private long updatedAtMillis;
 
-  if (tokens < 1) {
-    buckets.set(key, { tokens, updatedAt: now });
-    return { allowed: false, retryAfterSec: Math.ceil((1 - tokens) / refillPerSec) };
-  }
+    TokenBucket(double capacity, double refillPerSecond, Clock clock) {
+        this.capacity = capacity;
+        this.refillPerSecond = refillPerSecond;
+        this.clock = clock;
+        this.tokens = capacity;
+        this.updatedAtMillis = clock.millis();
+    }
 
-  buckets.set(key, { tokens: tokens - 1, updatedAt: now });
-  return { allowed: true, retryAfterSec: 0 };
+    /** Returns 0 if the request may pass, otherwise the seconds to wait. */
+    synchronized long tryConsume() {
+        long now = clock.millis();
+        tokens = Math.min(capacity, tokens + (now - updatedAtMillis) / 1000.0 * refillPerSecond);
+        updatedAtMillis = now;
+        if (tokens >= 1) {
+            tokens -= 1;
+            return 0;
+        }
+        return (long) Math.ceil((1 - tokens) / refillPerSecond);
+    }
 }
 ```
+
+The controller turns a refusal into the right answer:
+
+```java title="LoginController.java (excerpt)"
+        long waitSeconds = buckets.forKey(ip + ":" + username).tryConsume();
+        if (waitSeconds > 0) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .header(HttpHeaders.RETRY_AFTER, Long.toString(waitSeconds))
+                    .build();
+        }
+```
+
+Inject the `Clock` so tests can move time forward instead of sleeping.
 
 ## When to use / when to avoid
 <Checklist
@@ -185,6 +222,41 @@ export function checkTokenBucket(
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Rate limiting caps how many requests a key can make in a period, so nobody can guess secrets or exhaust resources. I usually use a token bucket, which lets short bursts through but caps the average. In a bank, OTP checks get a few tries per transaction and logins are limited per account and IP, and a refusal is 429 with Retry-After. The trade-off: with many instances the counter must be shared, in Redis or at the gateway, and you must decide what happens if that store is down."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Limit each IP to 100 requests a minute." | "Pick the key by what you protect: account or transaction for OTP, client id for partners, IP only at the edge." |
+| "Return 403 when they go over." | "429 with Retry-After; 403 means the caller isn't allowed at all." |
+| "Keep a counter in a HashMap." | "Fine for one instance; shared atomic counters (Redis or gateway) for a cluster." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Fail open or closed if Redis is down? | For login and OTP, closed (or a strict local limit). For read-only browsing, maybe open with an alert. |
+| How is this different from lockout? | A limit slows guessing and recovers on its own; a lockout can be abused to block real users. |
+| Where are 429 and Retry-After defined? | 429 in RFC 6585; Retry-After in RFC 9110. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A bank's `POST /api/v1/otp/verify` is limited to 100 requests per minute per IP. A fraud analyst reports a successful OTP guess from many IPs. Explain the gap and fix it.
+
+<details>
+<summary>Show a model answer</summary>
+
+- The limit is keyed on **IP**. The attacker spread guesses over many IPs, so no single IP hit the limit.
+- **Fix:** limit on the **transaction (challenge id)**: at most 5 tries, then cancel the challenge and send a new code. Add a per-account limit and an alert on many failures.
+- Refusals return **429** with `Retry-After`; a cancelled challenge returns a clear error and needs a new OTP.
+
+**Say it:** "Limit on what you protect. A 6-digit OTP has a million values, so it gets five tries per challenge, whatever IP they come from."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
@@ -198,15 +270,24 @@ export function checkTokenBucket(
   {
     question: "Which HTTP status code and header tell a rate-limited client to back off and when to try again?",
     options: [
-      { label: "429 Too Many Requests with Retry-After", description: "Defined in RFC 6585 and RFC 9110 for rate-limiting backoff.", correct: true },
+      { label: "429 Too Many Requests with Retry-After", description: "429 is defined in RFC 6585; Retry-After in RFC 9110.", correct: true },
       { label: "401 Unauthorized with WWW-Authenticate", description: "401 indicates missing or invalid authentication." },
       { label: "500 Internal Server Error with Cache-Control", description: "500 signals an unexpected server failure." }
+    ]
+  },
+  {
+    question: "Earlier topic: a customer fails login 10 times. Per NIST SP 800-63B-4 and good practice, what should happen?",
+    options: [
+      { label: "Slow further tries (rate limit, growing delay) and alert; don't lock the account forever", description: "NIST caps consecutive failures at 100; below that, delays beat hard lockouts.", correct: true },
+      { label: "Delete the account", description: "That punishes the real customer for an attacker's actions." },
+      { label: "Nothing, because passwords are hashed with Argon2id", description: "Hashing protects stored passwords, not online guessing." }
     ]
   }
 ]} />
 
 ## Sources
-- [RFC 9110: HTTP Semantics (Retry-After)](https://www.rfc-editor.org/rfc/rfc9110#section-10.2.3)
-- [RFC 6585: Additional HTTP Status Codes](https://www.rfc-editor.org/rfc/rfc6585)
-- [OWASP ASVS 5.0 (GitHub)](https://github.com/OWASP/ASVS)
+- [RFC 6585: 429 Too Many Requests](https://www.rfc-editor.org/rfc/rfc6585#section-4)
+- [RFC 9110: Retry-After](https://www.rfc-editor.org/rfc/rfc9110#section-10.2.3)
+- [OWASP API4:2023 Unrestricted Resource Consumption](https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/)
+- [OWASP ASVS 5.0.0 chapters](https://github.com/OWASP/ASVS/tree/master/5.0/en)
 - [OWASP Denial of Service Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Denial_of_Service_Cheat_Sheet.html)

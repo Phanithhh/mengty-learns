@@ -1,101 +1,126 @@
 ---
-title: Database Indexing & EXPLAIN ANALYZE
-description: Understand B-tree indexes, composite column order, covering indexes with INCLUDE, write amplification trade-offs, and how to read PostgreSQL EXPLAIN ANALYZE.
-updated: "2026-11-27"
-verified: "2026-11-27"
+title: Database Indexing (B-tree, Composite, Covering)
+description: How a B-tree index works, how to order composite columns, when PostgreSQL 18 can skip-scan, covering indexes, and what every index costs on writes.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: concept
 type: explanation
 level: intermediate
-tags: [architecture, database, postgresql, indexing, performance, sql]
+tags: [architecture, database, postgresql, indexing, performance, sql, interview]
 tested_with:
-  postgresql: "19.x (docs)"
+  postgresql: "18.7 (postgres:18-alpine)"
 cards:
-  - q: "In a composite B-tree index on (a, b), which queries can use the index efficiently?"
-    a: "Queries filtering on (a) alone or (a, b) together; a query filtering only on (b) generally cannot use the leftmost prefix of (a, b)."
-  - q: "In what order should columns appear in a composite index for a query with both equality (=) and range (<, >) filters?"
-    a: "Put equality columns first and the range column after them, so the index narrows to a single contiguous range."
-  - q: "What is a covering index (INCLUDE) in PostgreSQL and why does it help?"
-    a: "It stores extra non-key payload columns in the index leaf pages so PostgreSQL can satisfy SELECT queries with an Index Only Scan, skipping heap table fetches when pages are all-visible."
-  - q: "Why can adding too many indexes hurt write performance?"
-    a: "Every INSERT, UPDATE, and DELETE must update every affected index, increasing write I/O, WAL volume, and blocking PostgreSQL HOT (Heap-Only Tuple) updates."
-  - q: "What is the key difference between EXPLAIN and EXPLAIN ANALYZE in PostgreSQL?"
-    a: "EXPLAIN only estimates the plan and cost without running the query; EXPLAIN ANALYZE actually executes the query and reports real row counts, loops, and execution times."
+  - q: "Which queries can seek directly into a B-tree index on (account_id, created_at)?"
+    a: "Filters on account_id, or on account_id plus created_at. A filter on created_at alone usually can't; PG 18+ may skip-scan if account_id has few distinct values."
+  - q: "For a query with both = and range filters, in what order do you put the index columns?"
+    a: "Equality columns first, the range or ORDER BY column last, so matching rows form one contiguous range in the index."
+  - q: "What does INCLUDE add to a PostgreSQL B-tree index?"
+    a: "Extra payload columns in the leaf pages, so the query can be answered by an Index Only Scan without visiting the table."
+  - q: "Why does every extra index slow down writes?"
+    a: "Each INSERT and DELETE must change every index, and an UPDATE of an indexed column blocks HOT updates. More WAL, more I/O."
 related:
+  - sql/reading-explain
+  - sql/keyset-pagination
+  - architecture/database-partitioning
   - architecture/caching-redis
-  - architecture/api-design
 sources:
-  - title: "PostgreSQL Docs: Index Types (B-Tree)"
+  - title: "PostgreSQL 19 docs: Index types (B-tree)"
     url: https://www.postgresql.org/docs/current/indexes-types.html
-  - title: "PostgreSQL Docs: Multicolumn Indexes"
+  - title: "PostgreSQL 19 docs: Multicolumn indexes (skip scan)"
     url: https://www.postgresql.org/docs/current/indexes-multicolumn.html
-  - title: "PostgreSQL Docs: Index-Only Scans and Covering Indexes"
+  - title: "PostgreSQL 19 docs: Index-only scans and covering indexes"
     url: https://www.postgresql.org/docs/current/indexes-index-only-scans.html
-  - title: "PostgreSQL Docs: Using EXPLAIN"
-    url: https://www.postgresql.org/docs/current/using-explain.html
+  - title: "PostgreSQL 19 docs: Heap-only tuples (HOT)"
+    url: https://www.postgresql.org/docs/current/storage-hot.html
+  - title: "PostgreSQL 18 release notes"
+    url: https://www.postgresql.org/docs/release/18.0/
 ---
 
 ## TL;DR
-A **B-tree index** turns `O(N)` full-table scans into `O(log N)` lookups and sorted range scans. Order composite index columns with **equality filters first, range filters last**, use **`INCLUDE`** for covering Index-Only Scans, and verify every query with **`EXPLAIN (ANALYZE, BUFFERS)`**—because every unused index slows down writes.
+A **B-tree index** keeps keys sorted, so PostgreSQL finds a few rows in `O(log N)` instead of reading the whole table.
+In a composite index put **equality columns first, range last**; add **`INCLUDE`** for index-only scans.
+Every index costs write time, so prove it helps with `EXPLAIN ANALYZE`.
 
-## Intent
-<Intent>
-Design B-tree and covering indexes that match your real query predicates, understand when the planner still chooses a sequential scan, and measure index impact with `EXPLAIN (ANALYZE, BUFFERS)`.
-</Intent>
+## Key terms
 
-## Problem
-Without indexes, PostgreSQL must read every 8 KB heap page in a table (`Seq Scan`) to find matching rows. Developers often react by indexing every column individually—only to discover that write throughput drops, disk usage balloons, and multi-column `WHERE` + `ORDER BY` queries still run slowly because column order didn't match the query.
+Definitions follow the PostgreSQL 19 docs (current). Every plan on this page ran on PostgreSQL 18.7.
+
+| Term | Definition | Source |
+|---|---|---|
+| **B-tree index** | An index that stores keys in sorted order in a balanced tree of pages, so that `=`, range and `ORDER BY` queries reach their rows without scanning the table | [PG: Index types](https://www.postgresql.org/docs/current/indexes-types.html) |
+| **Composite index** | A B-tree index on several columns, sorted by the first column, then the second, so that queries on the leading columns read one contiguous range | [PG: Multicolumn indexes](https://www.postgresql.org/docs/current/indexes-multicolumn.html) |
+| **Skip scan** | A B-tree scan (PostgreSQL 18+) that runs one search per distinct value of a leading column the query doesn't filter, so that a later column can still use the index | [PG: Multicolumn indexes](https://www.postgresql.org/docs/current/indexes-multicolumn.html) |
+| **Covering index** | An index that holds every column a query needs, often through `INCLUDE`, so that the query can skip the table (an index-only scan) | [PG: Index-only scans](https://www.postgresql.org/docs/current/indexes-index-only-scans.html) |
+| **HOT update** | An update that writes the new row version on the same page with no new index entries, so that updates of non-indexed columns stay cheap | [PG: HOT](https://www.postgresql.org/docs/current/storage-hot.html) |
+
+Not the same as: a **primary key** is a constraint; PostgreSQL enforces it *with* a unique B-tree index.
+
+## Problem: the account statement
+A bank's `ledger` table has 1 million rows. The mobile app asks for one account's last 20 entries:
+
+```sql
+SELECT id, amount, created_at FROM ledger
+WHERE account_id = 42 ORDER BY created_at DESC LIMIT 20;
+```
+
+With no index, PostgreSQL reads every page of the table, then sorts. One index on `(account_id, created_at)` turns it into a short walk to account 42's newest entries, already in order. The fix is one line; picking the **right column order** is the skill.
 
 ## Solution
 
 ### 1. B-tree basics
-PostgreSQL's default index (`CREATE INDEX ...`) is a **B-tree** (balanced search tree). Keys are stored in sorted order across internal branch pages and leaf pages, which hold pointers (TIDs) to the table's heap tuples. Because keys are sorted, B-trees accelerate `=`, `<`, `<=`, `>`, `>=`, `BETWEEN`, `IS NULL`, and `ORDER BY` without an extra sort step.
+The default `CREATE INDEX` makes a B-tree. Keys are sorted across branch and leaf pages; each leaf entry points to a row in the table (the heap). Because keys are sorted, a B-tree serves `=`, `<`, `>`, `BETWEEN`, `IS NULL` and `ORDER BY` without a separate sort.
 
-### 2. Composite index column order
-A multicolumn B-tree index on `(org_id, status, created_at)` is sorted first by `org_id`, then `status`, then `created_at`:
-- **Leftmost prefix rule:** Queries filtering on `(org_id)` or `(org_id, status)` can seek directly into the tree. A query filtering only on `created_at` cannot use the tree's top-level ordering.
-- **Equality before range:** Put `=` predicates first (`org_id`, `status`) and range predicates (`created_at >= ...`) or `ORDER BY` columns last. Once a range condition is hit, subsequent columns in the index are no longer contiguous.
+### 2. Composite column order
+An index on `(account_id, status, created_at)` is sorted by `account_id`, then `status`, then `created_at`.
+- **Leading columns:** filters on `account_id`, or `account_id` and `status`, seek straight to their rows.
+- **Equality before range:** put `=` columns first and the range or `ORDER BY` column last. After the first range column, later columns are no longer in one contiguous block.
+- **Filter on a later column only:** usually the index can't help. **PostgreSQL 18+ can skip-scan** when the leading column has few distinct values: it runs one search per value.
+
+We tested this on 1 million rows, querying `created_at` alone:
+
+| Index | Leading column's distinct values | Plan |
+|---|---|---|
+| `(branch_id, created_at)` | 5 | Index Only Scan, `Index Searches: 7` |
+| `(account_id, created_at)` | 100,000 | Parallel Seq Scan |
+
+So don't design for skip scan. Give a hot query an index that starts with its equality columns.
 
 ### 3. Covering indexes (`INCLUDE`)
-If a hot query runs `SELECT total_cents FROM orders WHERE org_id = $1 AND status = 'paid'`, a standard index on `(org_id, status)` still visits the heap table to read `total_cents`. Adding `INCLUDE (total_cents)` stores `total_cents` in the index leaf pages, enabling an **Index Only Scan** (provided the visibility map marks those pages all-visible).
+`SELECT amount FROM ledger WHERE account_id = 42 AND status = 'posted'` with an index on `(account_id, status)` still visits the table to read `amount`. Add `INCLUDE (amount)` and, after `VACUUM`, we got `Index Only Scan ... Heap Fetches: 0`. `INCLUDE` columns are payload only: they don't sort and don't count for uniqueness.
 
-### 4. When an index HURTS writes
-Every index is a separate data structure on disk and in shared buffers:
-- Every `INSERT` and `DELETE` must update **all** indexes on the table.
-- An `UPDATE` that modifies an indexed column prevents PostgreSQL **HOT (Heap-Only Tuple)** updates, forcing new index entries and extra `VACUUM` work.
-- More indexes mean more **WAL (Write-Ahead Log)** bytes and higher replication/checkpoint load.
+### 4. What an index costs
+- Every `INSERT` and `DELETE` updates **every** index on the table.
+- An `UPDATE` of an indexed column can't be a **HOT** update, so it adds index entries and `VACUUM` work.
+- More indexes mean more WAL, so more replication traffic.
 
-### 5. Reading `EXPLAIN (ANALYZE, BUFFERS)`
-Always pass `ANALYZE` and `BUFFERS` on a non-prod or safe `SELECT` (wrap mutations in `BEGIN; EXPLAIN ANALYZE ...; ROLLBACK;`):
-- **`actual time=0.04..0.12 rows=12 loops=1`**: Real startup time, total time in ms, actual row count, and loop multiplier.
-- **Estimated vs actual rows**: Huge mismatches (e.g., `rows=1` estimated vs `rows=50000` actual) indicate stale statistics (`ANALYZE table;`).
-- **`Buffers: shared hit=... read=...`**: `hit` means served from PostgreSQL's shared buffer cache; `read` means fetched from OS cache or disk.
+How to read the plans (cost, actual rows, buffers, `Index Searches`) is its own lesson: [reading EXPLAIN](/docs/sql/reading-explain).
 
 ## Real-world analogy
 <Analogy>
-A table without an index is a 1,000-page textbook with no index at the back—to find every mention of "B-tree", you flip through all 1,000 pages (`Seq Scan`). A composite index `(chapter, topic)` is a sorted back-of-book index, and a covering index (`INCLUDE`) puts the one-line definition right next to the page number so you don't even have to flip to the chapter.
+A phone book sorted by (surname, first name) finds "Sok, Dara" fast. Finding everyone named "Dara" means reading the whole book, unless there are only a few surnames: then you can check each surname's section in turn. That's a skip scan.
 </Analogy>
 
 ## ▶ Flow: watch it work
 <Flow
   id="database-indexing"
-  title="Query Planner: Index Scan vs Sequential Scan"
+  title="Query planner: index scan vs sequential scan"
   variants={[
     {
       id: 'index-scan',
       label: 'Index Scan (selective)',
       nodes: [
-        { id: 'app', label: 'API Query', subtitle: 'WHERE org_id = $1', icon: 'pod', category: 'service', rank: 0, order: 0 },
+        { id: 'app', label: 'API Query', subtitle: 'WHERE account_id = $1', icon: 'pod', category: 'service', rank: 0, order: 0 },
         { id: 'planner', label: 'Query Planner', subtitle: 'Checks stats & cost', icon: 'gateway', category: 'edge', rank: 1, order: 0 },
         { id: 'btree', label: 'B-Tree Index', subtitle: 'O(log N) key lookup', icon: 'interface', category: 'abstraction', rank: 2, order: 0 },
         { id: 'heap', label: 'Heap Table', subtitle: 'Fetches matching rows', icon: 'db', category: 'data', rank: 3, order: 0 },
       ],
       steps: [
-        { edge: 'app->planner', title: 'Send parameterized query', text: 'Postgres receives SELECT ... WHERE org_id = $1 AND status = $2.', label: 'SQL' },
-        { edge: 'planner->btree', title: 'Planner picks Index Scan', text: 'Statistics show few rows match; B-tree is cheaper than scanning the table.', label: 'Index Scan' },
-        { edge: 'btree->heap', title: 'Follow matching TIDs', text: 'B-tree returns tuple pointers (TIDs) to fetch full columns from heap pages.', label: 'TIDs' },
-        { edge: 'heap->btree', title: 'Return heap tuples', text: 'Heap pages return only the matching row versions for those TIDs.', kind: 'response', label: 'Rows' },
-        { edge: 'btree->planner', title: 'Pass filtered rows up', text: 'Executor receives matching rows without reading unrelated table pages.', kind: 'response', label: 'Filtered' },
-        { edge: 'planner->app', title: 'Return fast result', text: 'Caller receives matching rows with minimal buffer reads.', kind: 'response', label: 'Result' },
+        { edge: 'app->planner', title: 'Send parameterized query', text: 'PostgreSQL receives SELECT ... WHERE account_id = $1 ORDER BY created_at DESC.', label: 'SQL' },
+        { edge: 'planner->btree', title: 'Planner picks Index Scan', text: 'Statistics show few rows match; the B-tree is cheaper than reading the table.', label: 'Index Scan' },
+        { edge: 'btree->heap', title: 'Follow matching TIDs', text: 'The B-tree returns row pointers (TIDs) to fetch the other columns.', label: 'TIDs' },
+        { edge: 'heap->btree', title: 'Return heap tuples', text: 'The table returns only the matching rows.', kind: 'response', label: 'Rows' },
+        { edge: 'btree->planner', title: 'Pass rows up', text: 'The executor gets matching rows, already sorted.', kind: 'response', label: 'Filtered' },
+        { edge: 'planner->app', title: 'Return fast result', text: 'The caller gets 20 rows after a few page reads.', kind: 'response', label: 'Result' },
       ],
     },
     {
@@ -107,119 +132,161 @@ A table without an index is a 1,000-page textbook with no index at the back—to
         { id: 'heap', label: 'Heap Table', subtitle: 'Reads every 8 KB page', icon: 'db', category: 'data', rank: 2, order: 0, variant: 'problem' },
       ],
       steps: [
-        { edge: 'app->planner', title: 'Send unindexed filter', text: 'Query filters on a column with no usable index or very low selectivity.', label: 'SQL' },
-        { edge: 'planner->heap', title: 'Planner picks Seq Scan', text: 'Postgres reads every 8 KB heap page sequentially from start to finish.', label: 'Seq Scan' },
-        { edge: 'heap->planner', title: 'Filter rows in memory', text: 'Executor discards non-matching rows after paying full table I/O.', kind: 'response', label: 'Scanned' },
-        { edge: 'planner->app', title: 'Return slow result', text: 'Latency and buffer reads scale linearly with total table size.', kind: 'response', label: 'Result' },
+        { edge: 'app->planner', title: 'Send unindexed filter', text: 'The query filters on a column with no usable index.', label: 'SQL' },
+        { edge: 'planner->heap', title: 'Planner picks Seq Scan', text: 'PostgreSQL reads every 8 KB page of the table.', label: 'Seq Scan' },
+        { edge: 'heap->planner', title: 'Filter rows', text: 'The executor throws away non-matching rows after paying for all the I/O.', kind: 'response', label: 'Scanned' },
+        { edge: 'planner->app', title: 'Return slow result', text: 'Time grows with the size of the table.', kind: 'response', label: 'Result' },
       ],
     },
   ]}
 />
 
 ## Code
-Example composite covering index and `EXPLAIN (ANALYZE, BUFFERS)` check in PostgreSQL:
+The statement index, built without blocking writes (not run as shown; the test used a plain `CREATE INDEX`):
 
 ```sql
--- Composite index: equality columns (org_id, status) first, range/sort (created_at) last.
--- INCLUDE stores total_cents in leaf pages for Index-Only Scans (not run).
-CREATE INDEX CONCURRENTLY idx_orders_org_status_created
-  ON orders (org_id, status, created_at DESC)
-  INCLUDE (total_cents);
-
--- Inspect real execution time and buffer hits (not run)
-EXPLAIN (ANALYZE, BUFFERS)
-SELECT id, total_cents, created_at
-FROM orders
-WHERE org_id = 42
-  AND status = 'paid'
-  AND created_at >= NOW() - INTERVAL '7 days'
-ORDER BY created_at DESC
-LIMIT 20;
+-- Equality column first, sort column last; INCLUDE lets the query skip the table
+CREATE INDEX CONCURRENTLY ix_ledger_account_created
+  ON ledger (account_id, created_at DESC)
+  INCLUDE (amount);
 ```
 
+In Spring Data JPA you declare it on the entity so schema reviews see it, but the real index still comes from a Flyway migration ([Flyway migrations](/docs/spring/flyway-migrations)):
+
+```java title="LedgerEntry.java (excerpt)"
+@Entity
+@Table(name = "ledger",
+       indexes = @Index(name = "ix_ledger_account_created",
+                        columnList = "account_id, created_at DESC"))
+public class LedgerEntry { /* ... */ }
+```
+
+For "next page" queries, pair this index with [keyset pagination](/docs/sql/keyset-pagination).
+
 ## When you DON'T need this
-- **Tiny lookup tables (< ~1,000 rows):** A `Seq Scan` of one or two 8 KB pages in memory is already faster than traversing a B-tree and jumping to the heap—the planner will ignore your index anyway.
-- **Write-heavy append logs rarely queried by filter:** Indexing every column on a high-throughput event table can double write I/O for queries nobody runs.
-- **Cost / complexity trade-off:** Indexes speed up reads dramatically at the cost of extra disk space, RAM buffer pressure, and slower `INSERT`/`UPDATE`/`DELETE` operations.
+- **Tiny tables.** A table of one or two pages is faster to scan; the planner ignores the index.
+- **Write-heavy logs nobody filters.** Each index slows every insert.
+- **Low-selectivity columns alone**, such as `is_active` where 90% of rows are true.
 
 ## When to use / when to avoid
 <Checklist
   use={[
-    'Foreign keys, high-cardinality WHERE filters, and hot ORDER BY / cursor pagination columns.',
-    'Partial indexes (WHERE deleted_at IS NULL) when queries only ever read active rows.',
+    'Foreign keys, selective WHERE filters, and ORDER BY columns behind pagination.',
+    'Partial indexes (WHERE status = \'pending\') when queries only read a small subset.',
   ]}
   avoid={[
-    'Low-cardinality boolean columns on their own (e.g., is_active where 90% of rows are true).',
-    'Creating overlapping indexes like (a) when you already have (a, b).',
+    'Overlapping indexes such as (a) when you already have (a, b).',
+    'Relying on skip scan instead of a matching index for a hot query.',
   ]}
 />
 
 ## How to implement
 <Steps>
   <Step>
-    ### Capture the slow query
-    Find top time-consuming queries using `pg_stat_statements` or slow-query logs.
+    ### Find the slow query
+    Use `pg_stat_statements` or the slow-query log.
   </Step>
   <Step>
-    ### Run `EXPLAIN (ANALYZE, BUFFERS)`
-    Check whether the planner is doing a `Seq Scan` or reading thousands of buffers for a handful of rows.
+    ### Read its plan
+    `EXPLAIN (ANALYZE, BUFFERS)`: look for a Seq Scan or many buffers for few rows.
   </Step>
   <Step>
     ### Add the smallest matching index concurrently
-    Use `CREATE INDEX CONCURRENTLY` in production so writes are not blocked while the index builds, then re-run `EXPLAIN (ANALYZE, BUFFERS)`.
+    `CREATE INDEX CONCURRENTLY` in a migration, then check the plan again.
   </Step>
 </Steps>
 
 ## Pros / Cons
 <ProsCons
   pros={[
-    'Turns full-table scans into sub-millisecond O(log N) lookups and avoids expensive in-memory sorts.',
-    'Covering indexes (INCLUDE) satisfy hot queries from index leaf pages alone.',
+    'Turns full-table scans into a few page reads and removes sorts.',
+    'Covering indexes answer hot queries from the index alone.',
   ]}
   cons={[
-    'Every extra index slows down writes, increases WAL volume, and consumes disk and shared buffers.',
-    'Stale table statistics can still cause the planner to pick a suboptimal plan.',
+    'Every index slows writes and uses disk and memory.',
+    'Stale statistics can still lead the planner to a bad plan.',
   ]}
 />
 
 ## Relations
 <Relations
   items={[
-    {
-      name: 'Caching Strategies & Redis',
-      href: '/docs/architecture/caching-redis',
-      summary: 'Fix missing SQL indexes before adding a Redis cache in front of Postgres.',
-    },
-    {
-      name: 'HTTP API Design Reference',
-      href: '/docs/architecture/api-design',
-      summary: 'Cursor pagination relies on a composite index matching the sort key.',
-    },
+    { name: 'Reading EXPLAIN', href: '/docs/sql/reading-explain', summary: 'How to prove an index is used.' },
+    { name: 'Keyset pagination', href: '/docs/sql/keyset-pagination', summary: 'Pages that stay fast because they ride the index.' },
+    { name: 'Caching & Redis', href: '/docs/architecture/caching-redis', summary: 'Fix indexes before adding a cache.' },
   ]}
 />
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"An index is a sorted copy of some columns with pointers to the rows, so the database finds a few rows without scanning the table. For a statement query, `WHERE account_id = ? ORDER BY created_at DESC`, I'd index `(account_id, created_at)`: equality first, sort last, so it returns 20 rows already sorted. I check with `EXPLAIN ANALYZE`. The cost is slower writes, since every insert updates every index, so I don't add indexes no query uses."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Index every column in the WHERE clause." | "One composite index in the right order, equality then range. Separate single-column indexes are usually worse." |
+| "A query on the second column can never use the index." | "Usually not. PG 18+ can skip-scan if the first column has few values, but I wouldn't design for it." |
+| "More indexes, faster database." | "Faster reads, slower writes, more WAL. I drop indexes `pg_stat_user_indexes` shows unused." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Why would the planner ignore your index? | Too many rows match, statistics are stale, or a function wraps the column (`lower(email)` needs an expression index). |
+| What is an index-only scan? | The index holds every needed column and the page is all-visible, so the table isn't read. |
+| How do you add an index to a live table? | `CREATE INDEX CONCURRENTLY`: no write lock, but slower, and it can't run inside a transaction. |
+
+## Practice: solve it, then explain it
+
+**Problem.** The back office searches card transactions: `WHERE merchant_id = ? AND created_at >= ? AND created_at < ? AND status = 'declined'`. There are separate indexes on `created_at`, `merchant_id` and `status`. The query takes 2 seconds and inserts are getting slower.
+
+1. What index would you create, and in what column order?
+2. What would you do with the three old indexes?
+3. How do you prove it worked?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. `(merchant_id, status, created_at)`: the two equality columns first, the range column last. Matching rows then form one contiguous range.
+2. Check `pg_stat_user_indexes`. Drop indexes no other query uses; the lone `status` index is almost useless (few values). Fewer indexes speed up inserts.
+3. `EXPLAIN (ANALYZE, BUFFERS)` before and after: expect an Index Scan with far fewer buffers. Build it with `CREATE INDEX CONCURRENTLY` in a migration.
+
+**Say it:** "Three single-column indexes made the planner combine bitmaps and still read too much. One composite index, equality columns first and the date range last, reads only the matching block. I'd drop the unused ones to win back insert speed, and prove it with EXPLAIN ANALYZE."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
-    question: "You have an index on (org_id, created_at). Which query can use this index for an efficient Index Scan?",
+    question: "An index is on (account_id, created_at). Which query uses it best?",
     options: [
-      { label: "WHERE org_id = 42 AND created_at > '2026-01-01'", description: "It matches the leftmost column (org_id) with equality and then ranges on created_at.", correct: true },
-      { label: "WHERE created_at > '2026-01-01'", description: "Without org_id, the query skips the leftmost prefix of the composite B-tree." },
-      { label: "WHERE LOWER(org_id::text) = '42'", description: "Wrapping an indexed column in a function prevents using a plain B-tree index unless an expression index exists." }
+      { label: "WHERE account_id = 42 AND created_at > '2026-01-01'", description: "Equality on the leading column, then a range on the second: one contiguous range.", correct: true },
+      { label: "WHERE created_at > '2026-01-01'", description: "Without the leading column it usually can't seek; skip scan only helps when account_id has few values." },
+      { label: "WHERE account_id::text = '42'", description: "A cast or function on the column stops a plain B-tree from matching, unless an expression index exists." }
     ]
   },
   {
-    question: "What does INCLUDE (total_cents) add to a PostgreSQL B-tree index?",
+    question: "What does INCLUDE (amount) add to a B-tree index?",
     options: [
-      { label: "It stores total_cents in leaf pages so matching SELECT queries can use an Index Only Scan", description: "Non-key included columns avoid heap fetches without bloating internal B-tree branch pages.", correct: true },
-      { label: "It enforces a UNIQUE constraint on total_cents", description: "INCLUDE columns are payload only and are not part of uniqueness or sort keys." },
-      { label: "It disables write amplification on UPDATEs", description: "Updating total_cents still requires updating the index leaf entry." }
+      { label: "amount is stored in the leaf pages, so the query can use an Index Only Scan", description: "We saw Heap Fetches: 0 after VACUUM.", correct: true },
+      { label: "A unique constraint on amount", description: "INCLUDE columns are not part of uniqueness or sort order." },
+      { label: "Updates of amount become free", description: "Changing amount still changes the index entry." }
+    ]
+  },
+  {
+    question: "A statement page uses OFFSET 10000 LIMIT 20 on an indexed (account_id, created_at). Why is it still slow?",
+    options: [
+      { label: "The database still walks and throws away 10,000 rows before returning 20", description: "Keyset pagination (WHERE created_at < last_seen) seeks straight to the page.", correct: true },
+      { label: "OFFSET disables indexes", description: "The index is used; the problem is the rows it must skip." },
+      { label: "LIMIT forces a sequential scan", description: "LIMIT often makes the planner prefer the index." }
     ]
   }
 ]} />
 
 ## Sources
-- [PostgreSQL Docs: Index Types](https://www.postgresql.org/docs/current/indexes-types.html)
-- [PostgreSQL Docs: Multicolumn Indexes](https://www.postgresql.org/docs/current/indexes-multicolumn.html)
-- [PostgreSQL Docs: Index-Only Scans and Covering Indexes](https://www.postgresql.org/docs/current/indexes-index-only-scans.html)
-- [PostgreSQL Docs: Using EXPLAIN](https://www.postgresql.org/docs/current/using-explain.html)
+- [PostgreSQL docs: Index types](https://www.postgresql.org/docs/current/indexes-types.html)
+- [PostgreSQL docs: Multicolumn indexes](https://www.postgresql.org/docs/current/indexes-multicolumn.html)
+- [PostgreSQL docs: Index-only scans and covering indexes](https://www.postgresql.org/docs/current/indexes-index-only-scans.html)
+- [PostgreSQL docs: Heap-only tuples](https://www.postgresql.org/docs/current/storage-hot.html)
+- [PostgreSQL 18 release notes (skip scan)](https://www.postgresql.org/docs/release/18.0/)

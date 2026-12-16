@@ -1,49 +1,64 @@
 ---
 title: "Authentication vs Authorization (RBAC, ABAC, ReBAC & BOLA)"
-description: How authentication and authorization differ, how RBAC, ABAC, and ReBAC model permissions, and how to prevent Broken Object-Level Authorization (BOLA).
-updated: "2026-11-26"
-verified: "2026-11-26"
+description: How authentication and authorization differ, what 401, 403 and 404 mean, how RBAC, ABAC and ReBAC model permissions, and how a bank stops BOLA.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: concept
 type: explanation
 level: beginner
-tags: [security, authn, authz, rbac, abac, rebac, bola, asvs]
-tested_with:
-  asvs: "5.0.0 (V6, V8)"
-  owasp_top_10: "2025 (A01)"
+tags: [security, authn, authz, rbac, abac, rebac, bola, asvs, interview]
 cards:
-  - q: "What is the difference between authentication (AuthN) and authorization (AuthZ)?"
-    a: "Authentication verifies who the caller is (identity); authorization decides what that verified caller is allowed to do on a specific resource."
-  - q: "How do RBAC, ABAC, and ReBAC differ?"
-    a: "RBAC grants permissions by role (admin, editor), ABAC evaluates attributes of user/resource/environment (department, time), and ReBAC checks graph relationships (user owns or is a member of document)."
-  - q: "What is Broken Object-Level Authorization (BOLA)?"
-    a: "When an endpoint verifies authentication (and maybe role) but fails to check whether the caller owns or has access to the specific object ID in the request (e.g. /orders/999)."
-  - q: "What HTTP status codes distinguish failed authentication from failed authorization?"
-    a: "401 Unauthorized means missing or invalid authentication; 403 Forbidden means the caller is authenticated but lacks permission (or 404 to avoid leaking resource existence)."
+  - q: "AuthN vs AuthZ in one line each?"
+    a: "Authentication proves who the caller is. Authorization decides whether that known caller may do this action on this resource."
+  - q: "401, 403, 404: which one for which failure in MiniBank?"
+    a: "401: no valid token. 403: valid token, wrong role. 404: right role, but the account isn't yours (same as missing)."
+  - q: "How do RBAC, ABAC and ReBAC differ?"
+    a: "RBAC grants by role, ABAC evaluates attributes (amount, branch, time), ReBAC checks relationships (holder of this joint account)."
+  - q: "What is BOLA?"
+    a: "Broken Object Level Authorization: the API checks login and role, but not that the object id belongs to the caller. API1 in the OWASP API Security Top 10 (2023)."
 related:
+  - spring/security-filter-chain
+  - spring/object-level-authorization
   - security/owasp-top-10
-  - security/asvs-5-overview
   - security/sessions-vs-jwt
+  - banking/step-up-authentication
 sources:
-  - title: "OWASP ASVS 5.0: V8 Authorization"
-    url: https://github.com/OWASP/ASVS
+  - title: "OWASP ASVS 5.0.0: V6 Authentication and V8 Authorization"
+    url: https://github.com/OWASP/ASVS/tree/master/5.0/en
   - title: "OWASP Top 10:2025 A01 Broken Access Control"
     url: https://top10.owasp.org/2025/
   - title: "OWASP API Security Top 10: API1:2023 Broken Object Level Authorization"
     url: https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/
   - title: "OWASP Authorization Cheat Sheet"
     url: https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html
+  - title: "RFC 9110: 401 Unauthorized and 403 Forbidden"
+    url: https://www.rfc-editor.org/rfc/rfc9110#section-15.5.2
 ---
 
 ## TL;DR
-**Authentication (AuthN)** proves *who you are*; **Authorization (AuthZ)** decides *what you can touch*. Most real-world breaches in `A01:2025 Broken Access Control` happen when an API checks AuthN and route-level roles, but forgets **object-level ownership** (**BOLA**).
+**Authentication (AuthN)** proves *who you are*; **authorization (AuthZ)** decides *what you may touch*.
+Authorization has two levels: the **role** for the endpoint and the **owner** of the object.
+Most `A01:2025 Broken Access Control` bugs are a missing owner check (**BOLA**).
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Authentication** | A process that verifies the identity of a user or service, so that the system knows who is acting | NIST SP 800-63B-4; ASVS 5.0.0 V6 |
+| **Authorization** | A decision that allows or denies an authenticated caller an action on a resource, so that each caller only reaches what policy allows | ASVS 5.0.0 V8; OWASP Authorization Cheat Sheet |
+| **Function-level authorization** | An authorization check on the operation or role, so that only some callers may use an endpoint | OWASP API5:2023 |
+| **Object-level authorization** | An authorization check on one specific object, so that a caller may only act on objects they may use | OWASP API1:2023 |
+| **RBAC / ABAC / ReBAC** | Access-control models that decide by role, by attributes, or by relationships, so that the policy fits the domain | NIST RBAC model; OWASP Authorization Cheat Sheet |
+
+Not the same as: **401 vs 403**. RFC 9110: 401 means no valid credentials; 403 means "known, but refused".
 
 ## Intent
 <Intent>
-Separate identity verification from policy enforcement, choose between RBAC, ABAC, and ReBAC for your domain, and enforce deny-by-default object checks on every server handler.
+Separate identity checks from policy checks, choose RBAC, ABAC or ReBAC for your domain, and enforce deny-by-default object checks on every server endpoint.
 </Intent>
 
 ## Problem
-Teams often treat "logged in" as "allowed", or hide admin buttons in the frontend while leaving `/api/invoices/:id` open to any authenticated user who guesses another tenant's numeric ID. Without a clear boundary between AuthN and AuthZ, permission checks get scattered across controllers and silently missed on new endpoints.
+Dara and Sophea are both MiniBank customers. Dara calls `GET /api/v1/accounts/{id}/history` and changes the id to Sophea's account. Her token is valid (AuthN passes) and she has the `CUSTOMER` role (function-level AuthZ passes). Unless someone checks that the account is **hers**, she reads Sophea's history.
 
 <Diagram
   id="authn-authz-boundary"
@@ -88,39 +103,32 @@ At an airport, **AuthN** is passport control checking that your face matches you
   steps={[
     { edge: 'client->authn', title: '1. Send authenticated request', text: 'Client sends GET /orders/42 with a session cookie or bearer token.', label: 'GET /42' },
     { edge: 'authn->authz', title: '2. AuthN verifies principal', text: 'AuthN validates the credential and attaches principal { id: 7, role: "member" }.' },
-    { edge: 'authz->res', title: '3. Policy allows owner access', text: 'AuthZ verifies order #42 belongs to user 7 and forwards the scoped query.' },
+    { edge: 'authz->res', title: '3. Policy allows owner access', text: 'AuthZ checks order #42 belongs to user 7 and forwards the scoped query.' },
     { edge: 'res->authz', title: '4. Resource returns record', text: 'Database returns order #42 to the policy/service layer.', kind: 'response', label: 'Row' },
     { edge: 'authz->authn', title: '5. Return 200 OK upstream', text: 'Policy layer passes the authorized response back through the gateway.', kind: 'response' },
     { edge: 'authn->client', title: '6. Client receives 200 OK', text: 'Client receives the order payload.', kind: 'response', label: '200 OK' },
-    { edge: 'authz->authn', title: '7. Deny path: BOLA blocked', text: 'If user 7 requests /orders/99 (owned by user 12), AuthZ denies access.', kind: 'error', label: '403' },
-    { edge: 'authn->client', title: '8. Client receives 403', text: 'Gateway returns 403 Forbidden without touching order #99.', kind: 'error', label: '403' },
+    { edge: 'authz->authn', title: '7. Deny path: BOLA blocked', text: 'If user 7 requests /orders/99 (owned by user 12), AuthZ treats it as missing.', kind: 'error', label: '404' },
+    { edge: 'authn->client', title: '8. Client receives 404', text: 'The client gets 404 Not Found, the same as for a missing order.', kind: 'error', label: '404' },
   ]}
 />
 
-## Code
-Always pair authentication with an explicit object-level authorization check on the server:
+## Code: the three checks in Spring
+MiniBank shows each check on its own page; here is how they line up:
 
-```ts
-// UNSAFE: checks AuthN (user is logged in), but trusts :id without ownership check (BOLA)
-app.get('/api/orders/:id', requireAuth, async (req, res) => {
-  const order = await db.orders.findUnique({ where: { id: req.params.id } });
-  return res.json(order);
-});
+| Check | Where in Spring Security 7 | Fails with | Details |
+|---|---|---|---|
+| AuthN: valid token | `BearerTokenAuthenticationFilter` + `JwtDecoder` | **401** | [Filter chain](/docs/spring/security-filter-chain) |
+| Function-level AuthZ: role | `authorizeHttpRequests(... hasRole("CUSTOMER"))` | **403** | [Filter chain](/docs/spring/security-filter-chain) |
+| Object-level AuthZ: owner | Owner in the repository query | **404** | [Object-level authorization](/docs/spring/object-level-authorization) |
 
-// SAFE: scopes the lookup/policy check to the authenticated principal (ASVS V8)
-app.get('/api/orders/:id', requireAuth, async (req, res) => {
-  const order = await db.orders.findUnique({ where: { id: req.params.id } });
-  if (!order) return res.status(404).json({ error: 'Not found' });
+The owner check, in one line:
 
-  const isOwner = order.ownerId === req.user.id;
-  const isSupportAdmin = req.user.role === 'admin' && req.user.tenantId === order.tenantId;
-  if (!isOwner && !isSupportAdmin) {
-    return res.status(403).json({ error: 'Forbidden' });
-  }
-
-  return res.json(order);
-});
+```java title="AccountRepository.java (excerpt)"
+    @Query("select a.id from Account a where a.id = :id and a.owner.subject = :subject")
+    Optional<UUID> findOwnedId(UUID id, String subject);
 ```
+
+The `subject` comes from the verified token, never from the request body.
 
 ## When to use / when to avoid
 <Checklist
@@ -151,7 +159,7 @@ app.get('/api/orders/:id', requireAuth, async (req, res) => {
   </Step>
   <Step>
     ### Test negative paths
-    Write integration tests where User A requests User B's resource ID and assert `403` (or `404`).
+    Write integration tests where User A requests User B's resource ID and assert `404` (MiniBank) or `403`.
   </Step>
 </Steps>
 
@@ -183,6 +191,41 @@ app.get('/api/orders/:id', requireAuth, async (req, res) => {
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Authentication proves who the caller is; authorization decides whether that known caller may do this action on this object. Keeping them apart matters because most access bugs pass authentication and the role check but miss ownership. In MiniBank a bad token is 401, a wrong role is 403, and someone else's account is 404, because the owner is part of the query. The trade-off: object checks add a condition to every repository method, so I back them with two-user tests."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "AuthN is login, AuthZ is roles." | "AuthZ has two levels: function (role) and object (owner). Roles can't see which account is asked for." |
+| "401 and 403 are the same thing." | "401: no valid credentials, retry with a token. 403: known and refused. For other people's objects I use 404." |
+| "We use RBAC for everything." | "RBAC for job functions, ABAC for rules like transfer limits, ReBAC for joint accounts and delegates." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Where does the caller's identity come from? | The verified token's subject, never a body field or header the client sets. |
+| When does role explosion happen? | When every exception becomes a new role; move those rules to attributes (ABAC). |
+| Which ASVS chapters? | V6 Authentication, V8 Authorization. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A bank lets a teller approve transfers up to 10,000 USD, and a branch manager above that, only for their own branch. Which model (RBAC, ABAC, ReBAC) fits each part, and what does a teller from another branch get?
+
+<details>
+<summary>Show a model answer</summary>
+
+- "Teller" and "branch manager" are **roles** (RBAC).
+- "Up to 10,000 USD" and "own branch" are **attributes** of the user and the transfer (ABAC).
+- A teller from another branch has a valid role but fails the branch attribute: **403** (staff know the transfer exists, and the refusal is audited).
+
+**Say it:** "Roles give the job; attributes give the limits. I keep the role in the token and check amount and branch in the service, with a test for each boundary."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
@@ -200,11 +243,20 @@ app.get('/api/orders/:id', requireAuth, async (req, res) => {
       { label: "RBAC (Role-Based Access Control)", description: "Plain RBAC checks global roles rather than per-object relationships." },
       { label: "CORS (Cross-Origin Resource Sharing)", description: "CORS is a browser origin-sharing policy, not a server authorization model." }
     ]
+  },
+  {
+    question: "Earlier topic: in MiniBank, Sophea has a valid token and the CUSTOMER role and asks for Dara's account history. What does she get?",
+    options: [
+      { label: "404 Not Found", description: "The owner is part of the query, so someone else's account looks missing.", correct: true },
+      { label: "401 Unauthorized", description: "Her token is valid; 401 is for missing or bad credentials." },
+      { label: "403 Forbidden", description: "403 would confirm the account exists; MiniBank avoids that for customers." }
+    ]
   }
 ]} />
 
 ## Sources
-- [OWASP ASVS 5.0 (GitHub)](https://github.com/OWASP/ASVS)
+- [OWASP ASVS 5.0.0 chapters (GitHub)](https://github.com/OWASP/ASVS/tree/master/5.0/en)
 - [OWASP Top 10:2025](https://top10.owasp.org/2025/)
 - [OWASP API1:2023 Broken Object Level Authorization](https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/)
 - [OWASP Authorization Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html)
+- [RFC 9110: 401 and 403](https://www.rfc-editor.org/rfc/rfc9110#section-15.5.2)

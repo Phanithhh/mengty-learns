@@ -1,15 +1,15 @@
 ---
 title: "SQL Injection & Parameterized Queries"
-description: How SQL injection happens, why parameterized queries separate code from data, ORM raw-query escape hatches, and least-privilege database users.
-updated: "2026-11-26"
-verified: "2026-11-26"
+description: How SQL injection happens, why a PreparedStatement keeps data out of the SQL code, the ORM and ORDER BY traps, and least-privilege database users.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: concept
 type: explanation
 level: beginner
-tags: [security, sqli, database, orm, asvs]
+tags: [security, sqli, database, orm, asvs, java, interview]
 tested_with:
-  asvs: "5.0.0 (V1)"
-  owasp_top_10: "2025 (A05)"
+  postgresql: "18.7 (injection and PREPARE/EXECUTE fix run in psql; Java compiled, not run)"
+  java: "25 (compiled only)"
 cards:
   - q: "Why do parameterized queries (prepared statements) prevent SQL injection?"
     a: "The database compiles the SQL structure first and binds user parameters strictly as literal data values, so input can never alter the SQL syntax tree."
@@ -22,9 +22,14 @@ cards:
 related:
   - security/owasp-top-10
   - security/asvs-5-overview
+  - spring/object-level-authorization
 sources:
   - title: "OWASP SQL Injection Prevention Cheat Sheet"
     url: https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html
+  - title: "Java SE 25: java.sql.PreparedStatement"
+    url: https://docs.oracle.com/en/java/javase/25/docs/api/java.sql/java/sql/PreparedStatement.html
+  - title: "PostgreSQL 18: PREPARE"
+    url: https://www.postgresql.org/docs/18/sql-prepare.html
   - title: "OWASP ASVS 5.0: V1 Encoding and Sanitization"
     url: https://github.com/OWASP/ASVS
   - title: "OWASP Top 10:2025 A05 Injection"
@@ -32,7 +37,95 @@ sources:
 ---
 
 ## TL;DR
-**SQL injection (SQLi)** happens when untrusted input is concatenated into a SQL string, letting data rewrite the query's logic. Always use **parameterized queries** (prepared statements), use **strict allowlists** for dynamic table/column identifiers, avoid unsafe ORM raw-query escape hatches, and run the app with a **least-privilege DB role**.
+**SQL injection** happens when input is glued into a SQL string, so data can change the query.
+Send values as **bound parameters** (`PreparedStatement`, `?`), map column names through an **allowlist**,
+and run the app with a **least-privilege** database user.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **SQL injection** | An injection attack that puts SQL syntax into input the app builds into a query, so that the attacker changes what the database runs | OWASP SQLi Prevention Cheat Sheet; Top 10:2025 A05 |
+| **Parameterized query** | A SQL statement with placeholders whose values are sent apart from the SQL text, so that the database always reads them as data | OWASP SQLi Cheat Sheet, Defense 1 |
+| **`PreparedStatement`** | A JDBC statement object that is compiled once with `?` placeholders, so that values set with `setString` and friends never become SQL | Java SE 25 `java.sql` Javadoc |
+| **Allowlist (identifiers)** | A fixed server-side map of permitted column or table names, so that input chooses a name but never writes one | OWASP SQLi Cheat Sheet, Defense 3 |
+| **Least privilege (DB)** | A database role with only the rights the app needs, so that a successful injection can do less damage | OWASP SQLi Cheat Sheet, other defenses |
+
+Not the same as: **escaping** quotes by hand. It is a last resort the cheat sheet discourages; binding is the fix.
+
+## In a bank: the bug, then the fix
+A teller screen searches accounts by owner name. The code glues the name into the SQL:
+
+```java
+// ❌ Vulnerable: the owner text becomes part of the SQL code
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
+
+class AccountSearchUnsafe {
+    List<Long> findByOwner(Connection db, String owner) throws SQLException {
+        String sql = "SELECT id FROM account WHERE owner = '" + owner + "'";
+        List<Long> ids = new ArrayList<>();
+        try (Statement st = db.createStatement(); ResultSet rs = st.executeQuery(sql)) {
+            while (rs.next()) {
+                ids.add(rs.getLong("id"));
+            }
+        }
+        return ids;
+    }
+}
+```
+
+The input `x' OR '1'='1` turns the query into `WHERE owner = 'x' OR '1'='1'`, which is true for every row.
+On PostgreSQL 18.7 with two accounts (dara, sophea), that query returned **both** rows.
+
+**The fix:** a `?` placeholder for the value, and an allowlist for the sort column (a column name can't be a parameter).
+
+```java title="AccountSearch.java"
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+class AccountSearch {
+    private static final Map<String, String> SORT = Map.of(
+            "opened", "opened_at",
+            "balance", "balance");
+
+    List<Long> findByOwner(Connection db, String owner, String sortKey) throws SQLException {
+        String column = SORT.getOrDefault(sortKey, "opened_at");
+        String sql = "SELECT id FROM account WHERE owner = ? ORDER BY " + column;
+        List<Long> ids = new ArrayList<>();
+        try (PreparedStatement ps = db.prepareStatement(sql)) {
+            ps.setString(1, owner);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ids.add(rs.getLong("id"));
+                }
+            }
+        }
+        return ids;
+    }
+}
+```
+
+The same attack against a server-side prepared statement (`PREPARE ... WHERE owner = $1`, then `EXECUTE` with
+`x' OR '1'='1`) returned **0 rows** on PostgreSQL 18.7: the database looked for an owner with that exact name.
+
+**Java and Spring traps:**
+
+| Code | Safe? | Why |
+|---|---|---|
+| `@Query("... where a.owner = :owner")` | Yes | Named parameter, bound by JPA |
+| `JdbcClient.sql("... = ?").param(owner)` | Yes | Bound parameter |
+| `em.createQuery("... = '" + owner + "'")` | No | JPQL injection: same bug, different language |
+| `"ORDER BY " + request.sort()` | No | Identifier from input; use an allowlist |
 
 ## Intent
 <Intent>
@@ -110,8 +203,8 @@ String-built SQL is like handing a blank check with a handwritten memo line to s
   ]}
 />
 
-## Code
-Compare unsafe string interpolation and dynamic `ORDER BY` against parameterized queries and an explicit allowlist:
+## Code (TypeScript, Node)
+The same rules in Node. Compare unsafe string interpolation and dynamic `ORDER BY` against parameterized queries and an explicit allowlist:
 
 ```ts
 // UNSAFE: string interpolation in raw SQL and unvalidated ORDER BY column
@@ -189,8 +282,58 @@ const safeUsers = await db.query(
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"SQL injection is when input is built into a SQL string, so the input can change the query. It's in the OWASP Top 10 because one string concatenation can expose every row. In a bank search screen, a name like `x' OR '1'='1` returned all accounts; with a `PreparedStatement` and a `?` placeholder the database treats it as a name and returns nothing. The catch: placeholders work for values only, so sort columns need an allowlist, and the DB user still gets least privilege in case something slips."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I escape quotes in the input." | "I bind values with `PreparedStatement` or JPA parameters; escaping is a last resort." |
+| "We use JPA, so we're safe." | "JPA is safe with parameters. String-built JPQL, native queries and `ORDER BY` are still open, so SAST flags them." |
+| "Validation stops it." | "Validation helps, but binding is the fix. Least privilege limits the damage if one query slips." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Can you bind a table or column name? | No. Placeholders are for values. Map input through an allowlist. |
+| Is a stored procedure safe? | Only if it doesn't build dynamic SQL inside with string concatenation. |
+| How do you find SQLi in a big codebase? | SAST rules for string-built queries, code review of native queries, and DAST in CI. |
+| Why least privilege if queries are bound? | Defense in depth: one missed query should not be able to drop tables or read other schemas. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A statement export does
+`jdbc.queryForList("SELECT * FROM txn WHERE account_id = " + accountId + " AND posted_on >= '" + from + "'")`.
+`accountId` is a `long`; `from` is a string from the query string.
+
+1. Which part is injectable, and which is not?
+2. Rewrite it safely.
+3. Which other bug from an earlier lesson is still there?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. `from` is injectable (free text). `accountId` is a `long`, so it can't carry SQL, but concatenating it is still a bad habit.
+2. `jdbc.queryForList("SELECT * FROM txn WHERE account_id = ? AND posted_on >= ?", accountId, LocalDate.parse(from))`. Parsing to `LocalDate` also rejects junk early.
+3. Ownership: nothing checks that the caller owns `accountId`. That is BOLA; filter by the token's subject too ([object-level authorization](/docs/spring/object-level-authorization)).
+
+**Say it:** "I bound both values with placeholders and parsed the date, so input can't change the SQL. Then I added the owner to the query, because injection-safe is not the same as authorized."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
+  {
+    question: "Spot the bug: em.createQuery(\"select a from Account a where a.iban = '\" + iban + \"'\"). The app uses JPA everywhere. Is it safe?",
+    options: [
+      { label: "No: string-built JPQL is injectable; use a :iban parameter", description: "JPA binds values only when you use parameters.", correct: true },
+      { label: "Yes: JPA turns JPQL into safe SQL", description: "JPA translates whatever JPQL you build, including injected parts." },
+      { label: "Yes, if the iban column has an index", description: "Indexes affect speed, not how input is parsed." }
+    ]
+  },
   {
     question: "You use an ORM for normal CRUD, but write one reporting endpoint with db.$queryRawUnsafe(`SELECT ... ORDER BY ${req.query.sort}`). Is it safe?",
     options: [
@@ -213,3 +356,5 @@ const safeUsers = await db.query(
 - [OWASP SQL Injection Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html)
 - [OWASP ASVS 5.0 (GitHub)](https://github.com/OWASP/ASVS)
 - [OWASP Top 10:2025](https://top10.owasp.org/2025/)
+- [Java SE 25: PreparedStatement](https://docs.oracle.com/en/java/javase/25/docs/api/java.sql/java/sql/PreparedStatement.html)
+- [PostgreSQL 18: PREPARE](https://www.postgresql.org/docs/18/sql-prepare.html)

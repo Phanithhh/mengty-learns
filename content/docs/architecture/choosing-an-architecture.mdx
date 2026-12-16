@@ -1,21 +1,19 @@
 ---
 title: Choosing an Architecture (Decision Guide)
-description: Match architecture complexity to real constraints—reversibility, team size, latency, and operational overhead—instead of applying one template everywhere.
-updated: "2026-11-27"
+description: Match architecture to real constraints (reversibility, team size, latency, ops cost) instead of one template everywhere. With a bank example.
+updated: "2026-12-16"
 verified: "2026-11-27"
 kind: decision
 type: explanation
 level: intermediate
-tags: [architecture, decision, adr, monolith, microservices, hexagonal]
-tested_with:
-  adr_format: "MADR / Nygard"
+tags: [architecture, decision, adr, monolith, microservices, hexagonal, interview]
 cards:
   - q: "What is the Reversibility Principle in architecture decisions?"
     a: "Make easily reversible decisions (like folder layout or internal module style) quickly, and defer costly irreversible decisions (like splitting into microservices or event sourcing) until real constraints demand them—except tenancy and data residency, which must be decided upfront."
   - q: "Which architectural property justifies paying the complexity cost of Hexagonal or Clean Architecture?"
     a: "Domain rules that must be tested independently of frameworks, databases, and transport protocols."
   - q: "Why do teams systematically underestimate the cost of adding a new microservice?"
-    a: "They quote only the feature build time while forgetting 3-5x ongoing operational costs: CI/CD pipelines, dashboards, alerts, SLOs, on-call rotation, and dependency upgrades."
+    a: "They count only the time to build the feature and forget the running costs: a CI/CD pipeline, dashboards, alerts, SLOs, on-call duty, and dependency upgrades for every service."
   - q: "What should every non-trivial architecture decision leave behind in the repository?"
     a: "An Architecture Decision Record (ADR) capturing context, the chosen option, rejected alternatives, consequences, and the revisit trigger."
 related:
@@ -23,9 +21,14 @@ related:
   - architecture/monolith-vs-microservices
   - process/adr
   - design/yagni-kiss-dry
+  - career/system-design-framework
 sources:
   - title: "Martin Fowler: Software Architecture Guide"
     url: https://martinfowler.com/architecture/
+  - title: "Michael Nygard: Documenting Architecture Decisions (2011)"
+    url: https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions
+  - title: "Microsoft Azure Architecture Center: Architecture styles"
+    url: https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/
   - title: "ADR GitHub Organization: Architecture Decision Records"
     url: https://adr.github.io/
   - title: "software-engineering: Choosing the Right Architecture (author's notes)"
@@ -33,7 +36,27 @@ sources:
 ---
 
 ## TL;DR
-There is no universally "best" architecture—only a match between **what property you are buying** (latency, independent deploys, domain isolation, or speed) and **what operational cost you can afford**. Prefer **reversible choices** inside one deployable, decide **multi-tenancy** upfront, and record every trade-off in an **ADR**.
+There is no universally "best" architecture—only a match between **what property you are buying** (latency, independent deploys, domain isolation, or speed) and **what operational cost you can afford**. Prefer **reversible choices** inside one deployable, decide **multi-tenancy** upfront,
+and record every trade-off in an **ADR**.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Software architecture** | The set of design decisions that are important and hard to change, so that the team knows where to spend care | Fowler, *Software Architecture Guide* |
+| **Architecture style** | A named family of structures with shared constraints (layered, microservices, event-driven), so that teams can reuse known trade-offs | Azure Architecture Center, *Architecture styles* |
+| **Quality attribute** | A measurable property the system must have (latency, availability, auditability), so that a design can be judged against it | Common term; see Azure Well-Architected pillars |
+| **Architecture Decision Record (ADR)** | A short document that records one decision with its context and consequences, so that later readers know why it was made | Nygard, *Documenting Architecture Decisions* (2011) |
+
+## Example first: three bank systems, three answers
+
+| System | Main property needed | Sensible choice |
+|---|---|---|
+| Branch staff admin tool (6 tables) | Ship fast | Layered monolith |
+| Core transfers and ledger | Correct rules, audit, testability | Modular monolith, hexagonal core, append-only ledger |
+| KHQR payment notifications to many apps | Decoupling, retries | Outbox plus a message broker |
+
+One bank, three different structures. The question is always: **which property are we buying, and what does it cost?**
 
 ## Why it exists
 Applying one "gold-standard" template (such as event-sourced microservices with CQRS) to every project wastes months on simple CRUD apps and adds latency to low-latency paths. Architecture should answer a forced question: *which specific constraint are we solving right now?*
@@ -44,7 +67,7 @@ Applying one "gold-standard" template (such as event-sourced microservices with 
 |---|---|---|
 | **Fastest time to first release** | Layered monolith | Domain rules can couple to DB/ORM over time |
 | **Testable business logic independent of frameworks** | Hexagonal / Clean (per module) | Extra ports, adapters, and mapping code |
-| **Independent deployment & team scaling** | Modular monolith → separate services | Network latency, distributed tracing, 3–5× ops overhead |
+| **Independent deployment & team scaling** | Modular monolith → separate services | Network latency, distributed tracing, one pipeline and on-call per service |
 | **Lowest possible request latency** | Single process, fewest network hops | Shares failure domain and deploy cadence |
 | **Temporal decoupling & replay** | Event-driven / Outbox | Eventual consistency, schema evolution, dead-letter handling |
 | **Full audit history of every state change** | Event sourcing | Projection rebuilds, steep learning curve, hard to reverse |
@@ -91,6 +114,50 @@ Applying one "gold-standard" template (such as event-sourced microservices with 
 - [ ] Decide multi-tenancy and data-residency boundaries before writing schema migrations.
 - [ ] Write a short ADR with context, consequences, rejected options, and a concrete revisit trigger.
 
+## When to use / when not to use this guide
+
+- **Use it** at the start of a system design answer, in a design review, or before writing an ADR.
+- **Do not use it** to justify a choice you already made. If no property needs the extra structure, the simpler option wins.
+
+## Say it in an interview
+
+In a design interview, follow the 4 steps in [the 45-minute system design interview](/docs/career/system-design-framework): clarify, high-level design, deep dive, wrap up. This page is the trade-off part.
+
+<Callout title="Say it in an interview (30 seconds)">
+"I choose architecture by the property we need and what it costs. Architecture is the set of decisions that are hard to change, so I keep cheap decisions flexible and think hard about the expensive ones: tenancy, primary database, splitting services. For a bank's admin tool I would use a layered monolith; for the transfer core, a modular monolith with a hexagonal core and an append-only ledger. I would not start with microservices or event sourcing without a concrete driver, and I record each choice in an ADR with a revisit trigger."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I would use microservices because they scale." | "Which property do we need? If it is speed and one team, a modular monolith. I name the trigger that would make me split." |
+| "Clean architecture everywhere." | "Different modules, different depth: hexagonal where rules are rich, plain layers for reference data." |
+| "We decided in a meeting." | "Written ADR: context, options, decision, consequences, and when to revisit." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| What would make you split a service later? | A team that blocks others' releases, different scaling needs, or a compliance boundary such as card data. |
+| Which decision is hardest to undo? | Tenancy model, primary database, and event sourcing. |
+| How do you keep a decision honest over time? | An ADR with a revisit trigger, plus fitness checks in CI (ArchUnit, latency budgets). |
+
+## Practice: solve it, then explain it
+
+**Problem.** A bank asks you to design a new loan-origination system. One team of 8. Requirements: full audit trail of every application decision, 2-second page loads, and possible use by 3 sister companies later.
+
+1. Which decisions must you make now, and which can wait?
+2. Give your architecture in 3 sentences.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Now:** tenancy model (a `company_id` on every row, or one schema per company), primary database, and how the audit trail is stored. **Later:** service splits, message broker, CQRS read models.
+2. "A modular monolith on Spring Boot and PostgreSQL with modules for applications, scoring, documents and notifications. Every decision writes an append-only audit row in the same transaction; no event sourcing yet. Tenancy is a `company_id` column with row-level checks from day one, recorded in an ADR."
+
+**Say it:** "I decide the irreversible parts now, tenancy, database, audit storage, and keep everything else in one deployable until a real driver appears."
+
+</details>
+
 ## Check yourself
 
 <Quiz
@@ -121,3 +188,9 @@ Applying one "gold-standard" template (such as event-sourced microservices with 
     },
   ]}
 />
+
+## Sources
+- [Martin Fowler: Software Architecture Guide](https://martinfowler.com/architecture/)
+- [Michael Nygard: Documenting Architecture Decisions (2011)](https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions)
+- [Microsoft Azure Architecture Center: Architecture styles](https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/)
+- [ADR GitHub organization](https://adr.github.io/)

@@ -1,192 +1,278 @@
 ---
 title: Queues & Asynchronous Work
-description: Decouple slow work from HTTP requests with queues vs pub/sub, at-least-once delivery, idempotency keys, exponential backoff retries, and dead-letter queues.
-updated: "2026-11-26"
-verified: "2026-11-26"
+description: Move slow work out of the request with a queue, know the three delivery guarantees, and build an idempotent consumer that is safe when a message arrives twice.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: concept
 type: explanation
 level: intermediate
-tags: [architecture, queues, async, idempotency, dlq]
+tags: [architecture, queues, async, idempotency, dlq, kafka, banking, interview]
 tested_with:
-  typescript: "7.0.2"
+  postgresql: "18.7 (postgres:18-alpine)"
 cards:
-  - q: "What is the key difference between a work queue and pub/sub?"
-    a: "A work queue delivers each message to one competing consumer (load sharing), whereas pub/sub broadcasts a copy of each event to every subscribed consumer group."
-  - q: "Why do distributed queues usually guarantee at-least-once delivery rather than exactly-once?"
-    a: "If a worker processes a job but crashes before acknowledging it, the broker redelivers the message—making idempotent consumers necessary."
-  - q: "What is an idempotency key used for in a queue worker?"
-    a: "It lets the worker detect and safely skip duplicate deliveries (for example, avoiding charging a card twice or sending two welcome emails)."
-  - q: "What is a Dead-Letter Queue (DLQ)?"
-    a: "A separate queue where poison messages are moved after exceeding max retry attempts so they stop blocking healthy jobs and can be inspected."
+  - q: "What is the difference between a work queue and pub/sub?"
+    a: "A work queue gives each message to one of many competing workers. Pub/sub gives a copy of each event to every subscriber group."
+  - q: "Why do most brokers promise at-least-once delivery, not exactly-once?"
+    a: "A worker can finish the work and crash before it acknowledges. The broker can't tell, so it delivers the message again."
+  - q: "Where must an idempotent consumer record the message key?"
+    a: "In the same database transaction as the business change, guarded by a unique constraint. Recording it after the work leaves a crash window."
+  - q: "What does Kafka's exactly-once cover?"
+    a: "Read-process-write inside Kafka (consume, produce, commit offsets in one Kafka transaction). Side effects outside Kafka, like an SMS or a DB write, still need idempotency."
+  - q: "What is a dead-letter queue (DLQ)?"
+    a: "A separate queue that receives messages after too many failed attempts, so one bad message stops blocking good ones and can be inspected and replayed."
 related:
-  - architecture/caching-redis
-  - architecture/hexagonal
+  - architecture/event-driven-outbox
+  - banking/idempotency-keys
+  - architecture/failure-modes-resilience
+  - spring/transactional
 sources:
+  - title: "Apache Kafka docs: Message delivery semantics"
+    url: https://kafka.apache.org/documentation/#semantics
+  - title: "RabbitMQ docs: Consumer acknowledgements and publisher confirms"
+    url: https://www.rabbitmq.com/docs/confirms
   - title: "AWS SQS Developer Guide: Dead-letter queues"
     url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html
-  - title: "RabbitMQ Docs: Consumer Acknowledgements and Publisher Confirms"
-    url: https://www.rabbitmq.com/docs/confirms
-  - title: "Cloudflare Queues Docs: Batching, Retries, and Dead Letter Queues"
-    url: https://developers.cloudflare.com/queues/configuration/batching-retries/
+  - title: "microservices.io: Idempotent consumer pattern"
+    url: https://microservices.io/patterns/communication-style/idempotent-consumer.html
+  - title: "PostgreSQL docs: INSERT ... ON CONFLICT"
+    url: https://www.postgresql.org/docs/current/sql-insert.html#SQL-ON-CONFLICT
+  - title: "Spring for Apache Kafka reference"
+    url: https://docs.spring.io/spring-kafka/reference/
 ---
 
 ## TL;DR
-Use a **queue** to move slow or failure-prone work (emails, webhooks, video encoding) out of the HTTP request path. Because brokers deliver **at least once**, workers must be **idempotent**, retry transient errors with **exponential backoff + jitter**, and route **poison messages** to a **Dead-Letter Queue (DLQ)**.
+A **queue** moves slow or flaky work (SMS, partner calls, statements) out of the HTTP request. Brokers deliver **at least once**, so a message can arrive twice.
+Make the consumer **idempotent**: record the message key and the business change in **one transaction**. Retry with backoff; send poison messages to a **DLQ**.
 
-## Intent
-<Intent>
-Understand when to use a queue versus pub/sub, how at-least-once delivery shapes worker design, and how retries and DLQs keep poison messages from stalling your pipeline.
-</Intent>
+## Key terms
 
-## Problem
-Sending an email, generating a PDF, or calling a flaky third-party webhook inside an HTTP `POST` handler ties up request threads, exposes users to 30-second timeouts, and loses the job completely if the server restarts mid-request.
+| Term | Definition | Source |
+|---|---|---|
+| **Message queue** | A broker channel that stores messages until a consumer takes them, so that producer and consumer don't need to run at the same time | [RabbitMQ: Queues](https://www.rabbitmq.com/docs/queues) |
+| **Acknowledgement (ack)** | A consumer signal that tells the broker a message is done, so that the broker can delete it instead of delivering it again | [RabbitMQ: Confirms](https://www.rabbitmq.com/docs/confirms) |
+| **At-least-once delivery** | A delivery guarantee that may deliver a message more than once but does not lose it, so that a crash never drops work | [Kafka: Delivery semantics](https://kafka.apache.org/documentation/#semantics) |
+| **Idempotent consumer** | A message handler that records each processed message ID with its effect, so that a duplicate delivery changes nothing (also called an **inbox**) | [microservices.io](https://microservices.io/patterns/communication-style/idempotent-consumer.html) |
+| **Dead-letter queue (DLQ)** | A queue that receives messages that failed too many times, so that they stop blocking healthy messages and can be inspected | [AWS SQS: DLQs](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html) |
+| **Consumer group** | A set of consumers that share one subscription, so that each partition (and each message) goes to only one member of the group | [Kafka docs: Consumers](https://kafka.apache.org/documentation/#intro_concepts_and_terms) |
+
+Not the same as: **pub/sub**: each subscriber *group* gets its own copy; a work queue gives each message to only one worker.
+
+## Problem: the SMS that arrived twice
+A transfer of $25 commits. The bank queues a "send SMS" message. The SMS worker sends it through the telco, then the pod is killed **before it acks**. The broker redelivers, and Dara gets "You sent $25" twice. With a "post fee" message, the same crash charges the fee twice.
+
+The broker did nothing wrong: it can't tell "done but not acked" from "never done". The consumer must be safe to run twice.
 
 ## Solution
 
-### 1. Queue vs Pub/Sub
-- **Work Queue (point-to-point):** Multiple workers compete to pull messages; each message is processed by **one** worker. Use this for background jobs and load leveling.
-- **Pub/Sub (fan-out):** A publisher emits an event (`order.paid`) and **every** independent subscriber (billing, analytics, email) receives its own copy.
+### 1. Queue vs pub/sub
+- **Work queue (point-to-point):** many workers compete; each message goes to **one** worker. Use it for background jobs and load leveling.
+- **Pub/sub (fan-out):** one event (`transfer.completed`) goes to **every** subscriber group: SMS, ledger export, fraud scoring.
 
-### 2. At-least-once delivery & idempotency
-Network acks can be lost: a worker may finish charging a card or writing a row, then crash before sending `ACK` to the broker. The broker assumes the job failed and redelivers it. To make retries safe:
-- Attach a deterministic **idempotency key** (e.g., `invoice:1042:send-email`) to every message.
-- Record processed keys in a database unique constraint or atomic store before/with the side effect so duplicates become no-ops.
+### 2. Three delivery guarantees
 
-### 3. Retries with backoff and Dead-Letter Queues (DLQ)
-- **Transient failures** (downstream `503`, rate limit): NACK or let visibility timeout expire, then retry with **exponential backoff + jitter** (`2s`, `4s`, `8s` + random ms) so you don't DDoS a recovering dependency.
-- **Poison messages** (malformed JSON, deleted user ID, bug): Retrying forever wastes worker capacity. After `max_retries` (for example 3–5 attempts), the broker moves the message to a **DLQ**, where engineers can alert, inspect, fix the bug, and replay.
+| Guarantee | How | Risk | Use for |
+|---|---|---|---|
+| At-most-once | Ack (or commit offset) **before** the work | A crash loses the message | Metrics, non-critical notifications |
+| At-least-once | Ack **after** the work | A crash repeats the message | Almost everything; the default |
+| Effectively-once | At-least-once + idempotent consumer | Needs a dedup store | Money, ledger, fees |
+
+**Kafka's exactly-once** (idempotent producer + transactions) covers **read-process-write inside Kafka**: consume, produce and commit offsets in one Kafka transaction. A DB write or an SMS outside Kafka is still at-least-once, so it still needs an idempotent consumer.
+
+### 3. The idempotent consumer (inbox)
+The wrong order is **check, act, record**: a crash between "act" and "record" repeats the act. The right order puts the key and the effect in **one transaction**:
+
+1. Begin a transaction.
+2. `INSERT INTO processed_message (message_id) ... ON CONFLICT DO NOTHING`. If it inserted 0 rows, this is a duplicate: commit and ack.
+3. Do the DB effect (post the fee, write the ledger row).
+4. Commit, then ack.
+
+If two deliveries of the same message run at once, the **unique constraint** serialises them. On PostgreSQL 18.7 we saw it: the second `INSERT ... ON CONFLICT DO NOTHING` **waited** for the first transaction, then inserted **0 rows** after it committed. A crash before commit rolls back both the key and the effect, so the retry runs cleanly.
+
+**External effects** (SMS, card network, partner API) can't join your transaction. Pass the message ID to the provider as its **idempotency key**, so the provider drops the duplicate. See [idempotency keys](/docs/banking/idempotency-keys).
+
+### 4. Ordering, partitions and consumer groups
+Kafka keeps order **only within one partition**. Use the account ID as the **partition key**, so all events for one account arrive in order. Inside a consumer group, each partition goes to one consumer, so more partitions allow more parallel consumers. A retry that re-publishes to the end of the topic breaks order for that key.
+
+### 5. Retries, backoff and the DLQ
+- **Transient failures** (`503`, `429`, timeout): retry with **exponential backoff + jitter** (`2s`, `4s`, `8s` + random), so a recovering dependency is not flooded. See [failure modes](/docs/architecture/failure-modes-resilience).
+- **Poison messages** (bad JSON, unknown account, a bug): after a cap (for example 3–5 attempts), move the message to a **DLQ**. Alert on DLQ depth, fix, then replay. Replay is safe only because the consumer is idempotent.
+
+### 6. Getting the message in: no dual write
+"Save the transfer, then publish to the broker" is a **dual write**: a crash between the two loses the message, or the publish succeeds and the DB rolls back. Write the message to an **outbox table** in the same transaction as the transfer, and let a relay publish it. See [event-driven outbox](/docs/architecture/event-driven-outbox).
 
 ## Real-world analogy
 <Analogy>
-A work queue is a restaurant **ticket rail**: cashiers (**API**) clip orders onto the rail and immediately greet the next customer, line cooks (**workers**) pull one ticket at a time, and an unreadable order (**poison message**) is moved to a manager's clipboard (**DLQ**) instead of blocking the whole kitchen.
+A work queue is a bank's **ticket machine**: customers take a number and sit down, the next free teller calls one ticket, and a ticket nobody can serve (missing documents) goes to the **supervisor's desk** (DLQ) instead of blocking the line.
 </Analogy>
 
 ## ▶ Flow: watch it work
 <Flow
   id="queues-async"
-  title="Async Job Lifecycle: API → Queue → Worker → Retry → DLQ"
+  title="Async job: outbox → queue → worker → retry → DLQ"
   nodes={[
-    { id: 'api', label: 'API Service', subtitle: 'Returns 202', icon: 'gateway', category: 'edge', rank: 0, order: 0 },
+    { id: 'api', label: 'Transfer API', subtitle: 'Writes outbox', icon: 'gateway', category: 'edge', rank: 0, order: 0 },
     { id: 'queue', label: 'Work Queue', subtitle: 'Durable broker', icon: 'queue', category: 'data', rank: 1, order: 0 },
-    { id: 'worker', label: 'Worker', subtitle: 'Idempotent job', icon: 'pod', category: 'service', rank: 2, order: 0 },
+    { id: 'worker', label: 'SMS Worker', subtitle: 'Idempotent', icon: 'pod', category: 'service', rank: 2, order: 0 },
     { id: 'dlq', label: 'Dead-letter queue', subtitle: 'Max retries', icon: 'queue', category: 'external', rank: 3, order: 0 },
   ]}
   steps={[
-    { edge: 'api->queue', title: 'Enqueue job with key', text: 'API persists a job with an idempotency key to the queue and replies 202 Accepted.', label: 'Enqueue' },
-    { edge: 'queue->worker', title: 'Deliver to worker', text: 'Queue hands the message to a worker and starts the visibility timeout.', label: 'Deliver' },
-    { edge: 'worker->queue', title: 'Transient fail → backoff', text: 'Downstream 503 fails the job; worker NACKs so the queue retries after backoff.', kind: 'response', label: 'Retry' },
-    { edge: 'queue->worker', title: 'Redeliver after backoff', text: 'Queue redelivers the job; worker checks its idempotency key before acting.', label: 'Attempt 2' },
-    { edge: 'queue->dlq', title: 'Poison message → DLQ', text: 'After max_retries, the broker moves the failing message to the DLQ for inspection.', kind: 'error', label: 'Max retries' },
+    { edge: 'api->queue', title: 'Publish from the outbox', text: 'The transfer and its outbox row commit together; a relay publishes the row with its message ID.', label: 'Publish' },
+    { edge: 'queue->worker', title: 'Deliver to worker', text: 'The queue hands the message to one worker and waits for an ack.', label: 'Deliver' },
+    { edge: 'worker->queue', title: 'Transient fail → backoff', text: 'The telco returns 503; the worker does not ack, so the queue retries after backoff.', kind: 'response', label: 'Retry' },
+    { edge: 'queue->worker', title: 'Redeliver after backoff', text: 'The worker inserts the message ID first; a duplicate inserts 0 rows and is acked without sending.', label: 'Attempt 2' },
+    { edge: 'queue->dlq', title: 'Poison message → DLQ', text: 'After the retry cap, the message moves to the DLQ for inspection and replay.', kind: 'error', label: 'Max retries' },
   ]}
 />
 
 ## Code
-Minimal idempotent worker handler showing duplicate detection and throwing on transient errors so the broker schedules a retry:
 
-```typescript
-// Idempotent queue consumer (not run)
-interface JobMessage {
-  idempotencyKey: string;
-  userId: string;
-}
+The inbox table and the dedup insert (the concurrent-duplicate behaviour was run on PostgreSQL 18.7):
 
-export async function handleWelcomeEmail(
-  msg: JobMessage,
-  seenKeys: Set<string>,
-  sendEmail: (userId: string) => Promise<void>,
-): Promise<'ack' | 'skip'> {
-  if (seenKeys.has(msg.idempotencyKey)) {
-    return 'skip'; // Already processed; ACK safely without side effects
+```sql
+CREATE TABLE processed_message (
+  message_id   text PRIMARY KEY,
+  processed_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Inside the consumer's transaction, before the business change:
+INSERT INTO processed_message (message_id) VALUES ($1)
+ON CONFLICT (message_id) DO NOTHING;
+-- 1 row: new message, do the work. 0 rows: duplicate, skip and ack.
+```
+
+A Spring Kafka consumer that posts a fee once per message (not run):
+
+```java title="FeeConsumer.java (excerpt)"
+@Component
+class FeeConsumer {
+  private final JdbcTemplate jdbc;
+  private final FeeService fees;
+
+  FeeConsumer(JdbcTemplate jdbc, FeeService fees) { this.jdbc = jdbc; this.fees = fees; }
+
+  @KafkaListener(topics = "transfer.completed", groupId = "fee-service")
+  @Transactional
+  public void on(TransferCompleted event) {
+    int inserted = jdbc.update(
+        "INSERT INTO processed_message (message_id) VALUES (?) ON CONFLICT DO NOTHING",
+        event.messageId());
+    if (inserted == 0) return;          // duplicate: commit, the container acks
+    fees.postFee(event.accountId(), event.transferId()); // same transaction as the key
   }
-
-  await sendEmail(msg.userId); // Throws on 5xx -> broker retries with backoff
-  seenKeys.add(msg.idempotencyKey); // In production, store atomically in DB
-  return 'ack';
 }
 ```
 
+If the method throws, the transaction rolls back (key and fee together), the offset is not committed, and the message comes back. Rollback rules are in [@Transactional](/docs/spring/transactional).
+
 ## When you DON'T need this
-- **Static sites or synchronous CRUD:** A static site (like this one) or a fast `< 50 ms` database write doesn't need a message broker—returning `200 OK` synchronously is simpler and easier to debug.
-- **Strict immediate response required:** If the user is waiting on the screen for the exact result (e.g., login or search), a queue just adds latency and polling complexity.
-- **Cost / complexity trade-off:** Adding a queue introduces eventual consistency, a broker to operate (or pay per-million-messages for SQS/Cloudflare Queues), DLQ monitoring, and harder end-to-end tracing. Use it only when decoupling latency or surviving downstream outages is worth that operational cost.
+- **Fast synchronous work:** a write under 50 ms whose result the user is waiting for (login, balance check) gains only latency from a queue.
+- **One small service:** a broker adds eventual consistency, DLQ monitoring and harder tracing. A PostgreSQL job table with `FOR UPDATE SKIP LOCKED` ([row locks](/docs/sql/lost-update-and-locks)) is often enough.
 
 ## When to use / when to avoid
 <Checklist
   use={[
-    'Slow tasks (> 500 ms) like email, PDF/image processing, or webhook delivery.',
-    'Traffic spikes where you need to buffer writes instead of overwhelming your database.',
+    'Slow or flaky work: SMS, email, partner webhooks, statement PDFs.',
+    'Traffic spikes where you must buffer work instead of overloading the database.',
   ]}
   avoid={[
-    'Fast synchronous reads/writes where the caller needs the result immediately.',
-    'Before you have idempotency keys—non-idempotent retries will corrupt data.',
+    'Work whose result the caller needs right now.',
+    'Any consumer that is not idempotent yet: retries will repeat money effects.',
   ]}
 />
-
-## How to implement
-<Steps>
-  <Step>
-    ### Design messages with an idempotency key
-    Include a stable key (e.g., `orderId + action`) so duplicate deliveries are safe.
-  </Step>
-  <Step>
-    ### Configure backoff and max_retries
-    Set exponential backoff with jitter and cap retries (e.g., 3–5 attempts) before moving messages to a DLQ.
-  </Step>
-  <Step>
-    ### Alert on DLQ depth
-    A growing DLQ means a bug or broken integration—monitor its count and build a safe replay script.
-  </Step>
-</Steps>
 
 ## Pros / Cons
 <ProsCons
   pros={[
-    'Keeps HTTP APIs fast and resilient to slow or flaky third-party dependencies.',
-    'Smooths traffic bursts (load leveling) without over-provisioning databases.',
+    'Keeps APIs fast when downstream systems are slow or down.',
+    'Smooths bursts (load leveling) without over-sizing the database.',
   ]}
   cons={[
-    'Eventual consistency: UI must handle 202 Accepted / pending states.',
-    'At-least-once delivery requires idempotency and DLQ replay tooling.',
+    'Eventual consistency: the UI must show pending states (202 Accepted).',
+    'At-least-once delivery needs idempotent consumers, a DLQ and replay tooling.',
   ]}
 />
 
 ## Relations
 <Relations
   items={[
-    {
-      name: 'Caching Strategies & Redis',
-      href: '/docs/architecture/caching-redis',
-      summary: 'Pair async workers with Redis or DBs carefully—remember persistence trade-offs.',
-    },
-    {
-      name: 'Hexagonal Architecture',
-      href: '/docs/architecture/hexagonal',
-      summary: 'Model a queue publisher as an outbound port so tests can swap in an in-memory fake.',
-    },
+    { name: 'Event-driven outbox', href: '/docs/architecture/event-driven-outbox', summary: 'How the message gets into the queue without a dual write.' },
+    { name: 'Idempotency keys', href: '/docs/banking/idempotency-keys', summary: 'The same idea at the API edge, with MiniBank code.' },
+    { name: 'Failure modes and resilience', href: '/docs/architecture/failure-modes-resilience', summary: 'Backoff, jitter and when not to retry.' },
   ]}
 />
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A queue lets a service hand off work and return at once; a worker does it later. Brokers deliver at least once, because a worker can finish and crash before it acks, so the consumer must be idempotent. In a bank, my fee consumer inserts the message ID into a table with a unique key in the same transaction as the fee posting, so a redelivery inserts zero rows and does nothing. The cost is eventual consistency, a dedup table, and a DLQ to watch; for work the user waits on, I stay synchronous."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I check if the ID was processed, then do the work." | "Check-then-act races. I insert the key first, under a unique constraint, in the same transaction as the effect." |
+| "Kafka has exactly-once, so no duplicates." | "Only Kafka-to-Kafka. My DB write and the SMS are still at-least-once, so I dedupe." |
+| "I save the row and send the message." | "That's a dual write. I write an outbox row in the same transaction and a relay publishes it." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do you keep events for one account in order? | Use the account ID as the partition key; order holds only within a partition. |
+| What goes to the DLQ, and then what? | Messages over the retry cap. Alert on depth, fix the cause, replay; idempotency makes replay safe. |
+| How do you dedupe an SMS you can't put in a transaction? | Pass the message ID to the provider as its idempotency key, or accept a rare duplicate for non-money messages. |
+| How long do you keep processed keys? | Longer than the broker's maximum redelivery window; then delete old rows in a job. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A "post monthly fee" consumer does this: `if (!redis.exists(msgId)) { feeRepo.post(fee); redis.set(msgId, 1); } ack();`. After a node restart, 40 customers were charged the fee twice. Redis was healthy.
+
+1. Name the bug.
+2. Fix it.
+3. What else would you check?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Check-then-act across two stores.** The fee commits in PostgreSQL, then the pod dies before `redis.set` and before the ack. The broker redelivers; Redis has no key, so the fee posts again. Two concurrent deliveries could also both pass `exists`.
+2. **Move the key into the same database transaction as the fee.** `INSERT INTO processed_message ... ON CONFLICT DO NOTHING`; post the fee only if 1 row was inserted; commit; then ack. A crash rolls back both. A concurrent duplicate waits on the unique key and then inserts 0 rows.
+3. **Clean-up and guards.** Find and refund the 40 double fees (reconcile against the message IDs). Add a unique constraint on `(account_id, fee_month)` as a business-level guard. Alert on DLQ depth and on redelivery count.
+
+**Say it:** "Recording the key in Redis after the DB write left a crash window, so redelivery posted the fee again. I put the message key in the same transaction as the fee, under a unique constraint, so a duplicate becomes a no-op even if two deliveries race."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
-    question: "Why must queue workers be idempotent under at-least-once delivery?",
+    question: "A worker sends the SMS, then crashes before the ack. What does an at-least-once broker do?",
     options: [
-      { label: "A worker can finish the side effect and crash before acknowledging, causing the broker to redeliver the same message", description: "Idempotency keys let the worker detect the duplicate and ACK without repeating the side effect.", correct: true },
-      { label: "Queues always deliver every message to every subscriber", description: "That describes pub/sub fan-out, not a work queue." },
-      { label: "Idempotency prevents messages from ever entering the DLQ", description: "Poison messages still go to the DLQ if they fail validation or throw repeatedly." }
+      { label: "Delivers the message again, so the SMS may go twice unless the consumer dedupes", description: "The broker can't tell 'done but not acked' from 'never done'.", correct: true },
+      { label: "Drops the message, because the SMS was already sent", description: "That is at-most-once behaviour; the broker never saw an ack." },
+      { label: "Moves it straight to the DLQ", description: "The DLQ is for messages that fail many times, not for one missing ack." }
     ]
   },
   {
-    question: "What happens if you configure a queue with infinite retries and no Dead-Letter Queue (DLQ)?",
+    question: "Which consumer is safe against both a crash and two concurrent deliveries of the same message?",
     options: [
-      { label: "A single poison message retries forever, wasting worker capacity and potentially stalling the queue", description: "Capping retries and routing poison messages to a DLQ isolates bad payloads for inspection.", correct: true },
-      { label: "The broker automatically fixes malformed JSON payloads", description: "Brokers never mutate application payloads to fix bugs." },
-      { label: "The API stops returning 202 Accepted", description: "The API only enqueues; infinite retries hurt workers and queue depth." }
+      { label: "Insert the message ID under a unique key, then post the fee, in one transaction", description: "A crash rolls back both; a racing duplicate waits on the key and inserts 0 rows.", correct: true },
+      { label: "Check a Redis set, post the fee, then add the ID to Redis", description: "Check-then-act across two stores: a crash between them repeats the fee." },
+      { label: "Rely on Kafka exactly-once", description: "It covers Kafka-to-Kafka only, not your database write." }
+    ]
+  },
+  {
+    question: "The transfer service saves a transfer and then calls kafka.send(). What is the problem, and the fix? (earlier topic: transactions)",
+    options: [
+      { label: "A dual write: a crash can lose the event; write an outbox row in the same transaction", description: "The outbox row commits or rolls back with the transfer, and a relay publishes it.", correct: true },
+      { label: "None, if send() is inside @Transactional", description: "Kafka does not join the database transaction; the send can succeed while the DB rolls back." },
+      { label: "Use REQUIRES_NEW for the send", description: "That still leaves two separate systems with no shared commit." }
+    ]
+  },
+  {
+    question: "Events for one account must be processed in order. What do you do in Kafka?",
+    options: [
+      { label: "Use the account ID as the partition key", description: "Kafka orders messages within a partition only.", correct: true },
+      { label: "Use one consumer group per account", description: "Groups decide who reads, not the order inside the topic." },
+      { label: "Add more partitions", description: "More partitions add parallelism; without a key, related events spread across them." }
     ]
   }
 ]} />
-
-## Sources
-- [AWS SQS Developer Guide: Dead-letter queues](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html)
-- [RabbitMQ Docs: Consumer Acknowledgements and Publisher Confirms](https://www.rabbitmq.com/docs/confirms)
-- [Cloudflare Queues Docs: Batching, Retries, and Dead Letter Queues](https://developers.cloudflare.com/queues/configuration/batching-retries/)

@@ -1,15 +1,15 @@
 ---
 title: "CSRF & SSRF Defenses"
 description: How CSRF and SSRF work, and how SameSite cookies, anti-CSRF tokens, allowlists, and pinned-IP blocks stop them.
-updated: "2026-11-26"
-verified: "2026-11-26"
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: concept
 type: explanation
 level: intermediate
-tags: [security, csrf, ssrf, cookies, network, asvs]
+tags: [security, csrf, ssrf, cookies, network, asvs, java, interview]
 tested_with:
-  asvs: "5.0.0 (V3, V4, V13)"
-  owasp_top_10: "2025 (A01)"
+  java: "25 (compiled only)"
+  spring-boot: "4.2.0 (compiled only)"
 cards:
   - q: "Why does CSRF happen when an app uses cookie-based authentication?"
     a: "Browsers automatically attach cookies on cross-site requests (forms, links, fetch), so an evil site can trigger state-changing requests using the victim's session."
@@ -30,10 +30,75 @@ sources:
     url: https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html
   - title: "OWASP Top 10:2025 A01 Broken Access Control"
     url: https://top10.owasp.org/2025/
+  - title: "Spring Security: Cross Site Request Forgery (CSRF)"
+    url: https://docs.spring.io/spring-security/reference/servlet/exploits/csrf.html
 ---
 
 ## TL;DR
-**CSRF** abuses a victim's browser to send authenticated requests to your server; **SSRF** abuses your server to send requests into your private network or cloud metadata (`169.254.169.254`). Defend CSRF with **`SameSite` cookies + CSRF tokens + `Origin`/`Sec-Fetch-Site` checks**, and defend SSRF with **strict URL allowlists, disabled redirects, and pinned-IP private/metadata blocks**.
+**CSRF** makes a victim's **browser** send a logged-in request to you; **SSRF** makes your **server** call an internal address.
+CSRF: `SameSite` cookies + CSRF token + `Origin` check (Spring Security has it on by default).
+SSRF: allowlist the host, block private IPs after DNS, pin the IP, and turn off redirects.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **CSRF** | A forged request that another site makes the victim's browser send with the victim's cookies, so that it changes state as the victim | OWASP CSRF Prevention Cheat Sheet |
+| **SSRF** | A forged request that the attacker makes your server send to a URL they choose, so that it reaches places only the server can reach | OWASP SSRF Prevention Cheat Sheet; in A01:2025 |
+| **CSRF token** | A secret, unpredictable value tied to the session and required on every state-changing request, so that another site can't forge one | OWASP CSRF Cheat Sheet |
+| **`SameSite` cookie** | A cookie attribute that limits when the browser sends the cookie on cross-site requests, so that forged requests arrive without the session | MDN `Set-Cookie` |
+| **Confused deputy** | A trusted program that an attacker tricks into using its own rights for them, so that the attacker gets access they don't have | OWASP SSRF Cheat Sheet (context) |
+
+Not the same as: **CORS**. CORS controls who can **read** a response; it does not stop a form POST from being **sent**.
+
+## In a bank: the bug, then the fix
+Internet banking uses a session cookie. A developer turned CSRF off because "the SPA broke":
+
+```java
+// ❌ Vulnerable: cookie sessions with CSRF protection turned off
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.web.SecurityFilterChain;
+
+@Configuration
+class WebSecurityUnsafe {
+    @Bean
+    SecurityFilterChain web(HttpSecurity http) throws Exception {
+        http.authorizeHttpRequests(a -> a.anyRequest().authenticated())
+                .formLogin(Customizer.withDefaults())
+                .csrf(csrf -> csrf.disable());
+        return http.build();
+    }
+}
+```
+
+Now a page on `evil.example` can auto-submit `<form method="post" action="https://bank.example/transfers">`.
+If the cookie isn't `SameSite`, the browser attaches it and the transfer runs as the victim.
+
+**The fix:** keep CSRF on. For a single-page app, Spring Security's `spa()` setting puts the token in a readable `XSRF-TOKEN` cookie that the app sends back as a header.
+
+```java title="WebSecurityConfig.java"
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.web.SecurityFilterChain;
+
+@Configuration
+class WebSecurityConfig {
+    @Bean
+    SecurityFilterChain web(HttpSecurity http) throws Exception {
+        http.authorizeHttpRequests(a -> a.anyRequest().authenticated())
+                .formLogin(Customizer.withDefaults())
+                .csrf(csrf -> csrf.spa());
+        return http.build();
+    }
+}
+```
+
+Disabling CSRF is fine only when no cookie authenticates the request, for example an API that takes a bearer token in the `Authorization` header.
 
 ## Intent
 <Intent>
@@ -115,7 +180,7 @@ Both attacks exploit **confused-deputy trust**:
   ]}
 />
 
-## Code
+## Code (TypeScript, Node)
 Validating `Origin` for CSRF and defending SSRF against private/link-local IPs, IPv4-mapped IPv6, and DNS-rebinding TOCTOU:
 
 > Hand-rolled IP filters are easy to get wrong. In production, prefer an **egress proxy with a domain allowlist** (such as Envoy or Smokescreen) plus network egress rules; use the snippet below only when you must validate arbitrary URLs in Node.js.
@@ -181,7 +246,8 @@ function isBlockedIp(ip: string): boolean {
   if (!net.isIPv6(ip)) return true;
   const g = parseIPv6Groups(ip);
   const isZeroPrefix = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0;
-  if (isZeroPrefix && g[5] === 0 && g[6] === 0 && (g[7] === 0 || g[7] === 1)) return true; // :: and ::1
+  if (isZeroPrefix && g[5] === 0) return true; // ::/96: ::, ::1 and IPv4-compatible ::a.b.c.d
+  if (g[0] === 0x64 && g[1] === 0xff9b && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0) return true; // NAT64 64:ff9b::/96
   if (isZeroPrefix && g[5] === 0xffff) {
     const v4 = `${g[6] >>> 8}.${g[6] & 0xff}.${g[7] >>> 8}.${g[7] & 0xff}`;
     return isBlockedIPv4(v4); // IPv4-mapped IPv6 (e.g. ::ffff:127.0.0.1)
@@ -202,7 +268,11 @@ export async function safeFetchWebhook(rawUrl: string) {
   const pinned = records[0];
   const dispatcher = new Agent({
     connect: {
-      lookup: (_host, _opts, cb) => cb(null, pinned.address, pinned.family),
+      // With autoSelectFamily, Node may call lookup with { all: true } and expect an array.
+      lookup: (_host, opts, cb) =>
+        opts.all
+          ? cb(null, [{ address: pinned.address, family: pinned.family }])
+          : cb(null, pinned.address, pinned.family),
     },
   });
   try {
@@ -270,8 +340,57 @@ export async function safeFetchWebhook(rawUrl: string) {
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"CSRF is when another site makes the victim's browser send a request with the victim's cookies; SSRF is when an attacker makes our server call a URL they choose, often an internal one. Both are confused-deputy attacks. For CSRF in internet banking I keep Spring Security's CSRF token on, set SameSite on the session cookie, and check Origin. For SSRF, like a 'import statement from URL' feature, I allowlist hosts, block private IPs after DNS, pin the IP and disable redirects. The trade-off: hand-written IP filters are fragile, so in production an egress proxy with an allowlist is safer."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "We disabled CSRF because the SPA broke." | "CSRF stays on for cookie sessions. The SPA reads the token cookie and sends it as a header (`csrf.spa()`)." |
+| "CORS protects us." | "CORS controls reading responses. A form POST is still sent." |
+| "I block `localhost` in the URL." | "I check the resolved IP, every address family, pin it for the connect, and block egress at the network too." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Do bearer-token APIs need CSRF protection? | Usually no: the browser doesn't attach the header automatically. Cookies are what make CSRF possible. |
+| Is `SameSite=Lax` enough alone? | No. Lax still sends cookies on top-level GET, and same-site subdomains count as same site. Keep the token. |
+| What is DNS rebinding? | DNS returns a public IP at check time and a private IP at connect time. Pinning the checked IP stops it. |
+| Why does IMDSv2 help? | It needs a token from a PUT request, which most SSRF bugs (GET only) can't make. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A corporate-banking feature lets a client register a **webhook URL** for payment notifications. The server POSTs to it after each payment.
+A tester registers `http://169.254.169.254/latest/meta-data/` and later `https://hooks.example` that answers `302` to `http://10.0.0.5/admin`.
+
+1. Name the attack and why each URL works.
+2. List four checks that stop both.
+3. Which network control backs them up?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. SSRF. The first hits cloud metadata directly; the second passes a hostname check and then redirects inside.
+2. Only `https:`; resolve DNS and block private, loopback, link-local and special ranges (IPv4 and IPv6); connect to the checked IP; turn off redirects (or re-check each one).
+3. Egress rules (security group, `NetworkPolicy`) or an egress proxy, so the app can't reach `169.254.169.254` or `10.0.0.0/8` at all.
+
+**Say it:** "Validation in code is layer one. The network refusing to route there is layer two, so one parser bug doesn't leak credentials."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
+  {
+    question: "A bank's mobile API authenticates only with a bearer token in the Authorization header, and sets no cookies. Must it use CSRF tokens?",
+    options: [
+      { label: "Usually no: browsers don't attach that header to cross-site requests", description: "CSRF needs a credential the browser sends by itself, like a cookie.", correct: true },
+      { label: "Yes: every POST needs a CSRF token", description: "The token protects cookie sessions; with no cookie there is nothing to forge." },
+      { label: "Yes, but only for GET requests", description: "GET should never change state; the question is about how the request is authenticated." }
+    ]
+  },
   {
     question: "Why is CORS not a sufficient defense against CSRF?",
     options: [
@@ -294,3 +413,4 @@ export async function safeFetchWebhook(rawUrl: string) {
 - [OWASP Cross-Site Request Forgery Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Request_Forgery_Prevention_Cheat_Sheet.html)
 - [OWASP Server Side Request Forgery Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html)
 - [OWASP Top 10:2025](https://top10.owasp.org/2025/)
+- [Spring Security: CSRF](https://docs.spring.io/spring-security/reference/servlet/exploits/csrf.html)

@@ -1,54 +1,78 @@
 ---
 title: GraphQL Trade-offs (Schemas, N+1 & Complexity)
-description: When a GraphQL aggregation layer pays off—and the three controls every production graph needs (DataLoader batching, depth/complexity limits, and persisted queries).
-updated: "2026-11-27"
-verified: "2026-11-27"
-kind: note
+description: When a GraphQL layer pays off, and the controls every production graph needs - per-request batching, depth and cost limits, persisted queries and nullable remote fields.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: concept
 type: explanation
 level: intermediate
-tags: [architecture, graphql, api, dataloader, performance, security]
-tested_with:
-  graphql_spec: "October 2021 (spec)"
+tags: [architecture, graphql, api, dataloader, spring, performance, security, interview]
 cards:
   - q: "What problem does GraphQL solve best compared to plain REST?"
-    a: "Allowing rich client screens to aggregate data from multiple backend services in a single round trip while selecting only the fields needed."
-  - q: "How does DataLoader prevent the N+1 query explosion in GraphQL resolvers?"
-    a: "It batches individual load(id) calls made during a single event-loop tick into one batch request and caches results per request—returning items in the exact requested key order."
-  - q: "Why should remote-service fields in a GraphQL schema usually be nullable?"
-    a: "In GraphQL, an error on a non-null field propagates upward and nulls out the parent object; making remote fields nullable lets one degraded downstream service fail gracefully."
-  - q: "What two protections prevent denial-of-service from deeply nested ad-hoc GraphQL queries?"
-    a: "Enforcing query depth and complexity limits during validation, or restricting production traffic to an allow-list of persisted queries."
+    a: "One screen that needs data from several services gets it in one round trip, with only the fields it asks for."
+  - q: "How does a DataLoader (or Spring's @BatchMapping) stop N+1 calls?"
+    a: "It collects every load(id) made while resolving one level of the query, sends one batch call, and caches results for that request only."
+  - q: "Why should fields backed by another service usually be nullable?"
+    a: "An error on a non-null field bubbles up and nulls its parent, sometimes the whole response. A nullable field fails alone."
+  - q: "Which two controls stop expensive nested GraphQL queries?"
+    a: "Depth and cost (complexity) limits during validation, or an allow-list of persisted queries in production."
 related:
   - architecture/api-design
   - architecture/rest-graphql-grpc-decision
+  - spring/jpa-fetching-n-plus-one
   - architecture/failure-modes-resilience
 sources:
-  - title: "GraphQL Specification & Best Practices"
+  - title: "GraphQL Specification (October 2021, current edition)"
+    url: https://spec.graphql.org/October2021/
+  - title: "graphql.org: Best practices"
     url: https://graphql.org/learn/best-practices/
-  - title: "GraphQL: Pagination & Connections"
+  - title: "graphql.org: Pagination and connections"
     url: https://graphql.org/learn/pagination/
+  - title: "Spring for GraphQL reference: @BatchMapping"
+    url: https://docs.spring.io/spring-graphql/reference/controllers.html#controllers.batch-mapping
   - title: "software-engineering: GraphQL Without the Regret (author's notes)"
     url: https://github.com/limme-learning/software-engineering/blob/main/05-apis-and-integration/02-graphql-core-concepts-and-tradeoffs.md
 ---
 
 ## TL;DR
-Adopt **GraphQL** when a client screen must stitch multiple backends in one round trip with flexible field selection. Never ship a production graph without **per-request DataLoader batching**, **depth/complexity limits** (or **persisted queries**), **nullable remote fields**, and **operation-level logging**.
+Use **GraphQL** when one screen must combine several backends in one round trip with flexible fields.
+Never ship it without **per-request batching**, **depth/cost limits** (or **persisted queries**), **nullable remote fields** and **operation-name logging**.
+Caching, rate limits and audit move from HTTP routes into the GraphQL layer.
 
-## Why it exists
-Complex dashboards often suffer from multi-hop REST waterfalls (fetch user → fetch accounts → fetch recent orders) or over-fetching huge payloads over slow connections. A GraphQL BFF/gateway collapses those into one typed request.
+## Key terms
 
-## Mental model
-GraphQL replaces multiple URLs with one typed graph—meaning **caching, rate limiting, and audit logging** move from HTTP routes into your validation and resolver layers.
+| Term | Definition | Source |
+|---|---|---|
+| **Schema** | A typed description of every object, field and operation a GraphQL server offers, so that the server can validate any query before running it | [GraphQL spec §3](https://spec.graphql.org/October2021/#sec-Type-System) |
+| **Resolver** | A function that returns the value of one field, so that each field can come from a different source | [graphql.org: Execution](https://graphql.org/learn/execution/) |
+| **N+1 problem** | A performance bug where one call for a list is followed by one call per item, so that 100 items cost 101 round trips | [JPA version](/docs/spring/jpa-fetching-n-plus-one) |
+| **DataLoader** | A per-request utility that batches and caches `load(key)` calls, so that one level of a query makes one backend call instead of N | [graphql.org: Best practices](https://graphql.org/learn/best-practices/) |
+| **Persisted query** | A query stored on the server and called by ID, so that production accepts only known queries and can serve them over cacheable `GET` | [graphql.org: Best practices](https://graphql.org/learn/best-practices/) |
+| **Null propagation** | The rule that an error in a non-null field makes its nearest nullable parent null, so that a response never breaks its schema | [GraphQL spec §6.4.4](https://spec.graphql.org/October2021/#sec-Handling-Field-Errors) |
+
+## Example first: the mobile home screen
+The bank app's home screen shows the customer's accounts, the last 5 transactions **per account**, and a credit-card limit from the risk service. With REST that is a waterfall: customer, then accounts, then 1 call per account. With GraphQL it is one query:
+
+```graphql
+query Home {
+  me {
+    accounts { id balance transactions(last: 5) { amount bookedAt } }
+    creditLimit
+  }
+}
+```
+
+A naive `transactions` resolver runs **once per account**: 6 accounts, 6 calls. That is N+1, and batching fixes it.
 
 <Diagram
   id="graphql-gateway-n1"
   ariaLabel="GraphQL gateway uses DataLoader to batch resolver lookups into single backend calls instead of N+1 loops"
-  caption="Per-request DataLoader collapses N resolver calls into one batched backend request."
+  caption="Per-request batching collapses N resolver calls into one backend request."
   nodes={[
-    { id: 'ui', label: 'Dashboard UI', subtitle: '1 query', icon: 'user', category: 'client', rank: 0, order: 0 },
+    { id: 'ui', label: 'Mobile app', subtitle: '1 query', icon: 'user', category: 'client', rank: 0, order: 0 },
     { id: 'gql', label: 'GraphQL Gateway', subtitle: 'Depth + Cost limit', icon: 'gateway', category: 'edge', rank: 1, order: 0 },
     { id: 'dl', label: 'DataLoader', subtitle: 'Per-request batch', icon: 'service', category: 'service', rank: 2, order: 0 },
-    { id: 'be', label: 'Orders API', subtitle: '1 batch call', icon: 'db', category: 'data', rank: 3, order: 0 },
+    { id: 'be', label: 'Transactions API', subtitle: '1 batch call', icon: 'db', category: 'data', rank: 3, order: 0 },
   ]}
   edges={[
     { from: 'ui', to: 'gql', label: 'query' },
@@ -59,69 +83,117 @@ GraphQL replaces multiple URLs with one typed graph—meaning **caching, rate li
 
 ## Do it
 
-### 1. Design nullability for partial failure
-Make structural invariants (`id`, `createdAt`) non-null (`!`), and keep fields backed by separate microservices **nullable** so a single service outage degrades one panel rather than blanking the entire `data` payload:
+### 1. Batch per request (Spring for GraphQL)
+`@BatchMapping` registers a DataLoader for you, **created per request**, so cached data never leaks between customers. The method gets all parent objects of one level at once:
+
+```java title="AccountGraphController.java (excerpt)"
+@Controller
+class AccountGraphController {
+    private final TransactionClient transactions;
+
+    AccountGraphController(TransactionClient transactions) { this.transactions = transactions; }
+
+    // One call for all accounts in the query, not one per account.
+    @BatchMapping
+    Map<Account, List<Transaction>> transactions(List<Account> accounts) {
+        Map<String, List<Transaction>> byId = transactions.lastFiveFor(
+            accounts.stream().map(Account::id).toList());
+        return accounts.stream().collect(Collectors.toMap(
+            a -> a, a -> byId.getOrDefault(a.id(), List.of())));
+    }
+}
+```
+
+Every key must get an entry, even an empty list; a missing key is an error for that field.
+
+### 2. Design nullability for partial failure
+Keep identity fields non-null; keep fields from other services **nullable**, so one outage blanks one panel, not the screen:
 
 ```graphql
-type AccountOverview {
+type Customer {
   id: ID!
   displayName: String!
-  recentOrders: OrderConnection   # Nullable: orders-api outage won't wipe the whole screen
-  creditScore: Int                # Nullable: risk-api timeout degrades cleanly
+  accounts: [Account!]!
+  creditLimit: Int     # Nullable: a risk-service timeout degrades one panel
 }
 ```
 
-### 2. Per-request DataLoader (never shared across requests)
-Always construct DataLoaders inside the per-request `context` factory so cached entities never leak between users, and ensure your batch function aligns results with the exact order of `keys`:
-
-```ts
-// Per-request context: safe isolation + N+1 batching
-export function createLoaders(ordersApi: OrdersClient) {
-  return {
-    ordersByAccount: new DataLoader<string, Order[]>(async (accountIds) => {
-      const rows = await ordersApi.batchByAccountIds([...accountIds]);
-      const grouped = new Map<string, Order[]>();
-      for (const row of rows) {
-        const list = grouped.get(row.accountId) ?? [];
-        list.push(row);
-        grouped.set(row.accountId, list);
-      }
-      // Must return one entry per key in the exact input order
-      return accountIds.map((id) => grouped.get(id) ?? []);
-    }),
-  };
-}
-```
+### 3. Limit cost
+Set a maximum depth and cost (graphql-java has `MaxQueryDepthInstrumentation` and `MaxQueryComplexityInstrumentation`), or accept only persisted queries from public clients. Turn off introspection for external endpoints (`spring.graphql.schema.introspection.enabled=false`).
 
 ## Gotchas
-- **POST-only breaks CDN/HTTP caching:** Standard `POST /graphql` bypasses `GET` HTTP caches; use persisted queries over `GET` if you need edge caching.
-- **Unbounded nested cycles:** Without depth/complexity limits, a cyclic query (`user -> orders -> user -> orders`) can trigger exponential backend fan-out.
-- **Opaque `POST /graphql 200` access logs:** Log the GraphQL operation name, trace ID, and sensitive field access explicitly in resolvers for auditability.
+- **`POST /graphql` skips HTTP caches:** use persisted queries over `GET` if you need edge caching.
+- **Cycles:** `customer → accounts → owner → accounts…` fans out exponentially without depth limits.
+- **Opaque logs:** `POST /graphql 200` tells an auditor nothing. Log the operation name, trace ID and access to sensitive fields.
 
-## Production checklist
-- [ ] Instantiate DataLoaders per request (never at module scope) and test key-order alignment with missing keys.
-- [ ] Enforce maximum query depth, query complexity, or strict persisted-query allow-lists.
-- [ ] Disable GraphQL introspection in production for external-facing endpoints.
-- [ ] Keep remote-service fields nullable so partial failures do not cascade to `data: null`.
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"GraphQL is a query language over a typed schema where the client picks the fields, so one request can build a whole screen. It fixes REST waterfalls and over-fetching when a screen needs several services. For a bank home screen, one query returns accounts, recent transactions and the card limit, and `@BatchMapping` makes transactions one batch call instead of one per account. The cost is that caching, rate limits and audit move into the GraphQL layer, and you need depth or cost limits, so I wouldn't use it for a partner API or between internal services."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "GraphQL means one endpoint and no over-fetching." | "Yes, and it moves caching, rate limits and audit from routes into resolvers and validation." |
+| "Use a DataLoader for speed." | "Per-request DataLoader, so the cache can't leak between users; check every key gets a result." |
+| "Make everything non-null for safety." | "Non-null on identity; nullable on remote fields, or one timeout nulls the parent." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do you rate-limit GraphQL? | By query cost, not by request count, because one request can be huge. |
+| How do you paginate? | Cursor-based connections (`first`, `after`, `pageInfo`), the graphql.org convention. |
+| Why not a shared DataLoader? | Its cache would serve one user's data to another and go stale. |
+
+## Practice: solve it, then explain it
+
+**Problem.** After launching a GraphQL gateway, the transactions service gets 40 calls per home-screen load, and one customer once saw another customer's account nickname. Name both bugs and the fixes.
+
+<details>
+<summary>Show a model answer</summary>
+
+- **40 calls:** the `transactions` resolver runs once per account (N+1), and maybe nested again under `owner`. Fix: `@BatchMapping` (or a DataLoader) so each level is one batch call; add a depth limit to stop cycles.
+- **Data leak:** a DataLoader (or a cache) was created once at startup and shared by all requests, so its cache returned one user's entity to another. Fix: create loaders per request, which `@BatchMapping` does by default; add a test with two users.
+
+**Say it:** "It was N+1 plus a shared loader cache. Batching per request fixes both: one call per level, and a cache that lives only as long as the request."
+
+</details>
 
 ## Check yourself
 
 <Quiz
   questions={[
     {
-      question: "Why must a GraphQL DataLoader be created per request rather than as a module-level singleton?",
+      question: "Why must a DataLoader be created per request, not once per application?",
       options: [
-        { label: "Module-level DataLoaders are slower in Node.js", description: "The risk is data leakage and stale caches, not speed." },
-        { label: "DataLoader caches results in memory, so sharing one across requests leaks data between users and serves stale state", description: "Each request needs a fresh DataLoader instance scoped to that caller's context.", correct: true },
-        { label: "GraphQL forbids singleton objects", description: "GraphQL does not forbid singletons, but caching loaders across users is a security bug." },
+        { label: "Its cache would leak data between users and serve stale values", description: "Each request needs a fresh loader scoped to that caller.", correct: true },
+        { label: "A shared loader is slower", description: "The risk is data leakage and stale data, not speed." },
+        { label: "GraphQL forbids singletons", description: "It doesn't; sharing a caching loader across users is the bug." },
       ],
     },
     {
-      question: "What happens in GraphQL if a non-null (!) field throws an error during resolution?",
+      question: "A non-null (!) field throws during resolution. What happens?",
       options: [
-        { label: "Only that field becomes null", description: "Non-null fields cannot return null, so the error bubbles up." },
-        { label: "The null bubbles up to the nearest nullable parent (potentially nulling the entire response)", description: "Keeping remote-service fields nullable isolates failures to just that section of the response.", correct: true },
-        { label: "GraphQL automatically retries the resolver three times", description: "GraphQL execution does not automatically retry failed resolvers." },
+        { label: "Only that field becomes null", description: "A non-null field can't be null, so the null moves up." },
+        { label: "The null bubbles to the nearest nullable parent, possibly the whole data", description: "Nullable remote fields keep the failure local.", correct: true },
+        { label: "GraphQL retries the resolver 3 times", description: "Execution never retries resolvers automatically." },
+      ],
+    },
+    {
+      question: "How should a public GraphQL API be rate-limited?",
+      options: [
+        { label: "By computed query cost or depth, or by allowing only persisted queries", description: "One request can ask for millions of nodes; cost is the real unit.", correct: true },
+        { label: "By requests per minute only", description: "One deep request can cost more than thousands of small ones." },
+        { label: "It can't be rate-limited", description: "Cost analysis in validation makes it possible." },
+      ],
+    },
+    {
+      question: "(Earlier topic: JPA) A REST endpoint loads 100 accounts, then lazily loads each account's owner. How many SQL queries, and is it the same problem as in GraphQL?",
+      options: [
+        { label: "101 queries; yes, it is N+1, fixed by a fetch join or batch fetching", description: "Same pattern: one list call plus one call per item.", correct: true },
+        { label: "1 query, because JPA batches lazy loads by default", description: "Lazy loads are separate queries unless you configure batch fetching." },
+        { label: "2 queries; GraphQL is a different problem", description: "Both are N+1: the fix is batching, in JPA or in a DataLoader." },
       ],
     },
   ]}

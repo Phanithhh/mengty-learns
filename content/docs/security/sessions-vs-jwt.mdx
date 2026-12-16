@@ -1,45 +1,66 @@
 ---
 title: "Server Sessions vs JWTs (Rotation, Storage & Pitfalls)"
-description: Trade-offs between stateful server sessions and stateless JWTs, refresh-token rotation with reuse detection, cookie storage, and JWT alg/kid pitfalls.
-updated: "2026-11-26"
-verified: "2026-11-26"
+description: When a bank app should use a server session or a JWT, how refresh-token rotation catches theft, where browsers keep tokens, and the JWT checks Spring must run.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: concept
 type: explanation
 level: intermediate
-tags: [security, sessions, jwt, cookies, tokens, asvs]
+tags: [security, sessions, jwt, cookies, tokens, asvs, spring, interview]
 tested_with:
-  asvs: "5.0.0 (V7, V9)"
-  rfc: "RFC 8725 (JWT Best Current Practices)"
+  java: "25 (compiled, not run)"
+  spring-boot: "4.2.0 (compiled, not run)"
 cards:
-  - q: "What is the main operational advantage of opaque server sessions over stateless JWTs?"
-    a: "Server sessions can be revoked immediately on logout, password reset, or compromise because the server checks the session store on every request."
-  - q: "Why should browser apps store session IDs or refresh tokens in HttpOnly, Secure, SameSite cookies rather than localStorage?"
-    a: "JavaScript cannot read HttpOnly cookies, which prevents XSS scripts from exfiltrating the token, whereas localStorage is readable by any script on the origin."
+  - q: "Main advantage of a server session over a JWT?"
+    a: "Instant revocation: the server looks the session up on every request, so logout or a fraud block takes effect at once."
+  - q: "Where should a browser app keep a session id or refresh token?"
+    a: "In an HttpOnly, Secure, SameSite cookie (with CSRF protection), never in localStorage, which any injected script can read."
   - q: "What is refresh-token reuse detection?"
-    a: "When refresh tokens are single-use (rotated on each refresh), presenting an already-used refresh token signals theft and triggers revocation of the entire token family."
-  - q: "Why must a JWT verifier enforce an explicit algorithm allowlist instead of trusting the token's alg header?"
-    a: "Trusting the header allows attackers to send alg: none or substitute HS256 with an RSA public key as the HMAC secret (key confusion)."
+    a: "Refresh tokens are single-use. If a used one comes back, someone copied it, so the server revokes the whole token family."
+  - q: "Which JWT checks must a resource server run?"
+    a: "Signature with a pinned algorithm, then iss, aud, exp (and nbf). Never trust the token's own alg header (RFC 8725)."
 related:
-  - security/authn-vs-authz
+  - spring/security-filter-chain
   - security/oauth21-oidc-pkce
+  - security/authn-vs-authz
   - security/xss-csp
 sources:
+  - title: "RFC 7519: JSON Web Token (JWT)"
+    url: https://www.rfc-editor.org/rfc/rfc7519
+  - title: "RFC 9068: JWT Profile for OAuth 2.0 Access Tokens"
+    url: https://www.rfc-editor.org/rfc/rfc9068
   - title: "RFC 8725: JSON Web Token Best Current Practices"
     url: https://www.rfc-editor.org/rfc/rfc8725
-  - title: "OWASP ASVS 5.0: V7 Session Management & V9 Self-contained Tokens"
-    url: https://github.com/OWASP/ASVS
+  - title: "OWASP ASVS 5.0.0: V7 Session Management and V9 Self-contained Tokens"
+    url: https://github.com/OWASP/ASVS/tree/master/5.0/en
   - title: "OWASP Session Management Cheat Sheet"
     url: https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html
-  - title: "OWASP JSON Web Token Cheat Sheet"
-    url: https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_for_Java_Cheat_Sheet.html
+  - title: "Spring Security: OAuth 2.0 resource server JWT"
+    url: https://docs.spring.io/spring-security/reference/servlet/oauth2/resource-server/jwt.html
 ---
 
 ## TL;DR
-**Opaque server sessions** give instant revocation and simple security, while **stateless JWTs** avoid a central lookup per request at the cost of harder revocation. In browsers, store credentials in **`HttpOnly; Secure; SameSite` cookies** (never `localStorage`), keep access tokens short-lived, and rotate refresh tokens with **reuse detection**.
+A **server session** is a random id that points to state on the server: easy to revoke. A **JWT** carries signed claims: any service can check it alone, but it is hard to revoke.
+In browsers, keep credentials in **`HttpOnly; Secure; SameSite` cookies**. Keep access JWTs short and **rotate refresh tokens** with reuse detection.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Session** | A server-side record of an authenticated user, found by an unguessable id, so that later requests don't need to log in again | OWASP Session Management Cheat Sheet; ASVS 5.0.0 V7 |
+| **JWT** | A compact, URL-safe string of claims that is signed (JWS) or encrypted (JWE), so that a receiver can check who issued it and that it wasn't changed | RFC 7519 |
+| **JWT access token** | An OAuth access token in JWT form with required claims (`iss`, `exp`, `aud`, `sub`, `client_id`, `iat`, `jti`), so that APIs can check it without calling the IdP | RFC 9068 |
+| **Refresh token** | A credential that a client sends to the authorization server for a new access token, so that access tokens can stay short | RFC 6749 §1.5 |
+| **Self-contained token** | A token that carries its own claims and signature, so that it can be checked without a lookup | ASVS 5.0.0 V9 |
+
+Not the same as: an **opaque token**, a random string the API must ask the issuer about (introspection, RFC 7662).
+
+## Start with a bank example
+MiniBank has two front ends. **Internet banking (web)** runs a BFF: the browser holds only an `HttpOnly` session cookie, and the BFF keeps the tokens. When a fraud analyst blocks Dara's login, the BFF deletes her session and she is out on the next click. The **mobile app** sends a short-lived access JWT to the API, which checks it locally ([filter chain](/docs/spring/security-filter-chain)). A block there takes effect when the token expires, or sooner if the refresh is refused. That gap is why access tokens stay short.
 
 ## Intent
 <Intent>
-Choose between opaque server sessions and JWT access tokens, design a safe refresh-token rotation lifecycle, and avoid the classic `alg: none`, key-confusion, and `localStorage` mistakes.
+Choose between opaque server sessions and JWT access tokens, design a safe refresh-token rotation, and avoid the classic `alg: none`, key-confusion, and `localStorage` mistakes.
 </Intent>
 
 ## Problem
@@ -101,22 +122,42 @@ A **server session** is a coat-check ticket: the number means nothing by itself,
   ]}
 />
 
-## Code
-Pin the verification algorithm and claims explicitly—never accept `alg: none` or unvalidated `kid` headers:
+## Code: pin the checks in Spring
+Spring Boot can do this with properties (`issuer-uri`, `audiences`, `jws-algorithms` under `spring.security.oauth2.resourceserver.jwt`); MiniBank sets `audiences` this way. The same thing as a bean, so you can see each check:
 
-```ts
-// UNSAFE: trusts token header algorithm, skips issuer/audience checks
-import jwt from 'jsonwebtoken';
-const payload = jwt.decode(token); // decodes without verifying signature!
+```java title="JwtDecoderConfig.java"
+import java.util.List;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtClaimNames;
+import org.springframework.security.oauth2.jwt.JwtClaimValidator;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 
-// SAFE: pins algorithm allowlist, issuer, and audience (RFC 8725 / ASVS V9)
-import { jwtVerify } from 'jose';
-const { payload: verified } = await jwtVerify(token, publicKey, {
-  algorithms: ['EdDSA'],
-  issuer: 'https://auth.example.com',
-  audience: 'https://api.example.com',
-});
+@Configuration
+class JwtDecoderConfig {
+    private static final String ISSUER = "https://login.minibank.example/realms/minibank";
+
+    @Bean
+    JwtDecoder jwtDecoder() {
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withIssuerLocation(ISSUER)
+                .jwsAlgorithm(SignatureAlgorithm.RS256)
+                .build();
+        OAuth2TokenValidator<Jwt> audience = new JwtClaimValidator<List<String>>(
+                JwtClaimNames.AUD, aud -> aud != null && aud.contains("minibank-api"));
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+                List.of(JwtValidators.createDefaultWithIssuer(ISSUER), audience)));
+        return decoder;
+    }
+}
 ```
+
+`jwsAlgorithm` pins the algorithm, so `alg: none` or an HS256 token signed with the public key is refused. The default validators check `exp`, `nbf` and `iss`; the extra one checks `aud`. A failure is a **401**.
 
 ## When to use / when to avoid
 <Checklist
@@ -175,6 +216,41 @@ const { payload: verified } = await jwtVerify(token, publicKey, {
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A server session is a random id pointing to state on the server; a JWT is a signed set of claims any service can verify on its own. The choice is revocation versus independence: sessions can be killed at once, JWTs live until they expire. In MiniBank the web front end uses a BFF with an HttpOnly session cookie, and the mobile app sends a short-lived JWT that the API checks for signature, issuer, audience and expiry. The trade-off for JWTs is that a fraud block waits for expiry, so I keep access tokens to minutes and rotate refresh tokens."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "JWTs are modern, sessions are old." | "Different trade-offs: revocation and simplicity vs no lookup per call. Many banks use both: session at the BFF, JWTs behind it." |
+| "Put the token in localStorage." | "HttpOnly cookie or a BFF; localStorage is readable by any XSS." |
+| "We validate the JWT." | "Pinned algorithm, then iss, aud, exp; and I never read claims from a token I haven't verified." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do you log out a JWT user at once? | You can't without state: a short `exp`, refused refresh, or a denylist by `jti`. |
+| Why is CSRF off in MiniBank's API? | It uses bearer tokens in a header, not cookies; a browser won't attach them by itself. |
+| Is a JWT encrypted? | A JWS is only signed; anyone can read the claims. Don't put secrets or card data in it. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A bank's web app keeps a 7-day access JWT in `localStorage`. The fraud team says "when we block a customer, they can still pay for days". Explain why, and design the fix.
+
+<details>
+<summary>Show a model answer</summary>
+
+- The JWT is valid until `exp`; the API never asks anyone, so the block has no effect for up to 7 days.
+- `localStorage` lets any XSS script steal the token.
+- **Fix:** a BFF keeps tokens on the server and gives the browser an `HttpOnly; Secure; SameSite` session cookie. Access tokens last minutes; refresh tokens rotate with reuse detection. Blocking deletes the session and refuses the next refresh.
+
+**Say it:** "Long JWTs can't be revoked, and localStorage is open to XSS. I'd move tokens to a BFF, keep access tokens short, and make blocking kill the session, so it works on the next click."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
@@ -192,11 +268,21 @@ const { payload: verified } = await jwtVerify(token, publicKey, {
       { label: "Setting HttpOnly on the cookie", description: "HttpOnly protects cookies from JavaScript access and does not cause algorithm confusion." },
       { label: "Using a 10-minute exp claim", description: "Short expiration reduces exposure and is recommended by RFC 8725." }
     ]
+  },
+  {
+    question: "Earlier topic: the MiniBank API receives a JWT whose aud is another app. What happens?",
+    options: [
+      { label: "The decoder's audience check fails and the caller gets 401", description: "A token for another audience is not valid credentials for this API.", correct: true },
+      { label: "403, because the user lacks a role", description: "Role checks run only after the token is accepted." },
+      { label: "It is accepted, because the signature is valid", description: "Signature, issuer, audience and expiry must all pass." }
+    ]
   }
 ]} />
 
 ## Sources
-- [RFC 8725: JSON Web Token Best Current Practices](https://www.rfc-editor.org/rfc/rfc8725)
-- [OWASP ASVS 5.0 (GitHub)](https://github.com/OWASP/ASVS)
+- [RFC 7519: JSON Web Token](https://www.rfc-editor.org/rfc/rfc7519)
+- [RFC 9068: JWT Profile for OAuth 2.0 Access Tokens](https://www.rfc-editor.org/rfc/rfc9068)
+- [RFC 8725: JWT Best Current Practices](https://www.rfc-editor.org/rfc/rfc8725)
+- [OWASP ASVS 5.0.0 chapters](https://github.com/OWASP/ASVS/tree/master/5.0/en)
 - [OWASP Session Management Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
-- [OWASP JSON Web Token Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_for_Java_Cheat_Sheet.html)
+- [Spring Security: OAuth 2.0 resource server JWT](https://docs.spring.io/spring-security/reference/servlet/oauth2/resource-server/jwt.html)

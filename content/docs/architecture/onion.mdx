@@ -1,13 +1,14 @@
 ---
 title: Onion Architecture
-description: How Onion Architecture organizes code into concentric rings around the Domain Model so all dependencies point inward.
-updated: "2026-11-26"
+description: Onion Architecture puts the Domain Model at the center, wraps it in rings, and makes every dependency point inward. With a Java account example.
+updated: "2026-12-16"
 verified: "2026-11-26"
 kind: concept
 type: explanation
 level: intermediate
-tags: [architecture, onion, ddd, dependency-inversion, typescript]
+tags: [architecture, onion, ddd, dependency-inversion, java, typescript, interview]
 tested_with:
+  java: "25"
   typescript: "7.0.2"
 cards:
   - q: "Which layer sits at the very center of Onion Architecture?"
@@ -31,6 +32,82 @@ sources:
 
 ## TL;DR
 **Onion Architecture** places the **Domain Model** at the center, surrounded by **Domain Services**, **Application Services**, and an outer ring of **Infrastructure and UI**. Source-code dependencies point strictly inward, so database drivers and HTTP frameworks depend on your core—never the other way around.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Domain Model** | The innermost ring of classes that hold business state and rules, so that they depend on nothing else in the app | Palermo, *The Onion Architecture* part 1 (2008) |
+| **Domain Services ring** | A ring around the model that holds domain operations and interfaces such as repositories, so that outer rings can implement them | Palermo (2008) |
+| **Application Services ring** | A ring that runs one use case by calling the inner rings, so that UI and tests have one entry point | Palermo (2008) |
+| **Infrastructure** | The outer ring of code that talks to databases, files and networks, so that technology choices stay at the edge | Palermo (2008) |
+
+Not the same as hexagonal: both point dependencies inward; onion also names rings **inside** the core.
+
+## Example first: an account in rings
+
+`BankAccount` (Domain Model) refuses an overdraft. `AccountRepository` is an interface in the core.
+`WithdrawService` (Application Services) runs the use case. The infrastructure class implements the interface, so it imports the core.
+
+```java
+import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
+
+// Domain Model ring: state and invariants, no framework imports.
+final class BankAccount {
+    private final String id;
+    private BigDecimal balance;
+
+    BankAccount(String id, BigDecimal balance) {
+        this.id = id;
+        this.balance = balance;
+    }
+
+    String id() { return id; }
+
+    void withdraw(BigDecimal amount) {
+        if (amount.signum() <= 0) throw new IllegalArgumentException("amount must be positive");
+        if (balance.compareTo(amount) < 0) throw new IllegalStateException("overdraft not allowed");
+        balance = balance.subtract(amount);
+    }
+}
+
+// Domain Services ring: the interface the core needs.
+interface AccountRepository {
+    Optional<BankAccount> find(String id);
+    void save(BankAccount account);
+}
+
+// Application Services ring: one use case.
+class WithdrawService {
+    private final AccountRepository accounts;
+
+    WithdrawService(AccountRepository accounts) {
+        this.accounts = accounts;
+    }
+
+    void withdraw(String accountId, BigDecimal amount) {
+        BankAccount account = accounts.find(accountId).orElseThrow();
+        account.withdraw(amount);
+        accounts.save(account);
+    }
+}
+
+// Infrastructure ring: depends inward on the interface. A JPA version would sit here too.
+class InMemoryAccountRepository implements AccountRepository {
+    private final Map<String, BankAccount> rows = new HashMap<>();
+
+    @Override
+    public Optional<BankAccount> find(String id) { return Optional.ofNullable(rows.get(id)); }
+
+    @Override
+    public void save(BankAccount account) { rows.put(account.id(), account); }
+}
+```
+
+The rest of this page shows the same rings on an Order service in TypeScript.
 
 ## Intent
 <Intent>
@@ -77,18 +154,17 @@ Think of an onion or a medieval fortress: the **Domain Model** is the inner keep
   title="Onion Architecture: Placing an Order"
   nodes={[
     { id: 'http', label: 'HTTP Client', subtitle: 'POST /orders', icon: 'user', category: 'client', rank: 0, order: 0 },
-    { id: 'ui', label: 'UI / Infra', subtitle: 'Controller & DB', icon: 'gateway', category: 'external', rank: 1, order: 0 },
+    { id: 'ui', label: 'UI ring', subtitle: 'Controller', icon: 'gateway', category: 'external', rank: 1, order: 0 },
     { id: 'appsvc', label: 'Application Svc', subtitle: 'PlaceOrderAppSvc', icon: 'service', category: 'service', rank: 2, order: 0 },
-    { id: 'domsvc', label: 'Domain Services', subtitle: 'OrderRepo iface', icon: 'interface', category: 'abstraction', rank: 3, order: 0 },
-    { id: 'domain', label: 'Domain Model', subtitle: 'Order invariants', icon: 'class', category: 'concrete', rank: 4, order: 0 },
+    { id: 'domain', label: 'Domain Model', subtitle: 'Order invariants', icon: 'class', category: 'concrete', rank: 3, order: 0 },
+    { id: 'infra', label: 'Infrastructure', subtitle: 'PostgresOrderRepo', icon: 'db', category: 'data', rank: 3, order: 1 },
   ]}
   steps={[
     { edge: 'http->ui', title: 'HTTP POST /orders', text: 'Caller sends an order payload to the outer UI/HTTP controller.' },
     { edge: 'ui->appsvc', title: 'Invoke Application Service', text: 'Controller validates input DTOs and calls PlaceOrderAppService.' },
     { edge: 'appsvc->domain', title: 'Enforce Domain invariants', text: 'Application Service creates an Order and validates non-empty items.' },
-    { edge: 'appsvc->domsvc', title: 'Persist via Domain interface', text: 'Application Service calls OrderRepository defined in the core.' },
-    { edge: 'domsvc->ui', title: 'Infrastructure executes SQL', text: 'PostgresOrderRepository (outer ring) implements the interface and saves.', label: 'DIP' },
-    { edge: 'ui->appsvc', title: 'Return saved Order via DIP', text: 'At runtime, PostgresOrderRepository returns the saved Order directly to Application Service.', kind: 'response' },
+    { edge: 'appsvc->infra', title: 'Persist through the port', text: 'Application Service calls the OrderRepository interface from the Domain Services ring. At runtime, PostgresOrderRepository in the outer ring runs the SQL.', label: 'via port' },
+    { edge: 'infra->appsvc', title: 'Return saved Order', text: 'The repository returns the saved Order. In source code it is the outer ring that imports the interface, not the reverse.', kind: 'response' },
     { edge: 'appsvc->ui', title: 'Return result to Controller', text: 'Application Service hands the completed Order back to the UI ring.', kind: 'response' },
     { edge: 'ui->http', title: 'Reply 201 Created', text: 'Controller serializes the response DTO and returns 201 to HTTP Client.', kind: 'response' },
   ]}
@@ -208,6 +284,42 @@ export class PostgresOrderRepository implements OrderRepository {
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Onion architecture, from Jeffrey Palermo, puts the domain model in the center and wraps it in rings: domain services, application services, then UI and infrastructure outside. Every dependency points inward. That keeps overdraft rules independent of JPA or Spring MVC, so I can test them as plain Java. In an account service, `BankAccount` refuses an overdraft and the JPA repository implements an interface from the core. The cost is more interfaces and mapping, so for simple CRUD I stay with layers."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Rings like an onion, domain in the middle." | "Same inward rule as hexagonal and clean. Onion adds named rings inside the core: model, domain services, application services." |
+| "The database is outside." | "Infrastructure imports the core's repository interface, so swapping JPA for JDBC does not touch the model." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Onion vs hexagonal? | Hexagonal talks about the edge (ports and adapters); onion names layers inside the core. The dependency rule is the same. |
+| Where does validation go? | Input shape in the UI ring; business invariants (no overdraft) in the Domain Model. |
+| Is the onion overkill? | Yes for CRUD. It pays when rules are rich and long-lived. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A developer adds `@Entity` and `@Column` to `BankAccount` and calls `EntityManager` from inside `withdraw()` to log an audit row.
+
+1. Which rule breaks, and why does it matter?
+2. Where should the audit write go?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. The Domain Model now depends on JPA, an outer-ring technology. Tests of `withdraw()` need a persistence context, and a JPA upgrade can change business code. Calling `EntityManager` inside the model is the bigger break; JPA annotations alone are a trade-off some teams accept.
+2. In the Application Services ring: `WithdrawService` calls an `AuditLog` interface from the core after `account.withdraw()`, and an infrastructure class writes the row in the same transaction.
+
+**Say it:** "The model holds rules only. Side effects such as audit go through an interface the core owns, called from the application service."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
@@ -224,6 +336,14 @@ export class PostgresOrderRepository implements OrderRepository {
       { label: "Application Services can import the Domain Model, but the Domain Model cannot import Application Services", description: "Dependencies only point inward toward the center.", correct: true },
       { label: "The Domain Model can import ORM models for convenience", description: "Importing ORM packages in the Domain Model violates the inward dependency rule." },
       { label: "Infrastructure and Domain Model can mutually import each other", description: "Circular dependencies break the isolation of the core." }
+    ]
+  },
+  {
+    question: "Which rule does a BankAccount.withdraw() that throws on overdraft belong to?",
+    options: [
+      { label: "A Domain Model invariant", description: "Right. It is true for every use case, so it lives with the account state in the center.", correct: true },
+      { label: "Controller validation", description: "Wrong. The controller checks input shape; a batch job or a test would skip it and allow an overdraft." },
+      { label: "An infrastructure concern", description: "Wrong. A database constraint can back it up, but the rule itself is business logic." }
     ]
   }
 ]} />

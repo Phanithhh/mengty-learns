@@ -1,13 +1,14 @@
 ---
 title: Modular Monolith
-description: Organize a single deployable application into isolated business modules that communicate only through public APIs—with zero shared database tables.
-updated: "2026-11-27"
+description: One deployable app split into business modules that talk only through public APIs or events and never share tables. With a Java bank example.
+updated: "2026-12-16"
 verified: "2026-11-27"
 kind: concept
 type: explanation
 level: intermediate
-tags: [architecture, modular-monolith, boundaries, modules]
+tags: [architecture, modular-monolith, boundaries, modules, java, spring, interview]
 tested_with:
+  java: "25"
   typescript: "7.0.2"
 cards:
   - q: "What defines a Modular Monolith compared to a traditional big-ball-of-mud monolith?"
@@ -17,20 +18,75 @@ cards:
   - q: "What is the biggest advantage of a Modular Monolith over microservices for a small team?"
     a: "You get clear team/domain boundaries and fast refactoring with a single deployment, in-process calls, and zero distributed-systems overhead."
   - q: "How do you enforce module boundaries so developers don't accidentally import internal files from another module?"
-    a: "Use TypeScript project references, ESLint boundary rules (e.g., eslint-plugin-boundaries), or package exports (index.ts) that block deep imports."
+    a: "In Java: Spring Modulith verification or ArchUnit rules in a test, or separate Maven modules. In TypeScript: ESLint boundary rules or index.ts exports that block deep imports."
 related:
   - architecture/hexagonal
   - architecture/compare-styles
   - architecture/dependency-inversion
+  - architecture/monolith-vs-microservices
 sources:
   - title: "Martin Fowler: MonolithFirst"
     url: https://martinfowler.com/bliki/MonolithFirst.html
   - title: "Martin Fowler: BoundedContext"
     url: https://martinfowler.com/bliki/BoundedContext.html
+  - title: "Spring Modulith reference documentation"
+    url: https://docs.spring.io/spring-modulith/reference/
+  - title: "ArchUnit user guide"
+    url: https://www.archunit.org/userguide/html/000_Index.html
 ---
 
 ## TL;DR
 A **Modular Monolith** runs as **one deployable process** but enforces **strict module boundaries**: each business module (`orders`, `inventory`, `billing`) owns its own internal code and database tables, and modules talk **only through explicit public APIs** or in-process events.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Modular monolith** | A single deployable application whose code is split into business modules with enforced boundaries, so that teams get clear ownership without network calls | Spring Modulith reference, "Fundamentals" |
+| **Module API** | The small set of public types a module lets others call, so that its internals can change freely | Spring Modulith reference |
+| **Bounded context** | A boundary inside which one domain model and its words have one meaning, so that big models split cleanly | Fowler, *BoundedContext* (after Evans) |
+| **Monolith First** | An approach that starts as one well-structured app and splits into services only when boundaries are proven, so that early boundary mistakes stay cheap | Fowler, *MonolithFirst* |
+
+## Example first: accounts and payments in one app
+
+MiniBank-style app, two modules: `accounts` owns balances, `payments` pays bills. `payments` may call only the
+`AccountsApi` interface, never the account tables or repository. Both deploy as one Spring Boot jar.
+
+```java
+import java.math.BigDecimal;
+
+// accounts module: its public API. Everything else in the module is package-private.
+interface AccountsApi {
+    boolean debit(String accountId, BigDecimal amount, String reference);
+}
+
+// payments module: depends on the API only.
+class BillPaymentService {
+    private final AccountsApi accounts;
+
+    BillPaymentService(AccountsApi accounts) {
+        this.accounts = accounts;
+    }
+
+    String pay(String accountId, String billerCode, BigDecimal amount) {
+        if (!accounts.debit(accountId, amount, "BILL-" + billerCode)) return "REJECTED";
+        return "PAID";
+    }
+}
+```
+
+In Spring Modulith each top-level package under the application package is a module, and a test fails the build when one module reaches into another's internals. Not run here:
+
+```java title="ModularityTest.java (excerpt, not run)"
+class ModularityTest {
+    @Test
+    void modulesRespectBoundaries() {
+        ApplicationModules.of(MiniBankApplication.class).verify();
+    }
+}
+```
+
+The rest of this page shows the same idea in TypeScript.
 
 ## Intent
 <Intent>
@@ -170,6 +226,42 @@ export class PlaceOrder {
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A modular monolith is one deployable app split into business modules, each with its own public API and its own tables. Modules call each other only through that API or by events. You get clear ownership and fast in-process calls, without the network, tracing and data-consistency cost of microservices. In a bank app, `payments` calls `AccountsApi.debit` and never queries the accounts table; a Spring Modulith or ArchUnit test fails the build if someone cheats. The cost is discipline: without a check in CI, boundaries erode, and all modules still scale and release together."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "A monolith with folders." | "Folders plus enforced rules: public API per module, no shared tables, a test that fails the build on a bad import." |
+| "Step one before microservices." | "Often the end state. I extract a module only when it needs its own scaling, release cadence or team, and its boundary has proven stable." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Can modules share one database? | One database server is fine; one schema or table set per module, and no cross-module joins. |
+| How do modules talk without coupling? | A small API interface for queries and commands; domain events for "this happened" (for example, `PaymentCompleted`). |
+| When would you extract a module to a service? | Different scaling or runtime needs, a separate team, or a different release rhythm, and only after the boundary is stable. |
+
+## Practice: solve it, then explain it
+
+**Problem.** In your modular monolith, the `statements` module runs a SQL join across `accounts.account` and `payments.payment` to build a monthly statement. It is fast and the team likes it.
+
+1. What is the risk?
+2. Give two better options.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. `statements` now depends on two private schemas. A column rename in `payments` silently breaks statements, and you can never extract `payments` without rewriting this query.
+2. (a) Call `AccountsApi` and `PaymentsApi` and combine the results in `statements`. (b) Better for large reads: `statements` listens to `PaymentCompleted` events and keeps its own read table. That is CQRS inside the monolith.
+
+**Say it:** "A cross-module join is a hidden API. I either go through the public APIs or keep a read model fed by events, so each module still owns its own tables."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
@@ -187,9 +279,19 @@ export class PlaceOrder {
       { label: "Relying on code review memory alone", description: "Manual review misses deep imports over time." },
       { label: "Splitting every module into its own Kubernetes cluster", description: "That turns the modular monolith into distributed microservices." }
     ]
+  },
+  {
+    question: "Which Java tool checks module boundaries in a Spring Boot app as part of the test suite?",
+    options: [
+      { label: "Spring Modulith's ApplicationModules.verify(), or an ArchUnit rule", description: "Right. Both run as tests and fail the build when one module reaches into another's internals.", correct: true },
+      { label: "@Transactional on every module API", description: "Wrong. Transactions control commit and rollback; they do not check imports." },
+      { label: "A separate Git repository per module", description: "Wrong. That is a deployment and ownership choice, not a boundary check inside one app." }
+    ]
   }
 ]} />
 
 ## Sources
 - [Martin Fowler: MonolithFirst](https://martinfowler.com/bliki/MonolithFirst.html)
 - [Martin Fowler: BoundedContext](https://martinfowler.com/bliki/BoundedContext.html)
+- [Spring Modulith reference documentation](https://docs.spring.io/spring-modulith/reference/)
+- [ArchUnit user guide](https://www.archunit.org/userguide/html/000_Index.html)

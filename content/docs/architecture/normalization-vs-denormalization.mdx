@@ -1,54 +1,146 @@
 ---
 title: Normalization vs Denormalization
-description: Keep your write model in Third Normal Form (3NF) so every fact has one home, and isolate denormalized read models or materialized views for heavy reporting.
-updated: "2026-11-27"
-verified: "2026-11-27"
-kind: note
+description: 1NF, 2NF and 3NF from Codd with a bank example, when a copy of data is worth it, and how to keep a materialized view fresh without blocking readers.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: concept
 type: explanation
 level: intermediate
-tags: [architecture, database, postgresql, normalization, cqrs, materialized-views]
+tags: [architecture, database, postgresql, normalization, cqrs, materialized-views, interview]
 tested_with:
-  postgresql: "17.x (docs)"
+  postgresql: "18.7 (postgres:18-alpine)"
 cards:
-  - q: "Why is Third Normal Form (3NF) the right default for transactional write models?"
-    a: "In 3NF, every fact is stored in exactly one place, preventing partial updates and data drift across copies."
-  - q: "When is denormalization actually justified—and when is it not?"
-    a: "Justified when aggregating millions of rows on the read path or isolating heavy analytics from OLTP; NOT justified merely to avoid joining 3-5 indexed tables for a single record."
-  - q: "Why is maintaining duplicated columns in application code risky?"
-    a: "Bulk imports, background jobs, or another service writing to the table can bypass application code and leave stale or inconsistent totals."
-  - q: "How do PostgreSQL Materialized Views balance read speed and data freshness?"
-    a: "They precompute expensive joins/aggregations into a stored table that refreshes on a schedule (CONCURRENTLY with a unique index), making staleness explicit and bounded."
+  - q: "State 3NF in Kent's one-line summary."
+    a: "Every non-key column gives a fact about the key, the whole key, and nothing but the key."
+  - q: "A table keyed by (account_no, entry_id) stores customer_name. Which normal form does it break?"
+    a: "2NF: customer_name depends on account_no only, part of the key."
+  - q: "accounts.balance can be computed from the ledger. When is storing it acceptable?"
+    a: "When it's updated in the same transaction as the ledger entry and a reconciliation job checks it against the sum."
+  - q: "What does REFRESH MATERIALIZED VIEW CONCURRENTLY need?"
+    a: "A unique index on the view (all rows, no WHERE clause). Without it PostgreSQL refuses the concurrent refresh."
 related:
   - architecture/database-indexing
   - architecture/cqrs
-  - architecture/database-partitioning
+  - banking/double-entry-ledger
+  - sql/constraints-and-schema
 sources:
-  - title: "PostgreSQL Docs: Materialized Views"
+  - title: "E. F. Codd (1970): A Relational Model of Data for Large Shared Data Banks, CACM 13(6)"
+    url: https://doi.org/10.1145/362384.362685
+  - title: "E. F. Codd (1971): Further Normalization of the Data Base Relational Model (IBM RJ909; no free copy, link is a Wikipedia summary)"
+    url: https://en.wikipedia.org/wiki/Third_normal_form
+  - title: "William Kent (1983): A Simple Guide to Five Normal Forms in Relational Database Theory, CACM 26(2)"
+    url: https://www.bkent.net/Doc/simple5.htm
+  - title: "PostgreSQL 19 docs: Materialized views"
     url: https://www.postgresql.org/docs/current/rules-materializedviews.html
-  - title: "PostgreSQL Docs: REFRESH MATERIALIZED VIEW"
+  - title: "PostgreSQL 19 docs: REFRESH MATERIALIZED VIEW"
     url: https://www.postgresql.org/docs/current/sql-refreshmaterializedview.html
   - title: "software-engineering: Normalization vs Denormalization (author's notes)"
     url: https://github.com/limme-learning/software-engineering/blob/main/06-database-strategies/03-normalization-vs-denormalization.md
 ---
 
 ## TL;DR
-**Normalize (3NF) your write model** so every fact has one source of truth, and **denormalize only on separate read paths** (materialized views or CQRS projections) when heavy aggregations threaten OLTP latency. Never duplicate mutable totals across operational tables in app code.
+**Normalize** the tables you write to (3NF), so each fact lives in one place and can't drift.
+**Denormalize** only on purpose: a read model or materialized view, or a stored total updated in the same transaction and reconciled.
 
-## Why it exists
-Running a 9-table, 50-million-row analytics query on your primary OLTP database flushes the buffer cache and holds long transactions that block `autovacuum`. Conversely, flattening `customer_name` or `order_total` onto multiple operational tables in application code almost always causes silent drift when one write path forgets to update the copy.
+## Key terms
+
+Normal forms are defined by Codd (1970, 1971); the one-line summary is Kent (1983).
+
+| Term | Definition | Source |
+|---|---|---|
+| **Functional dependency** | A rule between columns where one value set decides another (`account_no → customer_name`), so that you can tell which key a fact belongs to | Codd 1971 |
+| **First normal form (1NF)** | A table form in which every column holds one atomic value and there are no repeating groups, so that each value can be queried and constrained | [Codd 1970](https://doi.org/10.1145/362384.362685) |
+| **Second normal form (2NF)** | A 1NF table in which every non-key column depends on the **whole** of each candidate key, not part of it, so that facts about part of the key aren't repeated | Codd 1971 |
+| **Third normal form (3NF)** | A 2NF table in which no non-key column depends on another non-key column (no transitive dependency), so that each fact is stored once | Codd 1971; [Kent 1983](https://www.bkent.net/Doc/simple5.htm) |
+| **Denormalization** | A design choice that stores a copy or a derived value on purpose, so that a read is cheaper; the price is keeping the copy correct | [PG: Materialized views](https://www.postgresql.org/docs/current/rules-materializedviews.html) |
+| **Materialized view** | A view whose query result PostgreSQL stores as a table and updates only on `REFRESH`, so that expensive reads are precomputed | [PG: Materialized views](https://www.postgresql.org/docs/current/rules-materializedviews.html) |
+
+Kent's summary of 2NF + 3NF: a non-key column must give a fact about **the key, the whole key, and nothing but the key**.
+
+## Problem: one wide "entries" sheet
+A team copies a spreadsheet into one table, keyed by `(account_no, entry_id)`:
+
+| account_no | entry_id | customer_name | phones | branch_code | branch_name | amount |
+|---|---|---|---|---|---|---|
+| 001-123 | 1 | Sok Dara | 012…, 097… | PP01 | Phnom Penh HQ | −25.00 |
+| 001-123 | 2 | Sok Dara | 012…, 097… | PP01 | Phnom Penh HQ | +100.00 |
+
+Three faults, one per normal form:
+- **1NF:** `phones` holds two values in one cell. You can't index or validate one phone.
+- **2NF:** `customer_name` depends on `account_no` only (part of the key). It repeats on every entry; a name change must update thousands of rows.
+- **3NF:** `branch_name` depends on `branch_code`, a non-key column. Rename the branch and old rows disagree with new ones.
+
+## Solution
+
+### 1. Normalize the write model
+
+```sql
+-- One fact, one place (not run)
+CREATE TABLE customers (id BIGINT PRIMARY KEY, full_name TEXT NOT NULL);
+CREATE TABLE customer_phones (customer_id BIGINT REFERENCES customers, phone TEXT NOT NULL,
+                              PRIMARY KEY (customer_id, phone));
+CREATE TABLE branches  (code TEXT PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE accounts  (account_no TEXT PRIMARY KEY,
+                        customer_id BIGINT NOT NULL REFERENCES customers,
+                        branch_code TEXT NOT NULL REFERENCES branches);
+CREATE TABLE entries   (account_no TEXT REFERENCES accounts, entry_id BIGINT,
+                        amount NUMERIC(19,2) NOT NULL, PRIMARY KEY (account_no, entry_id));
+CREATE INDEX ON accounts (customer_id);   -- PostgreSQL doesn't index FK columns for you
+```
+
+In JPA the same idea is a reference, not a copied name:
+
+```java title="Account.java (excerpt)"
+@Entity
+public class Account {
+    @Id String accountNo;
+    @ManyToOne(fetch = FetchType.LAZY) Customer customer;   // not a customerName column
+    @ManyToOne(fetch = FetchType.LAZY) Branch branch;       // not a branchName column
+}
+```
+
+Joins on indexed keys for one account are cheap. Watch the N+1 trap when you load many: see [JPA fetching and N+1](/docs/spring/jpa-fetching-n-plus-one).
+
+### 2. Denormalize on purpose
+
+| Situation | Choice |
+|---|---|
+| Show one account with its customer and branch | 3NF + indexes; joins are cheap |
+| Branch dashboard summing millions of entries every few minutes | Materialized view or read model, with a "refreshed at" time |
+| Account balance needed on every transfer | Stored `accounts.balance`, changed **in the same transaction** as the entry, checked by [reconciliation](/docs/banking/reconciliation) |
+| Data owned by another service | Async projection ([CQRS](/docs/architecture/cqrs)) |
+
+The balance is the classic bank case: the [ledger](/docs/banking/double-entry-ledger) is the truth, and the stored balance is a copy kept for speed. It stays safe only because the same transaction writes both.
+
+### 3. Refresh a materialized view without blocking readers
+
+```sql
+-- Ran on PostgreSQL 18.7 (table and column names simplified)
+CREATE MATERIALIZED VIEW branch_totals AS
+SELECT branch_id, sum(amount) AS total FROM ledger GROUP BY branch_id;
+
+REFRESH MATERIALIZED VIEW CONCURRENTLY branch_totals;
+-- ERROR:  cannot refresh materialized view "public.branch_totals" concurrently
+-- HINT:  Create a unique index with no WHERE clause on one or more columns of the materialized view.
+
+CREATE UNIQUE INDEX ON branch_totals (branch_id);
+REFRESH MATERIALIZED VIEW CONCURRENTLY branch_totals;   -- succeeds
+```
+
+A plain `REFRESH` locks out readers until it finishes; `CONCURRENTLY` lets them read the old rows meanwhile, at the cost of a slower refresh.
 
 ## Mental model
-**Write truth once; project read shapes separately.**
+**Write each fact once; build read shapes separately.**
 
 <Diagram
   id="norm-vs-denorm"
-  ariaLabel="OLTP writes go to normalized 3NF tables; heavy reporting reads from a refreshed materialized view or read replica"
-  caption="Keep 3NF for transactional integrity; refresh a separate read model for heavy aggregations."
+  ariaLabel="Writes go to normalized tables; dashboards read from a refreshed materialized view"
+  caption="Keep 3NF for writes; refresh a separate read model for heavy sums."
   nodes={[
-    { id: 'oltp', label: 'OLTP Writes', subtitle: 'Orders, items', icon: 'service', category: 'client', rank: 0, order: 0 },
-    { id: 'tnf', label: '3NF Tables', subtitle: 'Single source of truth', icon: 'db', category: 'data', rank: 1, order: 0 },
+    { id: 'oltp', label: 'Transfers', subtitle: 'Writes', icon: 'service', category: 'client', rank: 0, order: 0 },
+    { id: 'tnf', label: '3NF Tables', subtitle: 'One source of truth', icon: 'db', category: 'data', rank: 1, order: 0 },
     { id: 'mv', label: 'Materialized View', subtitle: 'Precomputed totals', icon: 'db', category: 'abstraction', rank: 2, order: 0 },
-    { id: 'dash', label: 'Analytics UI', subtitle: 'Fast reads', icon: 'gateway', category: 'edge', rank: 3, order: 0 },
+    { id: 'dash', label: 'Branch Dashboard', subtitle: 'Fast reads', icon: 'gateway', category: 'edge', rank: 3, order: 0 },
   ]}
   edges={[
     { from: 'oltp', to: 'tnf', label: 'ACID write' },
@@ -57,65 +149,84 @@ Running a 9-table, 50-million-row analytics query on your primary OLTP database 
   ]}
 />
 
-## Do it
-
-### Decision matrix
-
-| Situation | Use 3NF + Indexes | Use Materialized View / Read Model |
-|---|---|---|
-| Single-record lookup joining 4 indexed tables | **Yes** (fast index lookups) | No |
-| Dashboard aggregating 20M rows every 5 minutes | No | **Yes** (precomputed, bounded staleness) |
-| Regulatory / financial write path | **Yes** (auditable, zero drift) | No |
-| Cross-service summary view | No | **Yes** (async projection) |
-
-### Safe materialized view refresh in PostgreSQL
-
-```sql
-CREATE MATERIALIZED VIEW monthly_order_summary AS
-SELECT date_trunc('month', created_at) AS month,
-       merchant_id,
-       COUNT(*) AS order_count,
-       SUM(total_cents) AS gross_cents
-FROM orders
-GROUP BY 1, 2;
-
--- Required so REFRESH ... CONCURRENTLY does not block readers
-CREATE UNIQUE INDEX idx_monthly_order_summary_pk
-  ON monthly_order_summary (month, merchant_id);
-
-REFRESH MATERIALIZED VIEW CONCURRENTLY monthly_order_summary;
-```
-
 ## Gotchas
-- **Denormalizing to "avoid joins":** Indexed foreign-key joins for a single entity take sub-millisecond time; denormalizing them trades correctness for zero real gain.
-- **Missing `CONCURRENTLY`:** Plain `REFRESH MATERIALIZED VIEW` takes an `AccessExclusiveLock` and blocks all readers until the refresh finishes.
-- **Silent staleness:** Always expose `refreshed_at` in dashboard responses so users know how fresh the read model is.
+- **Denormalizing "to avoid joins."** Indexed joins for one entity are fast. The copy costs correctness and buys little.
+- **Copies kept in application code.** A batch import or another service writes the table directly and skips your code. Use the same transaction, a trigger or a generated column, plus a reconciliation check.
+- **Hidden staleness.** Show `refreshed_at` with any number from a materialized view.
 
-## Production checklist
-- [ ] Keep transactional tables in 3NF with foreign keys and proper indexes.
-- [ ] Cap read-only reporting query timeouts (e.g. `statement_timeout = '5s'`) so reports cannot stall `autovacuum`.
-- [ ] Add a `UNIQUE` index on materialized views and refresh with `CONCURRENTLY`.
-- [ ] If you ever denormalize a column on a write table, enforce it via a database trigger/generated column + reconciliation check—not app code alone.
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Normalization means each fact is stored once, against the key it depends on: in Kent's words, the key, the whole key, and nothing but the key. It prevents update anomalies, where one copy changes and another doesn't. In a bank, customer names live in `customers`, not on every ledger entry. I denormalize on purpose only: a materialized view for dashboards, or a stored balance that the same transaction updates and reconciliation checks. The trade-off is more joins on reads, which indexes usually make cheap."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "3NF means no duplicate data." | "No partial or transitive dependency on the key. Some repetition, like foreign keys, is fine." |
+| "Denormalize for speed." | "Only with a plan to keep the copy correct: same transaction, trigger, or a refresh with known staleness." |
+| "Store the balance on the account." | "The ledger is the truth; the balance is a copy written in the same transaction and reconciled daily." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| What is an update anomaly? | Changing a fact in one row but not its copies, so rows disagree. |
+| BCNF vs 3NF? | BCNF: every determinant is a candidate key. Stricter; differs from 3NF only with overlapping candidate keys. |
+| How does CQRS relate? | CQRS makes denormalization explicit: a normalized write model and separate read models built from events. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A loan system stores `loans(loan_id, customer_id, customer_phone, officer_id, officer_branch, rate, product_code, product_name)`. Customers complain that SMS reminders go to old numbers. The branch report shows the same officer under two branches.
+
+1. Which columns break which normal form, and why do the bugs happen?
+2. How would you fix the schema?
+3. The report is slow after the fix. What do you do?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. `loan_id` is the key. `customer_phone` depends on `customer_id`, `officer_branch` on `officer_id`, `product_name` on `product_code`: all **transitive** dependencies, so 3NF is broken. A phone change updated the customer table but not old loans, and an officer move updated new loans only.
+2. Move each fact to its own table: `customers(customer_id, phone)`, `officers(officer_id, branch_code)`, `products(product_code, name)`. `loans` keeps only the foreign keys and loan facts (`rate`). Index the foreign keys.
+3. Check the plan first ([reading EXPLAIN](/docs/sql/reading-explain)). If the report sums many rows, add a materialized view with a unique index and refresh it `CONCURRENTLY`, showing `refreshed_at`.
+
+**Say it:** "The phone and branch were copied onto every loan, so updates missed old rows: transitive dependencies, a 3NF break. I moved each fact to the table of the key it depends on, and served the heavy report from a materialized view."
+
+</details>
 
 ## Check yourself
 
 <Quiz
   questions={[
     {
-      question: "When is denormalization genuinely justified in PostgreSQL?",
+      question: "A table keyed by (account_no, entry_id) has a column branch_name that depends on branch_code. Which form is broken?",
       options: [
-        { label: "Whenever a query joins more than two tables", description: "Joins across indexed foreign keys are fast and do not justify duplicating data." },
-        { label: "When expensive multi-million-row aggregations threaten OLTP latency or buffer cache", description: "Precomputing heavy aggregates in a materialized view or separate read model protects the transactional workload.", correct: true },
-        { label: "To avoid writing foreign key constraints", description: "Foreign keys protect referential integrity." },
+        { label: "3NF: a non-key column depends on another non-key column", description: "branch_code → branch_name is a transitive dependency.", correct: true },
+        { label: "1NF: the column is not atomic", description: "branch_name holds one value; 1NF is fine." },
+        { label: "2NF: it depends on part of the key", description: "It depends on branch_code, which is not part of the key." },
       ],
     },
     {
-      question: "What is required to run REFRESH MATERIALIZED VIEW CONCURRENTLY in PostgreSQL?",
+      question: "What does REFRESH MATERIALIZED VIEW CONCURRENTLY need?",
       options: [
-        { label: "A UNIQUE index on the materialized view", description: "PostgreSQL needs a unique index to diff old and new rows without locking out concurrent readers.", correct: true },
-        { label: "Disabling WAL logging", description: "CONCURRENTLY works with normal WAL logging." },
-        { label: "Dropping and recreating the view", description: "Dropping the view breaks dependent queries and permissions." },
+        { label: "A unique index on the view, with no WHERE clause", description: "Without it PostgreSQL refuses; we saw the error and its hint.", correct: true },
+        { label: "WAL logging turned off", description: "It works with normal WAL." },
+        { label: "Dropping and recreating the view", description: "That breaks dependent queries and grants." },
+      ],
+    },
+    {
+      question: "After normalizing, SELECT ... FROM accounts WHERE customer_id = ? is slow. Why?",
+      options: [
+        { label: "PostgreSQL doesn't create an index on a foreign-key column; add one", description: "Only the referenced primary key is indexed automatically.", correct: true },
+        { label: "Normalized tables can't use indexes", description: "They can; this one is just missing." },
+        { label: "Foreign keys force a sequential scan", description: "A constraint doesn't choose the plan; the missing index does." },
       ],
     },
   ]}
 />
+
+## Sources
+- [Codd (1970): A Relational Model of Data for Large Shared Data Banks](https://doi.org/10.1145/362384.362685)
+- Codd (1971): Further Normalization of the Data Base Relational Model, IBM Research Report RJ909
+- [Kent (1983): A Simple Guide to Five Normal Forms](https://www.bkent.net/Doc/simple5.htm)
+- [PostgreSQL docs: Materialized views](https://www.postgresql.org/docs/current/rules-materializedviews.html)
+- [PostgreSQL docs: REFRESH MATERIALIZED VIEW](https://www.postgresql.org/docs/current/sql-refreshmaterializedview.html)
