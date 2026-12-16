@@ -1,0 +1,97 @@
+---
+title: Reading stack traces and debugging Java
+description: Find the real cause in a stack trace, then use breakpoints, thread dumps and heap dumps when the trace isn't enough.
+updated: "2026-12-16"
+verified: "2026-12-16"
+kind: note
+type: how-to
+level: intermediate
+tags: [java, debugging, stack-trace, production]
+cards:
+  - q: "Where is the real cause in a long Java stack trace?"
+    a: "Usually in the last 'Caused by:' block, at the first line that belongs to your own package."
+  - q: "What does 'Connection is not available, request timed out after 30000ms' mean?"
+    a: "Every connection in the pool was busy for 30 seconds, usually because transactions are held too long."
+  - q: "Which tool shows what every thread is doing right now?"
+    a: "A thread dump: jcmd <pid> Thread.print. Take two or three a few seconds apart."
+  - q: "What causes LazyInitializationException?"
+    a: "Reading a lazy JPA relation after the transaction and persistence context have closed."
+related:
+  - craft/debugging-method
+  - java/jvm-compile-and-run
+  - spring/connection-pool
+sources:
+  - title: "Java SE 25 Troubleshooting Guide"
+    url: https://docs.oracle.com/en/java/javase/25/troubleshoot/
+  - title: "PostgreSQL docs: Error codes"
+    url: https://www.postgresql.org/docs/current/errcodes-appendix.html
+---
+
+## TL;DR
+Read a stack trace **bottom-up**: the last `Caused by:` is the root cause, and the first line in **your package** is where to look.
+When there is no trace (a hang, slow memory growth), take a **thread dump** or a **heap dump**.
+
+<YouWillLearn items={[
+  "A three-step way to read any stack trace",
+  "Six errors you will meet in a Spring and PostgreSQL service",
+  "Which JDK tool to use when there is no error at all",
+]} />
+
+## Why it matters
+Interviews include "explain your steps aloud" debugging rounds. The general method is in [debugging method](/docs/craft/debugging-method); this page is the Java toolkit.
+
+## Mental model
+A trace lists method calls, newest at the top. Wrapped exceptions add `Caused by:` blocks. Framework lines (`org.springframework`, `org.hibernate`) explain *how* you got there; your lines explain *why*.
+
+## Do it
+1. Jump to the **last `Caused by:`** and read its message.
+2. Find the **first line from your code** (`dev.minibank...` in the lab).
+3. Ask what input could make that line fail, then **reproduce it in a test**.
+
+**Errors seen while building the MiniBank lab:**
+
+| Message | Meaning | First check |
+|---|---|---|
+| `ERROR: permission denied for table audit_event` | The DB role lacks a right | Which role the app connects as, and its grants |
+| `HikariPool - Connection is not available, request timed out after 508ms` | Pool empty | Long or stuck transactions ([connection pool](/docs/spring/connection-pool)) |
+| `SQLSTATE 40P01` deadlock detected | Two transactions locked rows in opposite order | Lock order ([deadlocks](/docs/sql/deadlocks)) |
+| `SQLSTATE 40001` serialization failure | Repeatable Read or Serializable conflict | Add a bounded retry |
+| `LazyInitializationException` | Lazy relation read after the transaction ended | Fetch it in the query ([N+1](/docs/spring/jpa-fetching-n-plus-one)) |
+| `ObjectOptimisticLockingFailureException` | The `version` changed since you read the row | Retry or tell the user |
+
+**When there is no exception** (not run here; standard JDK tools):
+
+```bash
+jcmd <pid> Thread.print              # what every thread is doing; look for BLOCKED and WAITING
+jcmd <pid> GC.heap_info              # how full the heap is
+jcmd <pid> GC.heap_dump /tmp/h.hprof # open in a heap analyser to find what holds memory
+```
+
+## Gotchas
+- **"Works locally, can't connect in Docker"**: inside a container, `localhost` is the container itself. Use the service name (`db:5432`).
+- **Truncated traces** (`... 42 more`) repeat frames already shown above; nothing is lost.
+- **A swallowed exception leaves no trace.** Search for empty `catch` blocks first.
+- **Logs without a request id** can't be joined across services. MiniBank's Nginx adds `X-Request-Id`.
+
+## Production checklist
+- [ ] Unexpected errors are logged once, with the stack trace, at the handler
+- [ ] Responses to clients never include stack traces
+- [ ] Logs carry a request id
+- [ ] You know how to get a thread dump from a running container
+
+<KeyTakeaways items={[
+  "Last Caused by, first line of your code.",
+  "Reproduce in a test before you fix.",
+  "No trace? Use a thread dump for hangs and a heap dump for memory.",
+]} />
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "Under load, requests fail with 'Connection is not available, request timed out after 30000ms'. What is the most likely cause?",
+    options: [
+      { label: "Transactions hold connections too long, for example while calling a slow outside API", description: "The pool runs dry and new requests wait.", correct: true },
+      { label: "The database password is wrong", description: "That fails immediately with an authentication error." }
+    ]
+  }
+]} />

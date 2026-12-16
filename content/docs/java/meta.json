@@ -9,6 +9,10 @@
     "collections-and-hashmap",
     "equals-hashcode-records",
     "exceptions",
-    "generics-streams-optional"
+    "generics-streams-optional",
+    "concurrency-basics",
+    "unit-testing-junit",
+    "debugging-stack-traces",
+    "java-interview-cheatsheet"
   ]
 }
