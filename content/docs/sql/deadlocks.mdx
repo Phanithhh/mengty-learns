@@ -1,37 +1,60 @@
 ---
 title: Deadlocks
-description: Two transfers lock two accounts in opposite order and PostgreSQL kills one; then the fix that ran 60 opposite transfers without a single deadlock.
+description: Two transfers lock two accounts in opposite order and PostgreSQL aborts one with 40P01; then the fixed lock order that removes the cycle, and a safe retry.
 updated: "2026-12-16"
 verified: "2026-12-16"
 kind: concept
 type: explanation
 level: intermediate
-tags: [sql, postgresql, deadlocks, locking, banking]
+tags: [sql, postgresql, deadlocks, locking, banking, interview]
 tested_with:
-  postgresql: "18 (postgres:18-alpine)"
+  postgresql: "18.7 (postgres:18-alpine)"
+  java: "25"
+  spring-boot: "4.2.0"
 cards:
   - q: "What is a deadlock?"
-    a: "Two transactions each hold a lock the other needs, so neither can continue."
+    a: "Two or more transactions each hold a lock the other needs, so none can continue without help."
   - q: "What does PostgreSQL do when it detects a deadlock?"
-    a: "After deadlock_timeout (1 second by default) it aborts one transaction with SQLSTATE 40P01. The other continues."
+    a: "After deadlock_timeout (1 s by default) it checks for a cycle and aborts one transaction with SQLSTATE 40P01. The other continues."
   - q: "How do you prevent deadlocks between transfers?"
-    a: "Lock all rows in one global order, for example by account id ascending, in one statement."
+    a: "Lock all rows in one global order, for example lower account id first, ideally in one SELECT ... ORDER BY id FOR UPDATE."
   - q: "Should the application retry a 40P01 error?"
-    a: "Yes, with a small bounded retry. But a consistent lock order should make it rare."
+    a: "Yes: retry the whole transaction a few times with jitter. Safe only if the operation is idempotent (an idempotency key)."
+  - q: "Can raising deadlock_timeout fix deadlocks?"
+    a: "No. It only delays detection, so both transactions wait longer before one is aborted."
 related:
   - sql/lost-update-and-locks
+  - java/memory-model-and-threads
   - architecture/transactions-isolation
   - banking/safe-money-transfer
 sources:
-  - title: "PostgreSQL docs: Explicit locking (deadlocks)"
-    url: https://www.postgresql.org/docs/current/explicit-locking.html
-  - title: "PostgreSQL docs: Error codes"
+  - title: "PostgreSQL 19 docs: Explicit locking (deadlocks)"
+    url: https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-DEADLOCKS
+  - title: "PostgreSQL 19 docs: deadlock_timeout"
+    url: https://www.postgresql.org/docs/current/runtime-config-locks.html
+  - title: "PostgreSQL 19 docs: Error codes (40P01)"
     url: https://www.postgresql.org/docs/current/errcodes-appendix.html
+  - title: "Spring Framework Reference: Resilience features (@Retryable)"
+    url: https://docs.spring.io/spring-framework/reference/core/resilience.html
 ---
 
 ## TL;DR
-A→B and B→A transfers at the same time: each locks its source account, then waits for the other. PostgreSQL aborts one with **`40P01`**.
-Prevent it by **locking in one global order** (smallest id first). Keep a small retry for the rare case left.
+Transfers A→B and B→A at the same time each lock their source account, then wait for the other. PostgreSQL aborts one with **`40P01`**.
+Prevent it by **locking in one fixed order** (lower account id first). Keep a small retry for the rare case left.
+
+## Key terms
+
+Definitions follow the PostgreSQL 19 docs (current). Every example on this page ran on PostgreSQL 18.7.
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Deadlock** | A lock wait where two or more transactions each hold a lock another one needs, so the wait can never end by itself | [PG: Deadlocks](https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-DEADLOCKS) |
+| **Deadlock detection** | A server check that looks for a cycle of waits and aborts one transaction to break it | [PG: Deadlocks](https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-DEADLOCKS) |
+| **`deadlock_timeout`** | A server setting for how long a lock wait lasts before PostgreSQL runs the (costly) deadlock check; default `1s` | [PG: Lock management](https://www.postgresql.org/docs/current/runtime-config-locks.html) |
+| **`40P01` (`deadlock_detected`)** | The SQLSTATE error code that the aborted transaction receives | [PG: Error codes](https://www.postgresql.org/docs/current/errcodes-appendix.html) |
+| **Lock ordering** | A coding rule that every transaction takes locks in the same global order, so no cycle can form | [PG: Deadlocks](https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-DEADLOCKS) |
+
+The same idea exists in Java threads: two `synchronized` blocks taken in opposite order. See [memory model and threads](/docs/java/memory-model-and-threads).
 
 ## Intent
 <Intent>
@@ -39,23 +62,52 @@ Make concurrent transfers between the same accounts wait in line instead of kill
 </Intent>
 
 ## Problem
-The lab test `oppositeLockOrderDeadlocks` runs two sessions:
+Two `psql` sessions, `pg_sleep` forcing the order:
 
-1. A debits account 1 (locks row 1). B debits account 2 (locks row 2).
-2. A now needs row 2 and waits. B needs row 1 and waits.
-3. PostgreSQL detects the cycle and aborts **exactly one** session with `40P01`.
+```sql
+-- Session A (transfer 1 -> 2)                  -- Session B (transfer 2 -> 1), 0.2 s later
+BEGIN;                                          BEGIN;
+UPDATE account SET balance = balance - 10       UPDATE account SET balance = balance - 10
+ WHERE id = :acct1;   -- locks row 1             WHERE id = :acct2;   -- locks row 2
+SELECT pg_sleep(1);                             SELECT pg_sleep(1);
+UPDATE account SET balance = balance + 10       UPDATE account SET balance = balance + 10
+ WHERE id = :acct2;   -- waits for B             WHERE id = :acct1;   -- waits for A: cycle
+```
+
+About one second later (`SHOW deadlock_timeout` → `1s`), PostgreSQL aborted **exactly one** session. Real output, trimmed:
+
+```text
+ERROR:  40P01: deadlock detected
+DETAIL:  Process 474 waits for ShareLock on transaction 865; blocked by process 481.
+Process 481 waits for ShareLock on transaction 864; blocked by process 474.
+CONTEXT:  while updating tuple (0,32) in relation "account"
+```
+
+The other session's `UPDATE` then went through and it committed. Which side dies is not fixed, so code must handle it on both.
 
 ## Solution
-Lock every row the transaction needs **up front, in a fixed order**. MiniBank does it in one query:
+Lock every row the transaction needs **up front, in a fixed order**. In SQL:
 
-```java
+```sql
+BEGIN;
+SELECT id FROM account WHERE id IN (:from, :to) ORDER BY id FOR UPDATE;  -- lower id first, always
+UPDATE account SET balance = balance - :amt WHERE id = :from;
+UPDATE account SET balance = balance + :amt WHERE id = :to;
+COMMIT;
+```
+
+We re-ran the two opposite transfers with this first statement. Session B waited about one second for A, then finished. No error, and both balances were back to 100.00.
+
+MiniBank does the same in one JPA query:
+
+```java title="AccountRepository.java (excerpt)"
 @Lock(LockModeType.PESSIMISTIC_WRITE)
 @Query("select a from Account a where a.id in :ids order by a.id")
 List<Account> lockAllInIdOrder(Collection<UUID> ids);
 ```
 
-Now both transfers try row 1 first. One waits there, holding nothing, so no cycle can form.
-Tested: **60 transfers in opposite directions at once, all succeed, balances unchanged, no deadlock** (`transfersInOppositeDirectionsNeverDeadlock`).
+Now both transfers try the lower id first. One waits there, holding nothing, so no cycle can form.
+Lab test: **60 transfers in opposite directions at once, all succeed, balances unchanged, no deadlock** (`transfersInOppositeDirectionsNeverDeadlock`).
 
 ## Real-world analogy
 <Analogy>
@@ -103,19 +155,65 @@ Two people need both the stapler and the tape. Each grabs one and waits for the 
 />
 
 ## Code
-Retry the rare deadlock or serialization failure, a few times, with jitter (sketch, not run):
+Spring translates `40P01` and `40001` into subclasses of `ConcurrencyFailureException`. Catch that one parent: listing a class and its subclass in one multi-catch does not compile. Retry the **whole transaction** a few times, with jitter:
 
 ```java
-for (int attempt = 1; ; attempt++) {
-    try {
-        return transfers.transfer(cmd, caller);          // a new transaction each time
-    } catch (CannotAcquireLockException | PessimisticLockingFailureException e) {
-        if (attempt == 3) throw e;
-        Thread.sleep(ThreadLocalRandom.current().nextLong(20, 100));
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Supplier;
+import org.springframework.dao.ConcurrencyFailureException;
+
+final class DbRetry {
+    private DbRetry() {}
+
+    static <T> T withRetry(Supplier<T> transaction) {     // each call must start a NEW transaction
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return transaction.get();
+            } catch (ConcurrencyFailureException e) {       // deadlock, serialization failure, version clash
+                if (attempt == 3) throw e;
+                pause(ThreadLocalRandom.current().nextLong(20, 100));
+            }
+        }
+    }
+
+    private static void pause(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
     }
 }
 ```
 
+Spring Framework 7 has the same idea built in. The retry bean must sit **outside** the `@Transactional` bean, and a configuration class needs `@EnableResilientMethods`:
+
+```java
+import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.resilience.annotation.Retryable;
+import org.springframework.stereotype.Service;
+
+interface TransferTx {                                  // implemented by a @Transactional bean
+    String transfer(String idempotencyKey);
+}
+
+@Service
+class RetryingTransfers {
+    private final TransferTx tx;
+
+    RetryingTransfers(TransferTx tx) {
+        this.tx = tx;
+    }
+
+    @Retryable(includes = ConcurrencyFailureException.class, maxRetries = 2, delay = 50, jitter = 25)
+    public String transfer(String idempotencyKey) {
+        return tx.transfer(idempotencyKey);
+    }
+}
+```
+
+Both blocks compile with JDK 25 and Spring Boot 4.2.0; they were not run against a database here.
 Retrying a transfer is only safe because the [idempotency key](/docs/banking/idempotency-keys) stops a repeat from paying twice.
 
 ## When you DON'T need this
@@ -140,15 +238,71 @@ Transactions that lock a single row, or always the same set in the same statemen
     { name: 'Safe money transfer', href: '/docs/banking/safe-money-transfer', summary: 'Where the ordered lock sits in the full transfer.' },
   ]}
 />
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A deadlock is when two transactions each hold a lock the other needs, so neither can finish. PostgreSQL waits `deadlock_timeout`, one second by default, finds the cycle and aborts one side with `40P01`. In a bank it happens when transfer A→B and B→A run together and each locks its own source first; I fix it by locking both accounts in id order with one `SELECT ... ORDER BY id FOR UPDATE`. The cost is discipline: every code path, batch job and script must use the same order, and I still keep a small idempotent retry."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "The database hangs." | "It doesn't hang: PostgreSQL detects the cycle after `deadlock_timeout` and aborts one transaction with `40P01`." |
+| "Increase the timeout." | "The timeout only delays detection. The fix is a global lock order, plus short transactions." |
+| "Retry until it works." | "Retry 2–3 times with jitter, the whole transaction, and only because an idempotency key stops a double payment." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Can a deadlock happen on a single row? | Not with plain row locks taken once. It needs two or more resources taken in different orders (lock upgrades are a rare exception). |
+| Which transaction does PostgreSQL abort? | The one that runs the deadlock check; it isn't guaranteed. Handle `40P01` on every path. |
+| Deadlock vs lock timeout? | A deadlock is a cycle that never ends. A lock wait just waits; `lock_timeout` or `NOWAIT` stop waiting early. |
+| Does Serializable prevent deadlocks? | No. Row locks can deadlock at any isolation level. |
+| How do you find them in production? | `log_lock_waits` and the server log, which prints both queries of the cycle. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A nightly job moves fees from customer accounts to the bank's fee account. It runs `UPDATE` on the customer account, then on the fee account. At the same time, a refund service updates the fee account first, then the customer account. Every night a few refunds fail with `40P01`.
+
+1. Why do they deadlock?
+2. Give a fix in SQL.
+3. What should the refund service do with the rare `40P01` left?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. The job locks customer → fee; the refund locks fee → customer. When both touch the same customer at once, each holds one row and waits for the other: a cycle.
+2. Both start with `SELECT id FROM account WHERE id IN (:customer, :fee) ORDER BY id FOR UPDATE;`, then do their updates. Both now lock in the same order.
+3. Retry the whole transaction 2–3 times with a random short pause, using the same idempotency key so a refund is never paid twice.
+
+**Say it:** "Two code paths locked the same pair of accounts in opposite orders. I made both lock in account-id order in one statement, so the second one waits instead of forming a cycle, and I kept a small idempotent retry for anything left."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
     question: "Transfer X locks account 9 then 3. Transfer Y locks 3 then 9. How do you fix it?",
     options: [
-      { label: "Both lock the lower id first: 3, then 9", description: "One global order means no cycle.", correct: true },
-      { label: "Raise deadlock_timeout", description: "That only delays the abort." },
+      { label: "Both lock the lower id first: 3, then 9", description: "One global order means no cycle can form.", correct: true },
+      { label: "Raise deadlock_timeout", description: "That only delays detection and the abort." },
       { label: "Use Serializable isolation", description: "Row locks can still deadlock under any isolation level." }
+    ]
+  },
+  {
+    question: "Spot the bug: catch (CannotAcquireLockException | PessimisticLockingFailureException e) { retry(); }",
+    options: [
+      { label: "It doesn't compile: one type is a subclass of the other", description: "Multi-catch alternatives can't be related by subclassing. Catch ConcurrencyFailureException instead.", correct: true },
+      { label: "It retries forever", description: "The loop limit is not in this line; the compile error comes first." },
+      { label: "Nothing, it is fine", description: "CannotAcquireLockException extends PessimisticLockingFailureException, so javac rejects it." }
+    ]
+  },
+  {
+    question: "A team wants to avoid deadlocks by making every transfer use NOWAIT. What is the trade-off?",
+    options: [
+      { label: "No waiting at all, but busy accounts fail at once with 55P03 and need a retry", description: "NOWAIT swaps waiting for errors. Lock ordering keeps waits short and avoids most failures.", correct: true },
+      { label: "It has no downside", description: "Every short conflict becomes an error the caller must handle." },
+      { label: "It makes PostgreSQL detect deadlocks faster", description: "NOWAIT doesn't wait, so there is no deadlock check; it just fails." }
     ]
   }
 ]} />

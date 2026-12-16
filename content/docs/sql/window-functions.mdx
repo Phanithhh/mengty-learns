@@ -1,6 +1,6 @@
 ---
 title: Window functions
-description: Running balances, ranking, top-N per group and comparing with the previous row, without losing detail rows.
+description: Running balances, ROW_NUMBER vs RANK vs DENSE_RANK, LAG and LEAD, and the default frame that surprises you with ties, all run on PostgreSQL.
 updated: "2026-12-16"
 verified: "2026-12-16"
 kind: note
@@ -8,34 +8,50 @@ type: how-to
 level: intermediate
 tags: [sql, postgresql, window-functions, interview]
 tested_with:
-  postgresql: "18 (postgres:18-alpine)"
+  postgresql: "18.7 (postgres:18-alpine)"
 cards:
   - q: "How does a window function differ from GROUP BY?"
     a: "GROUP BY folds rows into one per group. A window function adds a value to every row and keeps all rows."
-  - q: "How do you compute a running balance?"
-    a: "SUM(signed_amount) OVER (ORDER BY id), with debits negative and credits positive."
-  - q: "ROW_NUMBER vs DENSE_RANK?"
-    a: "ROW_NUMBER gives 1,2,3 even for ties. DENSE_RANK gives ties the same rank with no gaps, so 'second highest' is rank 2."
+  - q: "How do you compute a running balance per account?"
+    a: "SUM(CASE direction WHEN 'CREDIT' THEN amount ELSE -amount END) OVER (PARTITION BY account_id ORDER BY id)."
+  - q: "ROW_NUMBER vs RANK vs DENSE_RANK for 100, 40, 40?"
+    a: "ROW_NUMBER: 1, 2, 3. RANK: 1, 2, 2 (the next would be 4). DENSE_RANK: 1, 2, 2 (the next would be 3)."
+  - q: "What is the default frame when the window has ORDER BY?"
+    a: "RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW, which includes all peers (rows with the same ORDER BY value)."
   - q: "Which function reads the previous row's value?"
-    a: "LAG(column) OVER (PARTITION BY ... ORDER BY ...)."
+    a: "LAG(column) OVER (PARTITION BY ... ORDER BY ...). LEAD reads the next row."
 related:
   - sql/joins-and-grouping
   - sql/ten-banking-queries
   - banking/double-entry-ledger
 sources:
-  - title: "PostgreSQL docs: Window functions tutorial"
+  - title: "PostgreSQL 19 docs: Window functions tutorial"
     url: https://www.postgresql.org/docs/current/tutorial-window.html
-  - title: "PostgreSQL docs: Window functions reference"
+  - title: "PostgreSQL 19 docs: Window function calls (frame clause)"
+    url: https://www.postgresql.org/docs/current/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS
+  - title: "PostgreSQL 19 docs: Window functions reference"
     url: https://www.postgresql.org/docs/current/functions-window.html
 ---
 
 ## TL;DR
-A window function computes over related rows **while keeping every row**. `PARTITION BY` sets the group, `ORDER BY` sets the order.
-Use `SUM() OVER` for running balances, `ROW_NUMBER`/`DENSE_RANK` for top-N, and `LAG` to compare with the previous row.
+A window function computes over related rows **while keeping every row**. `PARTITION BY` sets the group; `ORDER BY` sets the order.
+Use `SUM() OVER` for running balances, `ROW_NUMBER`/`RANK`/`DENSE_RANK` for top-N, `LAG`/`LEAD` for neighbours. End the `ORDER BY` with a unique column.
+
+## Key terms
+
+Definitions follow the PostgreSQL 19 docs (current). Every query on this page ran on PostgreSQL 18.7.
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Window function** | A function that computes a value for each row from a set of related rows, without folding them into one row | [PG: Window tutorial](https://www.postgresql.org/docs/current/tutorial-window.html) |
+| **Partition** | A group of rows that share the `PARTITION BY` values; the window never crosses into another partition | [PG: Window calls](https://www.postgresql.org/docs/current/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS) |
+| **Frame** | The subset of the partition, relative to the current row, that aggregates such as `SUM` read | [PG: Window calls](https://www.postgresql.org/docs/current/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS) |
+| **Peers** | Rows in the same partition with equal `ORDER BY` values | [PG: Window calls](https://www.postgresql.org/docs/current/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS) |
+| **`ROWS` vs `RANGE` mode** | Frame modes: `ROWS` counts physical rows; `RANGE` treats all peers of the current row as one step | [PG: Window calls](https://www.postgresql.org/docs/current/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS) |
 
 <YouWillLearn items={[
-  "Build a running balance from ledger entries",
-  "Find the second-highest transfer per customer",
+  "Build a running balance per account from ledger entries",
+  "Choose ROW_NUMBER, RANK or DENSE_RANK on purpose",
   "Spot possible duplicate transfers with LAG",
 ]} />
 
@@ -46,37 +62,52 @@ Statements, rankings and duplicate checks are daily banking queries, and intervi
 Each row looks through a **window** at its neighbours: same partition, in the given order. Nothing is folded away.
 
 ## Do it
-All results below come from the lab's seed data in `SqlLessonsTest`.
+All results come from the MiniBank seed data.
 
-**Running balance** (exercise 2). The last line computed matches the stored `balance_after` of 845.00:
+**Running balance per account** (exercise 2). `PARTITION BY account_id` restarts the sum for each account:
 
 ```sql
-SELECT id, direction, amount,
+SELECT id, account_id, direction, amount, balance_after,
        SUM(CASE direction WHEN 'CREDIT' THEN amount ELSE -amount END)
-         OVER (ORDER BY id) AS running_balance
+         OVER (PARTITION BY account_id ORDER BY id) AS running_balance
 FROM ledger_entry
-WHERE account_id = 'a0000000-0000-0000-0000-000000000001'
-ORDER BY id DESC
-LIMIT 10;
--- 16 CREDIT 25.00 845.00 | 13 DEBIT 40.00 820.00 | 11 DEBIT 40.00 860.00 | ...
+ORDER BY account_id, id;
+-- account ...0001: 1000.00, 900.00, 860.00, 820.00, 845.00  (= balance_after on every row)
+-- account ...0003: 500.00, 600.00, 640.00, 680.00, 655.00
 ```
 
-**Second-highest transfer per customer** (exercise 6 → `Dara Test | 40.00`; Dara sent 100, 40 and 40):
+Without `PARTITION BY`, the sum runs across all accounts: on the seed data it printed -1000.00, 0.00, -300.00, ... which matches no account. (Exercise 2 filters one account in `WHERE` first, so there `ORDER BY id` alone is fine.)
+
+**ROW_NUMBER vs RANK vs DENSE_RANK** on Dara's transfers (100, 40, 40):
 
 ```sql
-SELECT full_name, amount
-FROM (
-  SELECT c.full_name, t.amount,
-         DENSE_RANK() OVER (PARTITION BY t.requested_by ORDER BY t.amount DESC) AS place
-  FROM transfer t JOIN customer c ON c.id = t.requested_by
-) ranked
-WHERE place = 2
-GROUP BY full_name, amount;
+SELECT amount,
+       ROW_NUMBER() OVER w AS rn, RANK() OVER w AS rk, DENSE_RANK() OVER w AS drk
+FROM transfer
+WHERE requested_by = 'c0000000-0000-0000-0000-000000000001'
+WINDOW w AS (ORDER BY amount DESC);
+-- 100.00 | 1 | 1 | 1
+--  40.00 | 2 | 2 | 2
+--  40.00 | 3 | 2 | 2
 ```
 
-With `ROW_NUMBER`, the second 40 would be place 3 and the answer would still be 40, but ties would be hidden. Say which one the question wants.
+`RANK` leaves a gap after ties (the next would be 4); `DENSE_RANK` doesn't (next 3). For "second-highest amount" use `DENSE_RANK() ... = 2` (exercise 6 → `Dara Test | 40.00`).
 
-**Possible duplicates: same accounts and amount within five minutes** (exercise 7):
+**LAG and LEAD** read the previous and next row in the window:
+
+```sql
+SELECT created_at, amount,
+       LAG(amount)  OVER w AS prev,
+       LEAD(amount) OVER w AS next
+FROM transfer
+WHERE requested_by = 'c0000000-0000-0000-0000-000000000001'
+WINDOW w AS (ORDER BY created_at);
+-- 100.00 | NULL   | 40.00
+--  40.00 | 100.00 | 40.00
+--  40.00 | 40.00  | NULL
+```
+
+**Possible duplicates: same accounts and amount within five minutes** (exercise 7 → transfer `...0003`, previous `...0002`):
 
 ```sql
 SELECT id, previous_id
@@ -90,29 +121,113 @@ FROM (
 WHERE created_at - previous_at <= interval '5 minutes';
 ```
 
+### The default frame and ties
+
+With `ORDER BY`, the default frame is `RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`. `RANGE` includes **all peers**, so rows on the same date get the same total:
+
+```sql
+SELECT d, amt,
+       SUM(amt) OVER (ORDER BY d)                                          AS range_default,
+       SUM(amt) OVER (ORDER BY d ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS rows_frame,
+       SUM(amt) OVER (ORDER BY d, id)                                      AS unique_order
+FROM (VALUES (1, date '2026-03-01', 100), (2, date '2026-03-02', -30),
+             (3, date '2026-03-02', -20), (4, date '2026-03-03', 50)) v(id, d, amt)
+ORDER BY d, id;
+--  d          | amt | range_default | rows_frame | unique_order
+--  2026-03-01 | 100 |           100 |        100 |          100
+--  2026-03-02 | -30 |            50 |         70 |           70
+--  2026-03-02 | -20 |            50 |         50 |           50
+--  2026-03-03 |  50 |           100 |        100 |          100
+```
+
+`range_default` shows 50 on both 2 March rows: a statement line would never show 70. `ROWS` fixes that, but the order **between** the two peers is still not guaranteed. Ordering by `(d, id)` makes every row unique, so the result is both per-row and repeatable.
+
 ## Gotchas
-- **You can't filter on a window result in the same `WHERE`.** Wrap it in a subquery, as above.
-- **Order by a unique column.** Ordering by `created_at` alone gives an unstable order when two rows share a time; add `id`.
-- **The default frame** with `ORDER BY` includes equal rows ("peers"). Ordering by a unique `id` avoids surprises.
+- **You can't filter on a window result in `WHERE`.** PostgreSQL says `window functions are not allowed in WHERE`. Wrap the query in a subquery.
+- **End the window `ORDER BY` with a unique column**, such as `id`, for stable results.
+- **Forgetting `PARTITION BY`** mixes accounts or customers together without any error.
 
 ## Production checklist
 - [ ] Window `ORDER BY` ends with a unique column
-- [ ] An index supports the partition and order columns for large tables
-- [ ] Ties handled on purpose: `ROW_NUMBER` vs `DENSE_RANK`
+- [ ] `PARTITION BY` set for per-account or per-customer values
+- [ ] An index supports the partition and order columns on large tables
+- [ ] Ties handled on purpose: `ROW_NUMBER`, `RANK` or `DENSE_RANK`
 
-<KeyTakeaways items={[
-  "Windows keep every row; GROUP BY folds them.",
-  "SUM OVER = running total; DENSE_RANK = top-N with ties; LAG = previous row.",
-  "Filter window results in an outer query.",
-]} />
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A window function computes a value for each row from related rows, without collapsing them like `GROUP BY`. It answers per-row questions: a running balance, a rank, the previous transaction. For a bank statement I use `SUM(signed amount) OVER (PARTITION BY account_id ORDER BY id)`, and `LAG` to flag the same transfer sent twice within five minutes. The trap is ties: the default `RANGE` frame gives equal rows the same total, so I order by a unique column."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "It's like GROUP BY." | "GROUP BY returns one row per group; a window keeps every row and adds a computed column." |
+| "Use ROW_NUMBER for ranking." | "ROW_NUMBER breaks ties arbitrarily; RANK leaves gaps; DENSE_RANK doesn't. I pick by what 'second' means in the question." |
+| "SUM OVER (ORDER BY date) is a running total." | "Only if dates are unique. The default `RANGE` frame merges peers, so I add `id` to the order or use `ROWS`." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Top 3 transfers per customer? | `ROW_NUMBER() OVER (PARTITION BY customer ORDER BY amount DESC, id)` in a subquery, then `WHERE rn <= 3`. |
+| Moving 7-day average? | `AVG(x) OVER (ORDER BY day ROWS BETWEEN 6 PRECEDING AND CURRENT ROW)`, after filling missing days. |
+| Can you use a window in `WHERE`? | No. Windows run after `WHERE` and `GROUP BY`; filter in an outer query. |
+| Are windows slow? | They need rows sorted by partition and order; an index on those columns avoids a big sort. |
+
+## Practice: solve it, then explain it
+
+**Problem.** For each customer account, show every ledger entry with the running balance, and a flag `mismatch` when the computed balance differs from the stored `balance_after`.
+
+1. Write the query.
+2. Why is `PARTITION BY account_id` required here?
+3. Two entries for one account share the same `created_at`. Why order by `id`, not `created_at`?
+
+<details>
+<summary>Show a model answer</summary>
+
+```sql
+SELECT account_id, id, balance_after, running,
+       running <> balance_after AS mismatch
+FROM (
+  SELECT account_id, id, balance_after,
+         SUM(CASE direction WHEN 'CREDIT' THEN amount ELSE -amount END)
+           OVER (PARTITION BY account_id ORDER BY id) AS running
+  FROM ledger_entry
+) t
+ORDER BY account_id, id;
+```
+
+2. Without it, the sum runs across all accounts, so every row after the first account is wrong.
+3. With equal `created_at`, the default `RANGE` frame gives both rows the same total, so one line shows a balance that never existed. `id` is unique and follows insert order.
+
+**Say it:** "I used a window sum partitioned by account and ordered by the unique id, so each line gets its own running balance. Then I compared it with the stored balance in an outer query, because window results can't be used in `WHERE`."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
-    question: "Amounts are 100, 40, 40. Which function gives both 40s rank 2?",
+    question: "Amounts are 100, 40, 40. You need 'the second-highest amount' and both 40s count. Which function?",
     options: [
-      { label: "DENSE_RANK", description: "Ties share a rank, with no gap after.", correct: true },
-      { label: "ROW_NUMBER", description: "It numbers 1, 2, 3 regardless of ties." }
+      { label: "DENSE_RANK() = 2", description: "Ties share rank 2, with no gap after.", correct: true },
+      { label: "ROW_NUMBER() = 2", description: "It returns only one of the 40s, chosen arbitrarily." },
+      { label: "RANK() = 3", description: "RANK gives both 40s rank 2; nothing has rank 3." }
+    ]
+  },
+  {
+    question: "Spot the bug: SUM(signed_amount) OVER (ORDER BY id) AS running_balance over the whole ledger_entry table.",
+    options: [
+      { label: "No PARTITION BY account_id, so the total runs across all accounts", description: "Each account needs its own running sum.", correct: true },
+      { label: "ORDER BY id is not allowed in a window", description: "It is allowed and is a good unique order." },
+      { label: "SUM can't be a window function", description: "Any aggregate can be used with OVER." }
+    ]
+  },
+  {
+    question: "Two entries share the same date. With SUM(amt) OVER (ORDER BY d), what do they show?",
+    options: [
+      { label: "The same total, including both rows", description: "The default RANGE frame includes all peers of the current row.", correct: true },
+      { label: "Different totals, one per row", description: "That needs ROWS mode or a unique order column." },
+      { label: "An error about duplicate keys", description: "Ties are allowed; they just change the frame." }
     ]
   }
 ]} />

@@ -1,40 +1,59 @@
 ---
 title: The connection pool
-description: How HikariCP lends database connections, what the timeout error means, and why slow work inside a transaction empties the pool.
+description: How HikariCP lends connections, when a Spring transaction takes one, how to size the pool, and what the timeout error means.
 updated: "2026-12-16"
 verified: "2026-12-16"
 kind: note
 type: how-to
 level: intermediate
-tags: [spring, hikaricp, postgresql, performance, production]
+tags: [spring, hikaricp, postgresql, performance, production, interview]
 tested_with:
+  java: "25"
   spring-boot: "4.2.0"
   postgresql: "18 (postgres:18-alpine)"
 cards:
   - q: "Why use a connection pool?"
     a: "Opening a database connection is slow. A pool keeps a few open and lends them to requests."
-  - q: "When does a request hold a pool connection in Spring?"
-    a: "For the whole @Transactional method, from the first database use until commit or rollback."
+  - q: "When does a @Transactional method take its pool connection?"
+    a: "When the transaction begins, before the first SQL, with JpaTransactionManager and DataSourceTransactionManager. It keeps it until commit or rollback. LazyConnectionDataSourceProxy delays it to the first statement."
   - q: "What does 'Connection is not available, request timed out after 30000ms' mean?"
-    a: "All connections were busy for the whole connectionTimeout. Look for long transactions, not a bigger pool first."
-  - q: "Is a bigger pool always faster?"
-    a: "No. The database has limited cores; too many connections compete and slow everyone. Several app instances multiply the total."
+    a: "All connections were busy for the whole connectionTimeout. Look for long transactions before you grow the pool."
+  - q: "What starting size does the HikariCP wiki suggest?"
+    a: "connections = (core_count × 2) + effective_spindle_count, then load-test around it. A 4-core database server starts near 10."
+  - q: "What does leakDetectionThreshold do?"
+    a: "It logs a warning with a stack trace when a connection stays out of the pool longer than the threshold."
 related:
   - spring/transactional
   - java/debugging-stack-traces
   - spring/jpa-fetching-n-plus-one
 sources:
-  - title: "HikariCP"
+  - title: "HikariCP README (configuration)"
     url: https://github.com/brettwooldridge/HikariCP
+  - title: "HikariCP wiki: About Pool Sizing"
+    url: https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing
+  - title: "Spring Framework: Transaction propagation (REQUIRES_NEW and the pool)"
+    url: https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/tx-propagation.html
+  - title: "Spring Framework Javadoc: LazyConnectionDataSourceProxy"
+    url: https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/jdbc/datasource/LazyConnectionDataSourceProxy.html
 ---
 
 ## TL;DR
-Spring Boot lends connections from a **HikariCP** pool. A transaction holds one until it ends.
-When all are busy, new requests wait, then fail. In the lab, 2 connections and a 500 ms timeout gave: *"request timed out after 508ms (total=2, active=2, idle=0, waiting=0)"*.
+Spring Boot lends connections from a **HikariCP** pool. A transaction takes one when it **begins** and keeps it until it **ends**.
+When all are busy, new requests wait `connectionTimeout`, then fail. Fix long transactions first; size the pool small.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Connection pool** | A cache of open database connections that the application borrows and returns, so it doesn't open one per request | HikariCP README |
+| **`maximumPoolSize`** | The largest number of connections, idle and in use, that the pool may hold | HikariCP README |
+| **`connectionTimeout`** | The longest time (ms) a caller waits for a connection before it gets an exception; default 30 000 | HikariCP README |
+| **`leakDetectionThreshold`** | The time (ms) a connection may stay out of the pool before Hikari logs a possible leak; 0 (off) by default | HikariCP README |
+| **Pool exhaustion** | The state in which every connection is in use, so new borrowers wait and then time out | HikariCP error message |
 
 <YouWillLearn items={[
+  "Know when a transaction takes and returns its connection",
   "Read the pool timeout error",
-  "Find what holds connections",
   "Size the pool for several app instances",
 ]} />
 
@@ -44,25 +63,78 @@ An empty pool turns a slow partner API into a full outage: every request waits, 
 ## Mental model
 A pool is a small car park. Each transaction parks for its whole duration. Long stays fill it, and the queue at the gate grows.
 
-## Do it
-The lab test `aSlowTransactionEmptiesThePool` holds both connections and asks for a third:
+## When a transaction takes its connection
+This is a common interview trap, so we measured it (Hikari's active-connection count, verified on H2 with Boot 4.2.0):
+
+| Situation | Active connections |
+|---|---|
+| Outside any transaction | 0 |
+| First line of a `@Transactional` method, **before any SQL** (`JpaTransactionManager`) | **1** |
+| Same, with `readOnly = true` | 1 |
+| Same, with `DataSourceTransactionManager` | 1 |
+| Inside a `REQUIRES_NEW` method called from it | **2** |
+| `DataSourceTransactionManager` over `LazyConnectionDataSourceProxy`, before / after the first SQL | 0 / 1 |
+
+So: **the connection is taken at transaction begin**, not at the first query. Everything inside the method, including slow Java code, holds it. `LazyConnectionDataSourceProxy` delays it until the first statement, which helps when many transactional methods often run no SQL.
 
 ```java
-var config = new HikariConfig();
-config.setJdbcUrl(jdbcUrl());
-config.setMaximumPoolSize(2);
-config.setConnectionTimeout(500);
-try (var pool = new HikariDataSource(config);
-     var first = pool.getConnection(); var second = pool.getConnection()) {
-    assertThatThrownBy(pool::getConnection)
-            .isInstanceOf(SQLTransientConnectionException.class)
-            .hasMessageContaining("request timed out after");
+import com.zaxxer.hikari.HikariDataSource;
+import javax.sql.DataSource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.LazyConnectionDataSourceProxy;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@Service
+class PoolProbe {
+    private final HikariDataSource pool;
+
+    PoolProbe(HikariDataSource pool) {
+        this.pool = pool;
+    }
+
+    @Transactional(readOnly = true)
+    public int activeAtFirstLine() {
+        return pool.getHikariPoolMXBean().getActiveConnections();   // 1: taken at BEGIN
+    }
+
+    String lazyBeforeAndAfter() {
+        DataSource lazy = new LazyConnectionDataSourceProxy(pool);
+        TransactionTemplate tx = new TransactionTemplate(new DataSourceTransactionManager(lazy));
+        return tx.execute(status -> {
+            int before = pool.getHikariPoolMXBean().getActiveConnections();
+            new JdbcTemplate(lazy).queryForObject("SELECT 1", Integer.class);
+            return before + " -> " + pool.getHikariPoolMXBean().getActiveConnections();   // "0 -> 1"
+        });
+    }
 }
 ```
 
-Real message: `HikariPool-4 - Connection is not available, request timed out after 508ms (total=2, active=2, idle=0, waiting=0)`.
+## Do it: empty the pool on purpose
+MiniBank's `aSlowTransactionEmptiesThePool` holds both connections of a 2-connection pool and asks for a third:
 
-**Settings** (the first two are the lab's `application.yml`; leak detection is an optional extra, not set in the lab):
+```java title="labs/minibank/src/test/java/dev/minibank/lessons/SqlLessonsTest.java (excerpt)"
+    void aSlowTransactionEmptiesThePool() throws Exception {
+        var config = new HikariConfig();
+        config.setJdbcUrl(jdbcUrl());
+        config.setUsername("test");
+        config.setPassword("test");
+        config.setMaximumPoolSize(2);
+        config.setConnectionTimeout(500);
+        try (var pool = new HikariDataSource(config); Connection a = pool.getConnection(); Connection b = pool.getConnection()) {
+            assertThatThrownBy(pool::getConnection)
+                    .isInstanceOf(SQLTransientConnectionException.class)
+                    .hasMessageContaining("request timed out after")
+                    .satisfies(e -> System.out.println("LESSON " + e.getMessage()));
+        }
+    }
+```
+
+Real message: `HikariPool-4 - Connection is not available, request timed out after 508ms (total=2, active=2, idle=0, waiting=0)`. Inside a Spring transaction, the same failure arrives wrapped in `CannotCreateTransactionException`.
+
+**Settings** (the first two are MiniBank's `application.yml`; leak detection is an optional extra):
 
 ```yaml
 spring:
@@ -73,25 +145,72 @@ spring:
       leak-detection-threshold: 20000   # log a stack trace if a connection is held 20 s
 ```
 
-**Sizing:** total connections = pool size × instances. 4 instances × 10 = 40, and PostgreSQL's `max_connections` (100 by default) must cover that plus admin tools and migrations.
+## Sizing the pool
+The HikariCP wiki "About Pool Sizing" quotes a starting formula from the PostgreSQL project:
+
+> connections = ((core_count × 2) + effective_spindle_count)
+
+- `core_count` is the **database server's** physical cores (no hyper-threads).
+- `effective_spindle_count` is 0 when the active data fits in cache.
+- A 4-core server with one disk starts at about 9–10. Then **load-test** around that number.
+
+The wiki's main point: you want a **small** pool with threads waiting for it, not a big pool fighting over CPU.
+
+**Several instances multiply it:** total = pool size × instances. 4 instances × 10 = 40, and PostgreSQL's `max_connections` (100 by default) must cover that plus admin tools and migrations.
+
+**`REQUIRES_NEW` needs headroom:** each such call holds two connections. The Spring reference says the pool must exceed the number of concurrent threads by at least 1, or threads can deadlock waiting for their second connection.
 
 ## Gotchas
 - **HTTP calls inside `@Transactional`** hold a connection while waiting. Call partners outside, using an outbox.
-- **`open-in-view: true`** keeps a connection for the whole request, including JSON writing.
+- **`open-in-view: true`** (the Boot default in web apps) keeps the persistence context, and often a connection, for the whole request, including JSON writing.
 - **Leaked connections** (opened by hand, never closed) slowly empty the pool. Use try-with-resources.
 - **Raising the pool size** hides the slow transaction for a while, then moves the problem to the database.
 
 ## Production checklist
 - [ ] Pool size × instances fits the database's limit
 - [ ] Short `connection-timeout`, so overload fails fast
-- [ ] Pool metrics (active, pending) on the dashboard
-- [ ] No remote calls inside transactions
+- [ ] Pool metrics (`hikaricp.connections.active`, `.pending`) on the dashboard
+- [ ] No remote calls inside transactions; `open-in-view: false`
 
-<KeyTakeaways items={[
-  "A transaction holds one pool connection until it ends.",
-  "The timeout error means 'all busy': find the long transaction.",
-  "Pool size × instances must fit the database.",
-]} />
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A connection pool keeps a few database connections open and lends them out, because opening one per request is slow. In Spring, a transaction borrows a connection when it begins and returns it at commit or rollback. In MiniBank the pool is 10 per instance with a 3-second timeout, so overload fails fast instead of queueing. The trade-off is that a bigger pool isn't faster: the database has a fixed number of cores, so I fix long transactions first and size the pool from the HikariCP formula plus a load test."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "The pool is too small, make it 100." | "The timeout means every connection was busy. I check pending threads and long transactions first; a big pool just moves the queue into the database." |
+| "A connection is used when you run a query." | "With Spring's transaction managers it's taken at transaction begin and held to the end. `LazyConnectionDataSourceProxy` can delay it." |
+| "One pool per app." | "Pool size × instances must fit `max_connections`, and `REQUIRES_NEW` needs a second connection per thread." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| What happens when the pool is exhausted? | Callers wait up to `connectionTimeout`, then get `SQLTransientConnectionException` (in Spring: `CannotCreateTransactionException`). |
+| How do you find a leak? | Set `leakDetectionThreshold`; Hikari logs the stack trace of the code that borrowed the connection. |
+| How do you size it? | Start at (cores × 2) + spindles from the HikariCP wiki, multiply by instances, then load-test. |
+| Why is `open-in-view` a pool problem? | It keeps the persistence context open for the whole request, so lazy loads in the view keep using connections. |
+
+## Practice: solve it, then explain it
+
+**Problem.** At month-end, a bank's statement API returns 500 errors: `request timed out after 3000ms (total=10, active=10, idle=0, waiting=37)`. Each statement call is `@Transactional`, reads 3 tables, then calls a PDF service over HTTP (about 2 s). There are 4 app instances and PostgreSQL has `max_connections = 100`.
+
+1. What is holding the connections?
+2. Someone suggests `maximum-pool-size: 50`. What happens?
+3. What do you change?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **The PDF call.** The transaction took a connection at begin and keeps it during the 2-second HTTP call, so 10 slow calls fill the pool.
+2. **It breaks the database.** 4 × 50 = 200 connections, over `max_connections = 100`. Even below the limit, more connections compete for the same cores.
+3. **Shorten the transaction.** Read the data in a short `readOnly` transaction, return, then call the PDF service outside any transaction. Keep the pool at 10, and add an alert on pending connections.
+
+**Say it:** "The pool wasn't too small; each transaction held a connection during a 2-second HTTP call. I moved the call outside the transaction, so each connection is held for milliseconds, and kept the pool small enough for four instances to fit the database."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
@@ -99,7 +218,24 @@ spring:
     question: "The pool times out only when the SMS provider is slow. What is the likely cause?",
     options: [
       { label: "The SMS call happens inside a transaction, holding a connection while it waits", description: "Move it after commit via an outbox.", correct: true },
-      { label: "The pool is too small for normal traffic", description: "Then it would fail even when SMS is fast." }
+      { label: "The pool is too small for normal traffic", description: "Then it would fail even when SMS is fast." },
+      { label: "The database is out of disk", description: "That gives SQL errors, not a pool wait that tracks the SMS provider's speed." }
+    ]
+  },
+  {
+    question: "Spot the bug: a @Transactional method validates a file for 5 seconds in Java, then runs one INSERT. A developer says 'it only uses a connection for the INSERT'. Is that right?",
+    options: [
+      { label: "No: the connection is taken at transaction begin, so it is held for all 5 seconds", description: "Verified: active connections are already 1 on the method's first line. Validate before the transaction starts.", correct: true },
+      { label: "Yes: Hibernate opens the connection lazily at the first statement", description: "Begin itself needs the connection (to turn off auto-commit). Only LazyConnectionDataSourceProxy delays it." },
+      { label: "Yes, but only with readOnly = true", description: "A readOnly transaction also took its connection at begin in our test." }
+    ]
+  },
+  {
+    question: "You run 6 instances against a database with max_connections = 100. What is the best pool setting?",
+    options: [
+      { label: "About 10 per instance (60 total), tuned by a load test", description: "It fits the limit with room for admin tools and migrations, and follows the small-pool advice.", correct: true },
+      { label: "20 per instance, because more is faster", description: "120 connections exceed the limit, and more connections than cores slow every query." },
+      { label: "2 per instance to save memory", description: "Too small: normal traffic would wait, and REQUIRES_NEW calls would deadlock." }
     ]
   }
 ]} />

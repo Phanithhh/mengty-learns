@@ -1,39 +1,57 @@
 ---
 title: Constraints and schema design for money
-description: CHECK, UNIQUE, foreign keys, numeric and an append-only ledger as the last line of defence when application code is wrong.
+description: PRIMARY KEY, FOREIGN KEY with ON DELETE, UNIQUE, CHECK, NOT NULL and EXCLUDE, numeric vs minor units, and an append-only ledger as the last line of defence.
 updated: "2026-12-16"
 verified: "2026-12-16"
 kind: note
 type: how-to
 level: intermediate
-tags: [sql, postgresql, constraints, schema, banking]
+tags: [sql, postgresql, constraints, schema, banking, interview]
 tested_with:
-  postgresql: "18 (postgres:18-alpine)"
+  postgresql: "18.7 (postgres:18-alpine)"
 cards:
   - q: "Why put rules like balance >= 0 in the database as well as in Java?"
-    a: "The database checks every write from every path: bugs, scripts, other services. Java checks only the paths that call it."
-  - q: "Which column type stores money exactly in PostgreSQL?"
-    a: "numeric(p,s), for example numeric(19,2). Never real or double precision."
-  - q: "How does MiniBank make the ledger append-only?"
-    a: "A trigger rejects UPDATE and DELETE, and the app's database role has only SELECT and INSERT on it."
+    a: "The database checks every write from every path: bugs, scripts, other services, concurrent requests. Java checks only the paths that call it."
+  - q: "NUMERIC(19,4) or BIGINT minor units for money?"
+    a: "Both are exact. numeric is readable and allows sub-cent rates; bigint cents is fast and simple but every reader must know the scale. Never real or double precision."
+  - q: "ON DELETE CASCADE vs RESTRICT vs SET NULL?"
+    a: "CASCADE deletes the child rows too; RESTRICT (or the default NO ACTION) refuses the delete; SET NULL keeps the children and clears the link."
   - q: "What protects against paying the same request twice at the database level?"
     a: "UNIQUE (requested_by, idempotency_key) on the transfer table."
+  - q: "What does an exclusion constraint guarantee?"
+    a: "That no two rows conflict under given operators, for example no two overlapping holds on the same account."
 related:
   - architecture/normalization-vs-denormalization
+  - architecture/schema-migrations
   - banking/double-entry-ledger
   - banking/idempotency-keys
 sources:
-  - title: "PostgreSQL docs: Constraints"
+  - title: "PostgreSQL 19 docs: Constraints"
     url: https://www.postgresql.org/docs/current/ddl-constraints.html
-  - title: "PostgreSQL docs: Numeric types"
+  - title: "PostgreSQL 19 docs: Numeric types"
     url: https://www.postgresql.org/docs/current/datatype-numeric.html
-  - title: "PostgreSQL docs: Privileges"
+  - title: "PostgreSQL 19 docs: Privileges"
     url: https://www.postgresql.org/docs/current/ddl-priv.html
+  - title: "PostgreSQL 19 docs: ALTER TABLE (NOT VALID, VALIDATE CONSTRAINT)"
+    url: https://www.postgresql.org/docs/current/sql-altertable.html
 ---
 
 ## TL;DR
 Write the rules that must **never** break into the schema: `numeric` for money, `CHECK` for ranges, `UNIQUE` for "only once", foreign keys for links.
 Then make history **append-only** with a trigger and a restricted database role.
+
+## Key terms
+
+Definitions follow the PostgreSQL 19 docs (current) and SQL standard terms. Every statement on this page ran on PostgreSQL 18.7.
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Constraint** | A rule on a table that the database checks on every write and refuses any row that breaks it | [PG: Constraints](https://www.postgresql.org/docs/current/ddl-constraints.html) |
+| **Primary key** | A constraint that makes a column set unique and not null, so it identifies each row | [PG: Constraints](https://www.postgresql.org/docs/current/ddl-constraints.html) |
+| **Foreign key** | A constraint that requires a value to exist in another table's key, and says what happens on delete | [PG: Constraints](https://www.postgresql.org/docs/current/ddl-constraints.html) |
+| **Check constraint** | A constraint with a boolean expression that each row must satisfy (true or null) | [PG: Constraints](https://www.postgresql.org/docs/current/ddl-constraints.html) |
+| **Exclusion constraint** | A constraint that stops any two rows from matching each other under given operators, such as "same account and overlapping time" | [PG: Constraints](https://www.postgresql.org/docs/current/ddl-constraints.html) |
+| **`numeric(p,s)`** | An exact decimal type with `p` digits in total and `s` after the point; values are rounded to `s` | [PG: Numeric types](https://www.postgresql.org/docs/current/datatype-numeric.html) |
 
 <YouWillLearn items={[
   "Turn business rules into constraints",
@@ -74,7 +92,49 @@ CREATE TABLE transfer (
 );
 ```
 
-Tested: `UPDATE account SET balance = -1` fails with *violates check constraint*.
+Each constraint, broken on purpose (real errors, trimmed):
+
+| Constraint | Statement | PostgreSQL said |
+|---|---|---|
+| `CHECK` | `UPDATE account SET balance = -1 WHERE id = ...0001` | `violates check constraint "account_check"` |
+| `NOT NULL` | `INSERT INTO customer ... full_name NULL` | `null value in column "full_name" ... violates not-null constraint` |
+| `UNIQUE` | second transfer with key `k1` for the same customer | `duplicate key value violates unique constraint "transfer_requested_by_idempotency_key_key"` |
+| `FOREIGN KEY` | `DELETE FROM customer` that still owns an account | `violates foreign key constraint "account_customer_id_fkey"` |
+| Trigger | `DELETE FROM ledger_entry WHERE id = 1` | `ledger_entry is append-only` |
+
+**`ON DELETE` choices.** We created three child tables of `demo_customer` and deleted the parents:
+
+| Rule | What happened | Use for |
+|---|---|---|
+| `ON DELETE CASCADE` | The child row was deleted too (0 left) | Data owned by the parent with no history value (e.g. a session) |
+| `ON DELETE SET NULL` | The child stayed; its `customer_id` became `NULL` | Optional links |
+| `ON DELETE RESTRICT` / default `NO ACTION` | The delete failed: `violates RESTRICT setting of foreign key constraint` | **Money and history.** Close accounts with a status, never delete them |
+
+**Exclusion constraint.** No two card holds on the same account may overlap in time (needs the `btree_gist` extension for `=` on a plain column):
+
+```sql
+CREATE EXTENSION IF NOT EXISTS btree_gist;
+CREATE TABLE card_hold (
+  account_id int NOT NULL,
+  during     tstzrange NOT NULL,
+  EXCLUDE USING gist (account_id WITH =, during WITH &&)
+);
+INSERT INTO card_hold VALUES (1, tstzrange('2026-03-10 09:00+07', '2026-03-10 10:00+07'));
+INSERT INTO card_hold VALUES (2, tstzrange('2026-03-10 09:30+07', '2026-03-10 10:30+07'));  -- OK: other account
+INSERT INTO card_hold VALUES (1, tstzrange('2026-03-10 09:30+07', '2026-03-10 10:30+07'));
+-- ERROR: conflicting key value violates exclusion constraint "card_hold_account_id_during_excl"
+```
+
+### Money: numeric or minor units
+
+| Choice | Example | Good | Watch out |
+|---|---|---|---|
+| `numeric(19,2)` | `845.00` USD | Exact, readable, matches `BigDecimal` | Rounds to the scale **silently**: `10.005::numeric(19,2)` gave `10.01` |
+| `numeric(19,4)` | `0.0125` fee rate, FX amounts | Room for sub-cent interest, fees and FX | Round to the currency's scale when you post |
+| `bigint` minor units | `1000005` cents | Fast, simple integer maths | Every reader must know the scale of each currency (this lab keeps KHR whole, USD in cents) |
+| `real` / `double precision` | — | Never for money | `0.1 + 0.2 = 0.3` was **false** in float8 and true in numeric |
+
+MiniBank uses `numeric(19,2)`. Round in Java on purpose before saving, so the database never rounds for you. See [money with BigDecimal](/docs/java/money-with-bigdecimal).
 
 **Append-only history** (`V2__controls.sql`):
 
@@ -99,8 +159,9 @@ Tested: as `minibank_app`, `DELETE FROM audit_event` fails with *permission deni
 This also caught a real bug: Hibernate's default `UPDATE` writes every column. See [JPA persistence context](/docs/spring/jpa-persistence-context).
 
 ## Gotchas
-- **`TRUNCATE` skips row triggers.** The table owner can still empty the table; keep the owner role away from the app.
-- **Adding a constraint to a big table** scans it and can block writes. Add `NOT VALID`, then `VALIDATE CONSTRAINT` later.
+- **`TRUNCATE` skips row triggers.** In our run, `TRUNCATE audit_event` succeeded although row triggers refuse `DELETE`. Add a `BEFORE TRUNCATE ... FOR EACH STATEMENT` trigger, and keep the owner role away from the app.
+- **Adding a constraint to a big table** scans it and can block writes. Add it `NOT VALID`, then run `VALIDATE CONSTRAINT` later (both ran here).
+- **A `CHECK` passes when the expression is `NULL`.** Add `NOT NULL` as well.
 - **Enum-like `CHECK` lists** need a migration to add a value. That is often what you want for status fields.
 - **Error messages from constraints are not user-friendly.** Check in Java first, and let the constraint catch what slipped through.
 
@@ -117,13 +178,80 @@ This also caught a real bug: Hibernate's default `UPDATE` writes every column. S
   "Append-only tables plus a restricted role make history trustworthy.",
 ]} />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A constraint is a rule the database checks on every write: primary key, foreign key, unique, check, not null and exclusion. I put the 'must never happen' rules there because app validation only covers the code paths that call it, and two concurrent requests can both pass a Java check. In MiniBank, `UNIQUE (requested_by, idempotency_key)` is what really stops a double payment, and `CHECK (balance >= 0)` stops an overdraft even if a script bypasses the service. The cost: constraint errors are not user-friendly, and adding one to a big table needs `NOT VALID` first, so I validate in Java too."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "We validate in Java, so the database doesn't need it." | "Java gives good messages; the database gives guarantees, including under concurrency and for scripts. I use both." |
+| "Use `double` for amounts." | "`numeric` or integer minor units. Floats can't store 0.1 exactly; `numeric` also rounds silently to its scale, so I round on purpose first." |
+| "Use `ON DELETE CASCADE` to keep it clean." | "Never cascade over money or history. Accounts close with a status; foreign keys restrict deletes." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do you add a constraint to a 100-million-row table? | `ADD CONSTRAINT ... NOT VALID`, then `VALIDATE CONSTRAINT`, which takes a weaker lock. |
+| `UNIQUE` and `NULL`? | `NULL`s don't conflict by default; use `UNIQUE NULLS NOT DISTINCT` (PostgreSQL 15+) if they should. |
+| How do you map a constraint error in Spring? | It becomes a `DataIntegrityViolationException`; map it to 409 or 422 in a problem response. |
+| Deferred constraints? | `DEFERRABLE INITIALLY DEFERRED` checks at commit, useful for circular foreign keys. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A new `standing_order` table pays a fixed amount from one account to another each month. Rules: amount above zero; from and to differ; an order can't point to an unknown account; deleting an account must not delete its orders' history; one customer may not create the same order twice with one request key.
+
+1. Write the `CREATE TABLE`.
+2. Which rule could Java alone not guarantee, and why?
+
+<details>
+<summary>Show a model answer</summary>
+
+```sql
+CREATE TABLE standing_order (
+  id              uuid PRIMARY KEY,
+  requested_by    uuid NOT NULL REFERENCES customer(id),
+  idempotency_key text NOT NULL,
+  from_account_id uuid NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
+  to_account_id   uuid NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
+  amount          numeric(19,2) NOT NULL CHECK (amount > 0),
+  CHECK (from_account_id <> to_account_id),
+  UNIQUE (requested_by, idempotency_key)
+);
+```
+
+2. The `UNIQUE` rule. Two requests with the same key can both run "does it exist?" before either inserts. Only the unique index sees both, and it rejects the second.
+
+**Say it:** "I wrote each business rule as a constraint: `CHECK` for the amount and the two accounts, `RESTRICT` foreign keys so history survives, and a unique key for idempotency. Java still checks first for friendly messages, but the unique constraint is the only thing that's safe under concurrency."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
     question: "Two requests with the same idempotency key arrive at the same millisecond. Both pass the Java 'already exists?' check. What stops a double payment?",
     options: [
       { label: "The UNIQUE constraint: the second insert fails", description: "Only the database sees both requests at once.", correct: true },
-      { label: "The Java check", description: "Both requests checked before either inserted." }
+      { label: "The Java check", description: "Both requests checked before either inserted." },
+      { label: "A CHECK constraint on amount", description: "CHECK looks at one row; it can't compare two rows." }
+    ]
+  },
+  {
+    question: "Spot the bug: account.customer_id REFERENCES customer(id) ON DELETE CASCADE in a core banking schema.",
+    options: [
+      { label: "Deleting a customer silently deletes their accounts", description: "Money and history must never cascade away. Use RESTRICT and close records with a status.", correct: true },
+      { label: "It fails to compile", description: "It is valid SQL; the problem is the behaviour." },
+      { label: "Nothing; CASCADE is the default", description: "The default is NO ACTION, which refuses the delete." }
+    ]
+  },
+  {
+    question: "You need to store FX amounts with sub-cent precision. Which column type fits best?",
+    options: [
+      { label: "numeric(19,4), rounding to the currency scale when you post", description: "Exact, with room for rates and fees.", correct: true },
+      { label: "double precision", description: "Floats can't store most decimal fractions exactly." },
+      { label: "numeric(19,2)", description: "It silently rounds the third and fourth decimal places." }
     ]
   }
 ]} />

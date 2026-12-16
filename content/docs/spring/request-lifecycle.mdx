@@ -1,6 +1,6 @@
 ---
 title: The Spring MVC request lifecycle
-description: What happens between the HTTP request and your database query - filters, DispatcherServlet, controller, service, transaction - and where errors are handled.
+description: The full path of one HTTP request in Spring MVC - filters, DispatcherServlet, interceptors, controller, transactional service - and where errors are handled.
 updated: "2026-12-16"
 verified: "2026-12-16"
 kind: concept
@@ -8,49 +8,97 @@ type: explanation
 level: intermediate
 tags: [spring, mvc, http, interview]
 tested_with:
+  java: "25"
   spring-boot: "4.2.0"
 cards:
-  - q: "What runs before your controller in a Spring MVC app?"
-    a: "Servlet filters, including the Spring Security filter chain, then the DispatcherServlet, which finds the handler and binds and validates arguments."
+  - q: "Name the main stops of a Spring MVC request, in order."
+    a: "Servlet filters (including Spring Security) → DispatcherServlet → HandlerMapping → interceptors' preHandle → HandlerAdapter (argument resolvers, message converters, validation) → controller → service proxy → response conversion."
+  - q: "Filter or HandlerInterceptor: which one knows the controller method?"
+    a: "The interceptor. It runs inside the DispatcherServlet and gets the handler. A filter only sees the raw servlet request and response."
+  - q: "Can @RestControllerAdvice handle an exception thrown in a servlet filter?"
+    a: "No. Filters run before the DispatcherServlet, so its exception resolvers never see it. Spring Security uses its own entry point and access-denied handler."
   - q: "Where should a transaction start: controller or service?"
-    a: "In the service. The controller handles HTTP; the service owns the business operation and its transaction."
-  - q: "What turns an exception into an HTTP response?"
-    a: "An @ExceptionHandler, usually in one @RestControllerAdvice."
+    a: "In the service, through its proxy. The controller handles HTTP; the service owns the business operation."
   - q: "What does a 401 from Spring Security tell you about your controller?"
     a: "It never ran. The security filters stopped the request first."
 related:
   - foundations/networking-basics
   - spring/security-filter-chain
   - spring/validation-and-problem-details
+  - spring/proxies-and-aop
 sources:
-  - title: "Spring Framework: DispatcherServlet"
+  - title: "Spring Framework: DispatcherServlet (processing, interception, exceptions)"
     url: https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-servlet.html
-  - title: "Spring Security: Architecture"
+  - title: "Spring Framework: Interception"
+    url: https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-servlet/handlermapping-interceptor.html
+  - title: "Spring Framework: HTTP message conversion"
+    url: https://docs.spring.io/spring-framework/reference/web/webmvc/message-converters.html
+  - title: "Spring Security: Architecture (DelegatingFilterProxy, FilterChainProxy)"
     url: https://docs.spring.io/spring-security/reference/servlet/architecture.html
 ---
 
 ## TL;DR
-A request passes **filters** (security), the **DispatcherServlet** (routing, binding, validation), your **controller**, a **transactional service**, then the database.
-Errors travel back up to **one exception handler**, which writes the response.
+A request passes **servlet filters** (security), the **DispatcherServlet** (route, interceptors, binding, validation), your **controller**, and a **transactional service proxy**.
+Errors travel back to **one `@RestControllerAdvice`**, unless a filter answered first.
 
-## Intent
-<Intent>
-Know which layer runs which check, so you can tell from a status code where to look.
-</Intent>
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Servlet filter** | A component of the servlet container that runs before and after every matching request, so it sees only the raw request and response | Jakarta Servlet spec; Spring Security architecture |
+| **`DispatcherServlet`** | The front-controller servlet of Spring MVC that finds a handler for each request and delegates the work to special beans | Spring Framework 7 reference, DispatcherServlet |
+| **`HandlerMapping`** | A Spring MVC bean that maps a request to a handler plus its list of interceptors | Spring Framework 7 reference |
+| **`HandlerAdapter`** | A Spring MVC bean that calls the handler: it resolves arguments, runs validation and writes the return value | Spring Framework 7 reference |
+| **`HandlerInterceptor`** | A Spring MVC callback that runs around a handler (`preHandle`, `postHandle`, `afterCompletion`) and knows which handler was chosen | Spring Framework 7 reference, Interception |
+| **`HttpMessageConverter`** | A strategy that reads a request body into an object and writes an object into the response body (JSON via Jackson) | Spring Framework 7 reference, message conversion |
 
 ## Problem
 "I get a 401 but my controller has no security code." "My validation message is ignored." Both questions have the same answer: an earlier layer answered first.
 
-## Solution
+## Solution: the full path of one request
 
-| Layer | Does | Can answer with |
-|---|---|---|
-| Nginx / gateway | TLS, rate limit, body size | 413, 429 |
-| Security filter chain | Checks the token and URL rules | 401, 403 |
-| DispatcherServlet | Finds the handler, reads JSON, validates | 400, 404, 405 |
-| Controller | Maps HTTP to a command | Rarely errors itself |
-| Service (`@Transactional`) | Business rules, locks, writes | Throws domain errors → 404, 422 |
-| Exception handler | Turns errors into problem details | Any status |
+<Diagram
+  id="spring-request-path"
+  ariaLabel="A request goes from a container thread through the filter chain and the DispatcherServlet, then interceptors, the handler adapter, the controller and the service proxy"
+  caption="One container thread carries the request through every layer. Errors go back the same way to the exception resolvers."
+  nodes={[
+    { id: 'thread', label: 'Tomcat thread', subtitle: 'one per request', icon: 'pod', category: 'client', rank: 0, order: 0 },
+    { id: 'filters', label: 'Filter chain', subtitle: 'FilterChainProxy', icon: 'gateway', category: 'edge', rank: 1, order: 0 },
+    { id: 'ds', label: 'DispatcherServlet', subtitle: 'HandlerMapping', icon: 'service', category: 'network', rank: 2, order: 0 },
+    { id: 'ic', label: 'Interceptors', subtitle: 'preHandle', icon: 'interface', category: 'abstraction', rank: 3, order: 0 },
+    { id: 'adapter', label: 'HandlerAdapter', subtitle: 'resolve + convert', icon: 'service', category: 'network', rank: 4, order: 0 },
+    { id: 'ctrl', label: 'Controller', subtitle: 'HTTP to command', icon: 'class', category: 'service', rank: 5, order: 0 },
+    { id: 'svc', label: 'Service proxy', subtitle: '@Transactional', icon: 'class', category: 'concrete', rank: 6, order: 0 },
+  ]}
+  edges={[
+    { from: 'thread', to: 'filters', label: 'request' },
+    { from: 'filters', to: 'ds', label: 'authed' },
+    { from: 'ds', to: 'ic', label: 'handler' },
+    { from: 'ic', to: 'adapter', label: 'true' },
+    { from: 'adapter', to: 'ctrl', label: 'args' },
+    { from: 'ctrl', to: 'svc', label: 'command' },
+  ]}
+/>
+
+| # | Step | What happens | Can answer with |
+|---|---|---|---|
+| 1 | Container thread | Tomcat takes a thread from its pool and parses the HTTP request | 400 (broken HTTP) |
+| 2 | Filter chain | Boot registers a `DelegatingFilterProxy` that hands the request to Spring Security's `FilterChainProxy` | 401, 403 |
+| 3 | `HandlerMapping` | `DispatcherServlet` asks it for the controller method and its interceptors | 404, 405 |
+| 4 | `preHandle` | Each interceptor runs; `false` stops the request here | Any |
+| 5 | `HandlerAdapter` | Argument resolvers read path, header and token; an `HttpMessageConverter` reads the JSON body; `@Valid` runs | 400, 415 |
+| 6 | Controller → service | The service call goes through its proxy, which opens the transaction (see [proxies and AOP](/docs/spring/proxies-and-aop)) | Domain errors → 404, 422 |
+| 7 | Response | A converter writes the return value as JSON; `afterCompletion` runs; filters see the response last | 200, 201 |
+| 8 | Exception | `HandlerExceptionResolver`s find your `@ExceptionHandler` in a `@RestControllerAdvice` | Any, as problem details |
+
+### Filter vs interceptor vs AOP
+
+| | Servlet filter | `HandlerInterceptor` | AOP advice |
+|---|---|---|---|
+| Where it sits | Servlet container, before `DispatcherServlet` | Inside `DispatcherServlet`, around the handler | Around a bean method (proxy) |
+| What it sees | Raw request and response only | Request, response and the chosen handler method | Method arguments and return value; no HTTP |
+| Errors handled by `@ControllerAdvice`? | No | Yes | Yes, if called from a controller |
+| Use it for | Security, CORS, request id, compression | Per-endpoint checks, timing, locale | Transactions, audit, method security |
 
 ## Real-world analogy
 <Analogy>
@@ -81,24 +129,107 @@ A bank branch: the guard checks your ID at the door (filters), the reception des
 />
 
 ## Code
-The controller stays thin: HTTP in, command out (`TransferController`):
+The controller stays thin: HTTP in, command out.
+
+```java title="labs/minibank/src/main/java/dev/minibank/web/TransferController.java (excerpt)"
+    @PostMapping
+    ResponseEntity<TransferView> create(
+            @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 100) String key,
+            @Valid @RequestBody TransferRequest body,
+            @AuthenticationPrincipal Jwt token) {
+        var command = new TransferCommand(key, body.fromAccountId(), body.toAccountNo(),
+                Money.of(body.amount(), body.currency()));
+        var caller = new Caller(token.getSubject(), token.getClaimAsString("acr"));
+
+        TransferReceipt receipt = useCase.execute(command, caller);
+        return ResponseEntity.created(URI.create("/api/v1/transfers/" + receipt.id())).body(TransferView.of(receipt));
+    }
+```
+
+Each parameter has its own argument resolver: `@RequestHeader` reads a header, `@RequestBody` uses the JSON converter, and `@AuthenticationPrincipal` reads the token that the security filter stored.
+
+**A filter and an interceptor side by side** (not in MiniBank; compiled, not run):
 
 ```java
-@PostMapping
-ResponseEntity<TransferView> create(
-        @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 100) String key,
-        @Valid @RequestBody TransferRequest body,
-        @AuthenticationPrincipal Jwt token) {
-    var command = new TransferCommand(key, body.fromAccountId(), body.toAccountNo(),
-            Money.of(body.amount(), body.currency()));
-    var caller = new Caller(token.getSubject(), token.getClaimAsString("acr"));   // who: from the token only
-    TransferReceipt receipt = useCase.execute(command, caller);
-    return ResponseEntity.created(URI.create("/api/v1/transfers/" + receipt.id())).body(TransferView.of(receipt));
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.stereotype.Component;
+import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+@Component
+class RequestIdFilter extends OncePerRequestFilter {
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+            throws ServletException, IOException {
+        response.setHeader("X-Request-Id", UUID.randomUUID().toString());
+        chain.doFilter(request, response);
+    }
+}
+
+class SlowEndpointInterceptor implements HandlerInterceptor {
+    private static final Logger log = LoggerFactory.getLogger(SlowEndpointInterceptor.class);
+
+    @Override
+    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+        request.setAttribute("startNanos", System.nanoTime());
+        return true;
+    }
+
+    @Override
+    public void afterCompletion(HttpServletRequest request, HttpServletResponse response, Object handler, Exception ex) {
+        long ms = (System.nanoTime() - (Long) request.getAttribute("startNanos")) / 1_000_000;
+        if (ms > 500 && handler instanceof HandlerMethod method) {
+            log.warn("slow endpoint {} took {} ms", method.getMethod().getName(), ms);
+        }
+    }
+}
+
+@Configuration
+class WebConfig implements WebMvcConfigurer {
+    @Override
+    public void addInterceptors(InterceptorRegistry registry) {
+        registry.addInterceptor(new SlowEndpointInterceptor()).addPathPatterns("/api/**");
+    }
 }
 ```
 
+The interceptor can name the controller method; the filter cannot. Use `afterCompletion`, not `postHandle`, for timing: with `@ResponseBody` the response is already written before `postHandle` runs.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A Spring MVC request runs on one container thread. It first passes the servlet filters, where Spring Security's `FilterChainProxy` checks the token. Then the `DispatcherServlet` asks a `HandlerMapping` for the controller method, runs the interceptors, and a `HandlerAdapter` resolves the arguments, converts the JSON and validates it. In MiniBank the controller builds a transfer command and calls a `@Transactional` service through its proxy. Any exception goes to one `@RestControllerAdvice` that writes problem details. The catch: errors thrown in filters never reach that advice, so security has its own error handlers."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "The request goes to the controller, then the service." | "Filters, then `DispatcherServlet`, `HandlerMapping`, interceptors, `HandlerAdapter` with argument resolvers and converters, then the controller and a service proxy." |
+| "I put logging in a filter or an interceptor, it's the same." | "A filter sees only HTTP and runs for every request; an interceptor knows the handler method. I pick by what the code needs to see." |
+| "All errors go to `@ControllerAdvice`." | "Only errors inside the `DispatcherServlet`. A 401 or 403 from a filter is written by the security entry point or access-denied handler." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Filter vs interceptor? | Filter: servlet level, raw request, before Spring MVC. Interceptor: Spring MVC level, knows the handler. |
+| How does JSON become a Java record? | The `HandlerAdapter` picks an `HttpMessageConverter` by `Content-Type`; Jackson reads the body. |
+| What if `preHandle` returns `false`? | The chain stops; the controller never runs. The interceptor must write the response itself. |
+| Where does the transaction start? | In the service proxy, not the controller. The connection is held only while the service runs. |
+| Why is `open-in-view` off in MiniBank? | So no database session stays open while the response is written. |
+
 ## When you DON'T need this
-You rarely touch filters or the DispatcherServlet directly. Knowing the order is what matters.
+You rarely touch filters or the `DispatcherServlet` directly. Knowing the order is what matters when you debug a status code.
 
 ## Pros / Cons
 <ProsCons
@@ -117,16 +248,53 @@ You rarely touch filters or the DispatcherServlet directly. Knowing the order is
   items={[
     { name: 'Security filter chain', href: '/docs/spring/security-filter-chain', summary: 'The first layer: 401 vs 403.' },
     { name: 'Validation and problem details', href: '/docs/spring/validation-and-problem-details', summary: 'The 400 and 422 responses and their shape.' },
+    { name: 'Proxies and AOP', href: '/docs/spring/proxies-and-aop', summary: 'How the service proxy opens the transaction.' },
   ]}
 />
+
+## Practice: solve it, then explain it
+
+**Problem.** A bank wants every transfer API call to log the caller's subject and the controller method name. A developer writes a servlet filter for it. Later the team adds a `@RestControllerAdvice` handler for a new `RateLimitExceededException`, thrown from that same filter, but clients still get an ugly 500.
+
+1. Why can the filter not log the controller method name?
+2. Why does the advice not handle the filter's exception?
+3. What do you change? Explain it in 30 seconds.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. The filter runs **before** the `DispatcherServlet`. No `HandlerMapping` has chosen a handler yet.
+2. `@RestControllerAdvice` is used by the `DispatcherServlet`'s exception resolvers. An exception thrown in a filter never passes through them.
+3. Move the logging to a `HandlerInterceptor` (`afterCompletion` gets the `HandlerMethod`). Either move the rate limit check into an interceptor too, so the advice handles it, or keep it in the filter and write the 429 problem response there.
+
+**Say it:** "Filters run before Spring MVC, so they don't know the controller and their errors skip `@ControllerAdvice`. I moved the per-endpoint logic into an interceptor, which knows the handler and whose errors reach the advice."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
     question: "A request gets 401 and your controller's log line never appears. Where is the problem?",
     options: [
-      { label: "In the security filters: token missing, expired or from the wrong issuer", description: "Filters run before the DispatcherServlet.", correct: true },
-      { label: "In the controller's @Valid check", description: "Validation failures are 400 and happen later." }
+      { label: "In the security filters: token missing, expired or from the wrong issuer", description: "Filters run before the DispatcherServlet, so the controller never ran.", correct: true },
+      { label: "In the controller's @Valid check", description: "Validation runs later, in the HandlerAdapter, and gives 400." },
+      { label: "In the service's @Transactional proxy", description: "The service is after the controller; it can't stop a request before the controller logs." }
+    ]
+  },
+  {
+    question: "Spot the bug: a team measures response time in HandlerInterceptor.postHandle for @RestController methods and the numbers look too small and miss errors. Why?",
+    options: [
+      { label: "postHandle doesn't run when the handler throws, and with @ResponseBody the body is already written; use afterCompletion", description: "afterCompletion runs after the response is complete, also on exceptions.", correct: true },
+      { label: "Interceptors can't read the clock", description: "They are plain Java; System.nanoTime() works." },
+      { label: "postHandle runs before the controller", description: "That is preHandle." }
+    ]
+  },
+  {
+    question: "You need to add a request id header to every response, including 401s from security. Filter or interceptor?",
+    options: [
+      { label: "A servlet filter ordered before Spring Security", description: "Only a filter sees requests that security rejects before Spring MVC.", correct: true },
+      { label: "A HandlerInterceptor", description: "It never runs for requests that the security filters already rejected." },
+      { label: "An @Around aspect on the controllers", description: "It only runs if the controller runs, and it can't see HTTP headers easily." }
     ]
   }
 ]} />

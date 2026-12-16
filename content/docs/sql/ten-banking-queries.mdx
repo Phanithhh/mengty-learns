@@ -8,7 +8,7 @@ type: tutorial
 level: intermediate
 tags: [sql, postgresql, exercises, interview, banking]
 tested_with:
-  postgresql: "18 (postgres:18-alpine)"
+  postgresql: "18.7 (postgres:18-alpine)"
 cards:
   - q: "How do you find customers with no transfer in 90 days?"
     a: "NOT EXISTS (SELECT 1 FROM transfer WHERE requested_by = c.id AND created_at >= now() - interval '90 days')."
@@ -16,7 +16,12 @@ cards:
     a: "Generate the days with generate_series and LEFT JOIN the transfers onto them."
   - q: "Which query finds postings whose debits and credits don't match?"
     a: "GROUP BY posting_id HAVING SUM(credits minus debits) <> 0."
+  - q: "How do you get the latest entry per account?"
+    a: "ROW_NUMBER() OVER (PARTITION BY account_id ORDER BY id DESC) in a subquery, then keep n = 1."
+  - q: "How do you debit an account only if it is active and has enough money?"
+    a: "One UPDATE with the rule in WHERE (status = 'ACTIVE' AND balance >= :amt), then check that 1 row was updated."
 related:
+  - sql/lost-update-and-locks
   - sql/joins-and-grouping
   - sql/window-functions
   - banking/reconciliation
@@ -29,6 +34,7 @@ sources:
 
 ## TL;DR
 Write each query **without AI and without looking**, run it, then open the solution. Every solution passes `SqlLessonsTest.theTenQueries` in the [MiniBank lab](https://github.com/mt-learns/mengty-learns/tree/main/labs/minibank).
+All ten were also re-run in `psql` on PostgreSQL 18.7 against the same seed data, with the expected results.
 
 ## Setup
 ```bash
@@ -199,7 +205,24 @@ WHERE id = 'a0000000-0000-0000-0000-000000000002' AND status = 'ACTIVE' AND bala
     question: "Exercise 4 without generate_series returns only 2 rows. Why?",
     options: [
       { label: "GROUP BY on transfer only produces days that have transfers", description: "Generate the days first, then LEFT JOIN.", correct: true },
-      { label: "The time zone is wrong", description: "That shifts days; it doesn't remove empty ones." }
+      { label: "The time zone is wrong", description: "That shifts days; it doesn't remove empty ones." },
+      { label: "COALESCE is missing", description: "COALESCE turns a NULL sum into 0, but it can't create rows for days that aren't there." }
+    ]
+  },
+  {
+    question: "Spot the bug in exercise 3: WHERE c.id NOT IN (SELECT requested_by FROM transfer WHERE ...). When can it return no rows at all?",
+    options: [
+      { label: "When the subquery returns a NULL", description: "NOT IN with a NULL is never true. NOT EXISTS is safe.", correct: true },
+      { label: "When a customer has many transfers", description: "Duplicates in the subquery don't change NOT IN." },
+      { label: "Never; NOT IN and NOT EXISTS always agree", description: "They differ exactly when NULLs appear." }
+    ]
+  },
+  {
+    question: "Exercise 10 must refuse a debit when the balance is too low. Why one UPDATE with the rule in WHERE, not SELECT then UPDATE?",
+    options: [
+      { label: "The database re-checks the rule after any row lock, so two debits can't both pass", description: "A separate SELECT is a read-then-write race (a lost update).", correct: true },
+      { label: "It is shorter, nothing more", description: "The real reason is concurrency safety." },
+      { label: "SELECT can't read the balance inside a transaction", description: "It can; the problem is the gap between the read and the write." }
     ]
   }
 ]} />

@@ -1,6 +1,6 @@
 ---
 title: Lost updates and row locks
-description: Two sessions overdraw an account, then four fixes compared, each run against real PostgreSQL in the MiniBank lab.
+description: Two sessions overdraw an account, then four fixes compared, each run against real PostgreSQL, plus NOWAIT and SKIP LOCKED.
 updated: "2026-12-16"
 verified: "2026-12-16"
 kind: concept
@@ -8,32 +8,54 @@ type: explanation
 level: intermediate
 tags: [sql, postgresql, locking, concurrency, banking, interview]
 tested_with:
-  postgresql: "18 (postgres:18-alpine)"
+  postgresql: "18.7 (postgres:18-alpine)"
 cards:
   - q: "How does a lost update happen under Read Committed?"
-    a: "Two sessions read the same balance, both compute a new value in code, and the second write overwrites the first."
+    a: "Two sessions read the same balance, both compute a new value in code, and the second write overwrites the first. No error is raised."
   - q: "Why is UPDATE ... SET balance = balance - x WHERE id = ? AND balance >= x safe?"
     a: "The second session waits for the row lock, then re-checks the WHERE on the new value. If the money is gone, it updates 0 rows."
-  - q: "What does SELECT ... FOR UPDATE do?"
-    a: "It locks the selected rows until the transaction ends. Other writers and other FOR UPDATE readers wait."
-  - q: "What happens in Repeatable Read when another session changed your row first?"
-    a: "Your UPDATE fails with SQLSTATE 40001. The application must retry the whole transaction."
+  - q: "In PostgreSQL Repeatable Read, what happens when another session changed your row first?"
+    a: "Your UPDATE fails with SQLSTATE 40001 (could not serialize access due to concurrent update). The application retries the whole transaction."
+  - q: "Does a plain SELECT wait for a row locked with FOR UPDATE?"
+    a: "No. PostgreSQL uses MVCC, so a plain SELECT reads the last committed version at once. Only writers and locking reads wait."
+  - q: "What are FOR UPDATE NOWAIT and SKIP LOCKED for?"
+    a: "NOWAIT fails at once (55P03) instead of waiting. SKIP LOCKED ignores locked rows, so several workers can take different jobs from one queue table."
 related:
   - architecture/transactions-isolation
   - sql/deadlocks
+  - spring/jpa-persistence-context
   - banking/safe-money-transfer
 sources:
-  - title: "PostgreSQL docs: Transaction isolation"
+  - title: "PostgreSQL 19 docs: Transaction isolation"
     url: https://www.postgresql.org/docs/current/transaction-iso.html
-  - title: "PostgreSQL docs: Explicit locking"
+  - title: "PostgreSQL 19 docs: Explicit locking"
     url: https://www.postgresql.org/docs/current/explicit-locking.html
-  - title: "PostgreSQL docs: SELECT (locking clause)"
-    url: https://www.postgresql.org/docs/current/sql-select.html
+  - title: "PostgreSQL 19 docs: SELECT (the locking clause)"
+    url: https://www.postgresql.org/docs/current/sql-select.html#SQL-FOR-UPDATE-SHARE
+  - title: "Jakarta Persistence 3.2: @Version (optimistic locking)"
+    url: https://jakarta.ee/specifications/persistence/3.2/jakarta-persistence-spec-3.2#a2058
+  - title: "MySQL 8.4 Reference: Transaction isolation levels (not run here)"
+    url: https://dev.mysql.com/doc/refman/8.4/en/innodb-transaction-isolation-levels.html
+  - title: "Oracle Database 26 Concepts: Data concurrency and consistency (not run here)"
+    url: https://docs.oracle.com/en/database/oracle/oracle-database/26/cncpt/data-concurrency-and-consistency.html
 ---
 
 ## TL;DR
-Read the balance, compute in code, write it back: under the default **Read Committed**, a second session can overwrite the first. In the lab, 130 left a 100 account and 50 remained.
-Fix it with a **conditional atomic UPDATE**, **`SELECT ... FOR UPDATE`**, a **version column**, or **Repeatable Read + retry**.
+Read the balance, compute in code, write it back: under the default **Read Committed**, the second writer silently overwrites the first.
+Fix it with an **atomic conditional `UPDATE`**, **`SELECT ... FOR UPDATE`**, a **`@Version` column**, or **Repeatable Read/Serializable + retry**.
+
+## Key terms
+
+Definitions follow the PostgreSQL 19 docs (current) and the SQL standard. Every example on this page ran on PostgreSQL 18.7.
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Lost update** | A concurrency anomaly where two transactions read the same value and the later write replaces the earlier one, so one change disappears | [PG: Transaction isolation](https://www.postgresql.org/docs/current/transaction-iso.html) |
+| **Row-level lock** | A lock on one table row that blocks other writers and locking reads of that row, but not plain reads | [PG: Explicit locking](https://www.postgresql.org/docs/current/explicit-locking.html) |
+| **`FOR UPDATE`** | A locking clause on `SELECT` that locks the returned rows until the transaction ends, as if they were about to be updated | [PG: SELECT](https://www.postgresql.org/docs/current/sql-select.html#SQL-FOR-UPDATE-SHARE) |
+| **Optimistic locking** | A concurrency control that takes no lock and instead rejects a write when a version number has changed since the read | [Jakarta Persistence 3.2](https://jakarta.ee/specifications/persistence/3.2/jakarta-persistence-spec-3.2#a2058) |
+| **Serialization failure** | An error (SQLSTATE `40001`) that PostgreSQL raises in Repeatable Read or Serializable when it can't keep the transaction's snapshot consistent; the fix is to retry | [PG: Transaction isolation](https://www.postgresql.org/docs/current/transaction-iso.html) |
+| **MVCC** | A concurrency method where each transaction reads a snapshot, so readers never wait for writers | [PG: Concurrency control](https://www.postgresql.org/docs/current/mvcc-intro.html) |
 
 ## Intent
 <Intent>
@@ -41,24 +63,57 @@ Make "check the balance, then take the money" one safe step, even when two reque
 </Intent>
 
 ## Problem
-The test `readThenWriteLosesAnUpdate` opens two real sessions on an account holding 100.00:
+Two sessions withdraw from one account holding 100.00. Each reads the balance, computes in code, and writes the result:
 
 1. A reads 100. B reads 100.
 2. A writes 100 − 80 = 20 and commits.
 3. B writes 100 − 50 = 50 and commits.
 
 Result: **50.00**. Both withdrawals succeeded and 130 left a 100 account. Nothing raised an error.
+We ran this with two `psql` sessions and `pg_sleep` to force the order; the lab test `readThenWriteLosesAnUpdate` does the same over JDBC.
 
-## Solution
+## Solution: four fixes compared
 
-| Fix | How | Use when |
+| Fix | How | What the second session saw (our run) | Use when |
+|---|---|---|---|
+| **Atomic conditional update** | `UPDATE account SET balance = balance - :amt WHERE id = :id AND balance >= :amt` | Waited ~1.5 s for A's lock, then `UPDATE 0`. Balance 20.00 | One row, simple rule |
+| **Pessimistic lock** | `SELECT ... FOR UPDATE`, check in code, then `UPDATE` | Waited, then read **20.00** (the new value), not 100 | Several rows or complex rules (a transfer) |
+| **Optimistic version** (JPA `@Version`) | `UPDATE ... SET version = version + 1 WHERE id = :id AND version = :v` | `UPDATE 0` at once: version is already 1. App retries or reports a conflict | Conflicts are rare, or an edit spans user think time |
+| **Repeatable Read or Serializable + retry** | `BEGIN ISOLATION LEVEL REPEATABLE READ`, same read-then-write | `ERROR: 40001: could not serialize access due to concurrent update` | You already have a retry loop |
+
+MiniBank's transfer uses `FOR UPDATE` in id order, plus a `@Version` column as a second guard.
+
+### Which isolation level stops it (PostgreSQL)
+
+| PostgreSQL level | Read-then-write lost update | What we saw |
 |---|---|---|
-| Atomic conditional update | `UPDATE ... SET balance = balance - $1 WHERE id = $2 AND balance >= $1` | One row, simple rule |
-| Pessimistic lock | `SELECT ... FOR UPDATE`, check in code, then update | Several rows or complex rules (a transfer) |
-| Optimistic version | `UPDATE ... WHERE id = $1 AND version = $2`; 0 rows → retry | Conflicts are rare, or an edit spans user think time |
-| Repeatable Read | Second writer gets `40001` | You already have a retry loop |
+| Read Committed (default) | **Not prevented** | Final balance 50.00, no error |
+| Repeatable Read | Prevented: the later writer fails with `40001` | B waited for A, then failed; balance 20.00 |
+| Serializable | Prevented, same `40001` | Same result |
 
-MiniBank's transfer uses `FOR UPDATE` in id order, plus a `@Version` column as a second guard. Isolation levels in general are covered in [transactions and isolation](/docs/architecture/transactions-isolation).
+<Callout title="Other databases differ (not run here)">
+This table is **PostgreSQL only**. MySQL InnoDB's Repeatable Read does **not** raise an error in this case, so the lost update still happens. Oracle has no Repeatable Read; its Serializable raises `ORA-08177`. See [transactions and isolation](/docs/architecture/transactions-isolation) and [Oracle for PostgreSQL users](/docs/sql/oracle-for-postgres-users).
+</Callout>
+
+### Readers don't wait; NOWAIT and SKIP LOCKED
+
+While A held `FOR UPDATE` on the row, three other sessions tried it (all real output):
+
+```text
+[C] SELECT balance ...                      -> 100.00 at once (MVCC: plain reads never wait)
+[D] SELECT ... FOR UPDATE NOWAIT            -> ERROR: 55P03: could not obtain lock on row in relation "account"
+[B] SELECT ... FOR UPDATE                   -> waited ~1.2 s, then 20.00
+```
+
+`SKIP LOCKED` turns a table into a **job queue**. Two workers ran the same query on 5 `NEW` jobs while the first still held its lock:
+
+```sql
+SELECT id FROM job WHERE status = 'NEW'
+ORDER BY id LIMIT 2
+FOR UPDATE SKIP LOCKED;     -- worker A got 1, 2; worker B got 3, 4 without waiting
+```
+
+Use `SKIP LOCKED` for queues (outbox, payment retries), never for balances: skipping a locked account would give a wrong answer.
 
 ## Real-world analogy
 <Analogy>
@@ -104,9 +159,9 @@ Two tellers look up the same balance on screen, each hands out cash, and each ty
 />
 
 ## Code
-From `SqlLessonsTest`, with two real JDBC sessions. The test checks that B **waits**, then updates **0 rows**, leaving 20.00:
+From `SqlLessonsTest`, with two real JDBC sessions (simplified). The test checks that B **waits**, then updates **0 rows**, leaving 20.00:
 
-```java
+```java title="SqlLessonsTest.java (excerpt)"
 String sql = "UPDATE account SET balance = balance - ? WHERE id = ? AND balance >= ?";
 assertThat(run(a, sql, eighty, id, eighty)).isEqualTo(1);
 var waiting = CompletableFuture.supplyAsync(() -> run(b, sql, fifty, id, fifty));   // commit omitted
@@ -116,7 +171,27 @@ a.commit();
 assertThat(waiting.get()).isZero();   // then re-checks the condition and changes nothing
 ```
 
-Repeatable Read, same race: B's update fails with `SQLSTATE 40001`, also tested.
+**Optimistic locking in JPA.** Hibernate adds `AND version = ?` to every update of a `@Version` entity. When it updates 0 rows, Spring throws `ObjectOptimisticLockingFailureException`:
+
+```java
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.Version;
+import java.math.BigDecimal;
+import java.util.UUID;
+
+@Entity
+class SavingsAccount {
+    @Id UUID id;
+    BigDecimal balance;
+    @Version long version;     // UPDATE ... SET version = version + 1 WHERE id = ? AND version = ?
+
+    void withdraw(BigDecimal amount) {
+        if (balance.compareTo(amount) < 0) throw new IllegalStateException("insufficient funds");
+        balance = balance.subtract(amount);
+    }
+}
+```
 
 ## When you DON'T need this
 Read-only screens, and rows only one request ever writes (such as a new transfer row), need no extra locking.
@@ -143,14 +218,78 @@ Read-only screens, and rows only one request ever writes (such as a new transfer
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A lost update is when two transactions read the same value and the later write silently replaces the earlier one. It matters because the default Read Committed level in PostgreSQL doesn't stop it, so two withdrawals can both pass the balance check. In a bank I make the check and the write one statement, `UPDATE ... WHERE balance >= :amt`, and check the row count; for a transfer I lock both accounts with `FOR UPDATE` in id order. The trade-off: locks turn a hot account into a queue, and optimistic versions or Repeatable Read need retry code."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I check the balance in Java before I save." | "A check in Java is a race. The database must re-check at write time: a conditional `UPDATE`, a row lock or a version column." |
+| "Use Serializable and it's safe." | "Serializable in PostgreSQL stops it with `40001`, so I need a bounded retry. In MySQL, Repeatable Read does not stop it, so I name the database." |
+| "`FOR UPDATE` locks the table." | "It locks only the returned rows. Plain reads still see the old committed value without waiting; `NOWAIT` and `SKIP LOCKED` change how writers wait." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Optimistic or pessimistic locking? | Optimistic when conflicts are rare or the user edits a form for minutes. Pessimistic for short, hot, multi-row updates like transfers. |
+| What does JPA do with `@Version`? | Adds `AND version = ?` to the update. 0 rows → `OptimisticLockException` (Spring: `ObjectOptimisticLockingFailureException`). |
+| Does `FOR UPDATE` block a plain `SELECT`? | No. MVCC gives readers the last committed version at once. |
+| When do you use `SKIP LOCKED`? | Job queues: each worker takes rows nobody else holds. Never for balances. |
+| What error do you retry? | `40001` (serialization failure) and `40P01` (deadlock). Retry the whole transaction, a few times, with jitter. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A wallet service runs this in Read Committed for every top-up and payment:
+
+```sql
+SELECT balance FROM account WHERE id = :id;      -- Java computes newBalance = balance - amount
+UPDATE account SET balance = :newBalance WHERE id = :id;
+```
+
+Support reports that on payday a few customers paid twice but were charged once.
+
+1. What is the bug, and why does no error appear?
+2. Rewrite it as one safe statement. How does the Java code know the payment was refused?
+3. A second job sends payout requests from a `payout` table with 4 workers. Which locking clause do they need?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **A lost update.** Two requests read the same balance, and the second `UPDATE` writes a value computed from the old read. Read Committed allows this, so nothing fails.
+2. `UPDATE account SET balance = balance - :amt WHERE id = :id AND balance >= :amt;` The second session waits for the row lock and then re-checks the `WHERE` on the new value. The JDBC or JPA call returns the row count: **0 means refused**.
+3. `SELECT ... FROM payout WHERE status = 'NEW' ORDER BY id LIMIT 10 FOR UPDATE SKIP LOCKED`. Each worker gets different rows and nobody waits.
+
+**Say it:** "The bug was read-then-write in Read Committed, which loses updates without an error. I moved the check into the `UPDATE` so the database re-checks after the lock, and treated a row count of 0 as insufficient funds. For the payout workers I used `SKIP LOCKED`, so each worker takes its own rows."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
     question: "Two sessions run UPDATE account SET balance = balance - 50 WHERE id = 1 AND balance >= 50 on a balance of 60. What is the result?",
     options: [
-      { label: "One updates 1 row (balance 10); the other updates 0 rows", description: "The second waits, then re-checks on the new value.", correct: true },
-      { label: "Both succeed and the balance is -40", description: "The WHERE is re-evaluated after the wait." },
-      { label: "Both fail with a deadlock", description: "One row in one order can't deadlock." }
+      { label: "One updates 1 row (balance 10); the other updates 0 rows", description: "The second waits for the row lock, then re-checks the WHERE on the new value.", correct: true },
+      { label: "Both succeed and the balance is -40", description: "PostgreSQL re-evaluates the WHERE after the wait, so the second sees 10." },
+      { label: "Both fail with a deadlock", description: "One row locked in one order can't form a cycle." }
+    ]
+  },
+  {
+    question: "Spot the bug: a service runs SELECT balance ... in Repeatable Read, then UPDATE account SET balance = :computed. It has no retry. What happens under load in PostgreSQL?",
+    options: [
+      { label: "Some requests fail with SQLSTATE 40001 and the user sees an error", description: "Repeatable Read prevents the lost update by aborting the later writer. Without a retry loop that becomes a user-visible failure.", correct: true },
+      { label: "Lost updates still happen silently", description: "That is Read Committed in PostgreSQL (or Repeatable Read in MySQL), not PostgreSQL's Repeatable Read." },
+      { label: "The second session waits forever", description: "It waits only until the first commits, then gets 40001." }
+    ]
+  },
+  {
+    question: "A loan officer edits a customer's limit in a form for several minutes. Which fix fits best?",
+    options: [
+      { label: "Optimistic locking with a version column", description: "No lock is held while the user thinks; a stale save updates 0 rows and shows a conflict.", correct: true },
+      { label: "SELECT ... FOR UPDATE when the form opens", description: "That holds a row lock and a connection for minutes, blocking every other writer." },
+      { label: "FOR UPDATE SKIP LOCKED", description: "That skips busy rows, which suits job queues, not editing one known row." }
     ]
   }
 ]} />

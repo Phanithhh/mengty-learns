@@ -1,19 +1,23 @@
 ---
 title: Validation and problem details
-description: Format rules vs business rules, 400 vs 422, and one handler that returns RFC 9457 problem details, including a Spring 7 surprise found by a test.
+description: Bean Validation, @Valid vs @Validated, a custom constraint, 400 vs 422, and one handler that returns RFC 9457 problem details, including a Spring 7 surprise found by a test.
 updated: "2026-12-16"
 verified: "2026-12-16"
 kind: note
 type: how-to
 level: intermediate
-tags: [spring, validation, errors, rfc9457, api]
+tags: [spring, validation, errors, rfc9457, api, interview]
 tested_with:
+  java: "25"
   spring-boot: "4.2.0"
+  hibernate-validator: "9.1.6.Final"
 cards:
   - q: "Format rule or business rule: 'amount must be a decimal'? 'balance must cover the amount'?"
-    a: "The first is format (400, checked with @Valid). The second is business (422, checked in the service)."
-  - q: "What is RFC 9457?"
-    a: "The standard JSON shape for HTTP API errors: type, title, status, detail, instance, plus your own fields. Media type application/problem+json."
+    a: "The first is format (MiniBank: 400, checked with @Valid). The second is a business rule (MiniBank: 422, checked in the service)."
+  - q: "@Valid vs @Validated?"
+    a: "@Valid is the Jakarta standard: validate this object and cascade into it. @Validated is Spring's: it can pick validation groups, and on a class it turns on method validation through a proxy."
+  - q: "Name the five standard RFC 9457 fields."
+    a: "type, title, status, detail, instance. Media type application/problem+json. You may add your own fields, such as errors."
   - q: "Why did MiniBank's field errors vanish when a header had @NotBlank?"
     a: "Spring then validates the whole method and raises HandlerMethodValidationException instead of MethodArgumentNotValidException. Both must be handled."
   - q: "What must an error response never contain?"
@@ -22,22 +26,38 @@ related:
   - architecture/api-design
   - java/exceptions
   - spring/request-lifecycle
+  - spring/proxies-and-aop
 sources:
   - title: "RFC 9457: Problem details for HTTP APIs"
     url: https://www.rfc-editor.org/rfc/rfc9457
-  - title: "Spring Framework: Error responses"
+  - title: "RFC 9110: 400 Bad Request and 422 Unprocessable Content"
+    url: https://www.rfc-editor.org/rfc/rfc9110#section-15.5.1
+  - title: "Spring Framework: Error responses (ProblemDetail, ErrorResponseException)"
     url: https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-ann-rest-exceptions.html
-  - title: "Spring Framework: Java Bean Validation"
-    url: https://docs.spring.io/spring-framework/reference/core/validation/beanvalidation.html
+  - title: "Spring Framework: Validation in Spring MVC (method validation)"
+    url: https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-controller/ann-validation.html
+  - title: "Jakarta Validation 3.1 specification"
+    url: https://jakarta.ee/specifications/bean-validation/3.1/
 ---
 
 ## TL;DR
-Check **format** with annotations (`@NotNull`, `@Pattern`) → **400**. Check **business rules** in the service → **422**.
+Check **format** with annotations (`@NotNull`, `@Pattern`); check **business rules** in the service. MiniBank answers **400** and **422**.
 Turn every error into **RFC 9457 problem details** in one `@RestControllerAdvice`, and test the shape.
 
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Constraint** | An annotation plus a validator class that states one rule a value must meet, such as `@NotBlank` | Jakarta Validation 3.1 spec |
+| **Validation group** | A marker interface that selects which constraints run in one validation call (the default group is `Default`) | Jakarta Validation 3.1 spec |
+| **Method validation** | Validation of a method's parameters and return value, applied by Spring around the call | Spring Framework 7 reference |
+| **Problem details** | A JSON (or XML) error body with standard fields, so clients can read any API's errors the same way | RFC 9457 |
+| **`ProblemDetail`** | A Spring class that holds the RFC 9457 fields plus extra properties and is written as `application/problem+json` | Spring Framework 7 reference |
+| **`ErrorResponseException`** | A Spring exception that carries its own status and `ProblemDetail`, so it needs no handler of its own | Spring Framework 7 reference |
+
 <YouWillLearn items={[
-  "Which check belongs where",
-  "A handler that maps domain codes to statuses",
+  "Which check belongs where, and 400 vs 422",
+  "@Valid vs @Validated, groups and a custom constraint",
   "The validation exception Spring 7 raises when a header is validated",
 ]} />
 
@@ -46,7 +66,7 @@ Clients act on error codes: "show the field error", "ask for a stronger login", 
 
 ## Mental model
 
-| Problem | Example | Status | Where |
+| Problem | Example | MiniBank status | Where |
 |---|---|---|---|
 | Malformed input | `"amount": "ten"` | 400 | `@Valid` on the request record |
 | Wrong decimals for currency | `10.5` KHR | 400 | `Money` constructor |
@@ -55,32 +75,144 @@ Clients act on error codes: "show the field error", "ask for a stronger login", 
 | Needs a stronger login | Over the step-up limit | 401 + `WWW-Authenticate` | Service → handler |
 | Conflict | Request already decided | 409 | Service |
 
+### 400 or 422?
+RFC 9110 defines **400** as a client error such as malformed syntax, and **422** as content whose type and syntax are fine but which the server can't process. Teams draw the line in two ways:
+
+| Choice | Bean Validation failure | Business rule refused | Who does it |
+|---|---|---|---|
+| A | 400 | 422 | **MiniBank**, and Spring's default for `@Valid` failures |
+| B | 422 | 422 | APIs that treat any well-formed but invalid JSON as "semantically invalid" |
+
+Either is fine if it is consistent and documented. The same rule is used on [exceptions](/docs/java/exceptions).
+
 ## Do it
 **Format rules on the request record:**
 
-```java
-record TransferRequest(
-        @NotNull UUID fromAccountId,
-        @NotBlank @Size(max = 34) String toAccountNo,
-        @NotNull @Pattern(regexp = "\\d{1,15}(\\.\\d{1,2})?", message = "must be a plain decimal such as 25.00") String amount,
-        @NotNull Currency currency) {}
+```java title="labs/minibank/src/main/java/dev/minibank/web/TransferController.java (excerpt)"
+    record TransferRequest(
+            @NotNull UUID fromAccountId,
+            @NotBlank @Size(max = 34) String toAccountNo,
+            @NotNull @Pattern(regexp = "\\d{1,15}(\\.\\d{1,2})?", message = "must be a plain decimal such as 25.00") String amount,
+            @NotNull Currency currency) {}
 ```
+
+**`@Valid` vs `@Validated`, a group and a custom constraint** (not in MiniBank; compiled, not run):
+
+```java
+import jakarta.validation.Constraint;
+import jakarta.validation.ConstraintValidator;
+import jakarta.validation.ConstraintValidatorContext;
+import jakarta.validation.Payload;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Null;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.groups.Default;
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
+import java.math.BigDecimal;
+import java.util.UUID;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@Target({ElementType.FIELD, ElementType.PARAMETER})
+@Retention(RetentionPolicy.RUNTIME)
+@Constraint(validatedBy = AccountNoValidator.class)
+@interface AccountNo {
+    String message() default "must be 10 to 16 digits";
+    Class<?>[] groups() default {};
+    Class<? extends Payload>[] payload() default {};
+}
+
+class AccountNoValidator implements ConstraintValidator<AccountNo, String> {
+    @Override
+    public boolean isValid(String value, ConstraintValidatorContext context) {
+        return value == null || value.matches("\\d{10,16}");
+    }
+}
+
+interface OnCreate {}
+
+record PayeeRequest(@Null(groups = OnCreate.class) UUID id, @NotBlank String name, @NotNull @AccountNo String accountNo) {}
+
+@RestController
+@RequestMapping("/api/v1/payees")
+class PayeeController {
+    @PostMapping
+    ResponseEntity<Void> create(@Validated({OnCreate.class, Default.class}) @RequestBody PayeeRequest body) {
+        return ResponseEntity.accepted().build();
+    }
+}
+
+@Service
+@Validated
+class FxQuoteService {
+    public BigDecimal quote(@NotNull @Positive BigDecimal amount) {
+        return amount;
+    }
+}
+```
+
+- `@Valid` (Jakarta) runs the `Default` group and cascades into nested objects.
+- `@Validated({...})` (Spring) chooses groups: here `id` must be empty only on create.
+- `@Validated` on a **class** adds method validation with a proxy, so it fails a self-call like any [proxy feature](/docs/spring/proxies-and-aop). A violation throws `ConstraintViolationException`.
+- A custom validator returns `true` for `null`; `@NotNull` decides whether null is allowed.
 
 **One handler** (`ApiErrors`), mapping domain codes to statuses:
 
+```java title="labs/minibank/src/main/java/dev/minibank/web/ApiErrors.java (excerpt)"
+    @ExceptionHandler
+    ProblemDetail refused(BusinessRuleException e) {
+        HttpStatus status = switch (e.code()) {
+            case "already-decided" -> HttpStatus.CONFLICT;
+            case "same-person" -> HttpStatus.FORBIDDEN;
+            default -> HttpStatus.UNPROCESSABLE_CONTENT;
+        };
+        return problem(status, e.code(), e.getMessage());
+    }
+```
+
+**Or let the exception carry its problem.** An `ErrorResponseException` needs no handler; Spring writes its `ProblemDetail` (compiled, not run):
+
 ```java
-@ExceptionHandler
-ProblemDetail refused(BusinessRuleException e) {
-    HttpStatus status = switch (e.code()) {
-        case "already-decided" -> HttpStatus.CONFLICT;
-        case "same-person" -> HttpStatus.FORBIDDEN;
-        default -> HttpStatus.UNPROCESSABLE_CONTENT;
-    };
-    ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, e.getMessage());
-    problem.setType(URI.create("urn:minibank:problem:" + e.code()));
-    return problem;
+import java.net.URI;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.web.ErrorResponseException;
+
+class AccountFrozenException extends ErrorResponseException {
+    private static final long serialVersionUID = 1L;
+
+    AccountFrozenException() {
+        super(HttpStatus.UNPROCESSABLE_CONTENT, frozenProblem(), null);
+    }
+
+    private static ProblemDetail frozenProblem() {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, "The account is frozen");
+        problem.setType(URI.create("urn:minibank:problem:account-frozen"));
+        return problem;
+    }
 }
 ```
+
+The trade-off: the domain now depends on Spring's web classes. MiniBank keeps plain `BusinessRuleException` in the domain and maps it in `ApiErrors`.
+
+### The RFC 9457 fields
+
+| Field | Meaning | MiniBank |
+|---|---|---|
+| `type` | A URI that names the problem kind; clients switch on it. Missing means `about:blank` | `urn:minibank:problem:<code>` |
+| `title` | A short human summary of the type | Spring fills it from the status |
+| `status` | The HTTP status code, repeated for convenience | Same as the response |
+| `detail` | A human explanation of this occurrence | Safe text, no internals |
+| `instance` | A URI for this occurrence | Not set |
 
 **The surprise.** The test `badFormatIs400AndNamesTheField` failed at first: the response had no `errors` list.
 Because the `Idempotency-Key` header has `@NotBlank`, Spring validates the whole method and raises `HandlerMethodValidationException`, not `MethodArgumentNotValidException`. The fix was to handle both and build the same `errors` list. Result:
@@ -107,20 +239,70 @@ Because the `Idempotency-Key` header has `@NotBlank`, Spring validates the whole
 - [ ] Unexpected errors log the stack trace and return a generic 500
 - [ ] Tests assert status, `type` and media type for each error kind
 
-<KeyTakeaways items={[
-  "Format → 400 at the edge; business rule → 422 in the service.",
-  "One handler, one error shape: RFC 9457.",
-  "Test the error responses, not only the happy path.",
-]} />
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Bean Validation checks the format of input with annotations; business rules stay in the service. Errors become RFC 9457 problem details, a standard JSON shape with `type`, `title`, `status`, `detail` and `instance`, so clients can switch on `type`. In MiniBank, a bad amount format is a 400 with a list of field errors, and a frozen account is a 422 from one `@RestControllerAdvice`. The trade-off is 400 vs 422 for validation errors: RFC 9110 allows both readings, so I pick one rule and keep it everywhere."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I put `@Valid` and Spring returns an error." | "`@Valid` gives `MethodArgumentNotValidException`; constraints on headers or params give `HandlerMethodValidationException`. I handle both into one shape." |
+| "Errors return a message string." | "Errors are RFC 9457 problem details with a stable `type` URI per domain code, tested per error kind." |
+| "`@Valid` and `@Validated` are the same." | "`@Validated` adds groups and class-level method validation through a proxy." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Where do you check "balance covers amount"? | In the domain or service, inside the transaction, after locking the row. Not in an annotation. |
+| How do you write a custom constraint? | An annotation with `@Constraint(validatedBy = ...)` plus a `ConstraintValidator`. |
+| Why not return stack traces in `detail`? | They leak internals (ASVS). Log them; return a generic 500. |
+| How does a client know which field failed? | An extra `errors` property with field and message. RFC 9457 allows extensions. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A bank's bill-payment API returns three error shapes: a Spring default for bad JSON, `{"error": "insufficient"}` from one service, and a 500 with a stack trace when the biller code is unknown. The mobile app can't tell which errors to show the user.
+
+1. Which status should each case get, following MiniBank's rule?
+2. How do you make every error the same shape?
+3. What test stops it from drifting again? Explain it in 30 seconds.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Bad JSON → **400**. Insufficient funds → **422** (valid request, refused by a rule). Unknown biller code → **404** if the biller is a resource the client named, or **422** if it is a field inside a valid payment; pick one and document it. Never a 500.
+2. One `@RestControllerAdvice` (extending `ResponseEntityExceptionHandler`) that returns `ProblemDetail` with a stable `type` per domain code, and a catch-all that logs and returns a generic 500.
+3. An API test per error kind that asserts status, `type` and `application/problem+json`.
+
+**Say it:** "I made one handler the only place that writes errors, so every error is an RFC 9457 problem with a stable type. Format errors are 400 and refused business rules are 422, and a test per error kind keeps the contract."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
-    question: "A transfer is refused because the account is frozen. Which status fits best?",
+    question: "A transfer is refused because the account is frozen. In MiniBank, which status fits?",
     options: [
-      { label: "422 Unprocessable Content", description: "The request is valid; the business rule refuses it.", correct: true },
-      { label: "400 Bad Request", description: "The request itself is well formed." },
+      { label: "422 Unprocessable Content", description: "The request is well formed; a business rule refuses it.", correct: true },
+      { label: "400 Bad Request", description: "MiniBank keeps 400 for malformed or format-invalid input." },
       { label: "500 Internal Server Error", description: "Nothing is broken on the server." }
+    ]
+  },
+  {
+    question: "Spot the bug: a service class has @Validated and a public method with @Positive BigDecimal amount. Another method of the same class calls it with -5 and no error appears. Why?",
+    options: [
+      { label: "Method validation runs in a proxy; a self-call skips it", description: "Call it from another bean, or validate explicitly.", correct: true },
+      { label: "@Positive doesn't work on BigDecimal", description: "It does; BigDecimal is a supported type." },
+      { label: "@Validated only works on controllers", description: "On any Spring bean class it enables method validation." }
+    ]
+  },
+  {
+    question: "Your domain exceptions extend ErrorResponseException so no handler is needed. What is the main cost?",
+    options: [
+      { label: "The domain now depends on Spring web classes", description: "A plain domain exception mapped in one handler keeps the domain framework-free.", correct: true },
+      { label: "The JSON is no longer RFC 9457", description: "ErrorResponseException carries a ProblemDetail, so the shape is the same." },
+      { label: "It always returns 500", description: "It carries the status you give it." }
     ]
   }
 ]} />

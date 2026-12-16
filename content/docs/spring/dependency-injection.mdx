@@ -1,6 +1,6 @@
 ---
 title: Dependency injection in Spring
-description: The container, beans, constructor injection and scopes, using MiniBank's transfer service as the example.
+description: IoC and DI as the Spring reference defines them, constructor injection, two beans of one type, scopes, lifecycle and circular references.
 updated: "2026-12-16"
 verified: "2026-12-16"
 kind: concept
@@ -8,51 +8,75 @@ type: explanation
 level: beginner
 tags: [spring, dependency-injection, beans, interview]
 tested_with:
+  java: "25"
   spring-boot: "4.2.0"
-  java: "25.0.5 (Temurin)"
 cards:
-  - q: "What is a Spring bean?"
-    a: "An object created and managed by the Spring container, usually from a class marked @Component, @Service, @Repository or a @Bean method."
+  - q: "IoC vs DI: what does the Spring reference say?"
+    a: "DI is a specialized form of IoC: objects declare their dependencies, and the container injects them when it creates the bean."
   - q: "Why is constructor injection preferred over field injection?"
-    a: "Dependencies are final and visible, the class can be built in a plain unit test, and missing beans fail at startup."
-  - q: "What is the default bean scope?"
-    a: "Singleton: one shared instance per container. So beans must not keep per-request state in fields."
-  - q: "How do you swap an implementation in a test?"
-    a: "Provide another bean of the interface type, for example with @TestConfiguration and @Primary."
+    a: "Dependencies are final and visible, the class works in a plain unit test, and a missing bean fails at startup."
+  - q: "Two beans implement the same interface. Name three ways to choose."
+    a: "@Primary for the default, @Qualifier(\"name\") at the injection point, or inject List<T> / Map<String, T> to get all of them."
+  - q: "What happens with a circular reference in Spring Boot 4?"
+    a: "Startup fails with BeanCurrentlyInCreationException. Since Boot 2.6 cycles are refused unless spring.main.allow-circular-references=true, and constructor cycles fail even then."
+  - q: "What is the default bean scope, and what does it mean for fields?"
+    a: "Singleton: one shared instance per container. Never keep per-request data in its fields."
 related:
   - design/dependency-injection
   - spring/auto-configuration-and-config
   - spring/proxies-and-aop
 sources:
+  - title: "Spring Framework: Introduction to the IoC container and beans"
+    url: https://docs.spring.io/spring-framework/reference/core/beans/introduction.html
   - title: "Spring Framework: Dependency injection"
     url: https://docs.spring.io/spring-framework/reference/core/beans/dependencies/factory-collaborators.html
+  - title: "Spring Framework: Fine-tuning autowiring with qualifiers"
+    url: https://docs.spring.io/spring-framework/reference/core/beans/annotation-config/autowired-qualifiers.html
   - title: "Spring Framework: Bean scopes"
     url: https://docs.spring.io/spring-framework/reference/core/beans/factory-scopes.html
+  - title: "Spring Framework: Using @PostConstruct and @PreDestroy"
+    url: https://docs.spring.io/spring-framework/reference/core/beans/annotation-config/postconstruct-and-predestroy-annotations.html
+  - title: "Spring Boot 2.6 release notes: circular references prohibited by default"
+    url: https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-2.6-Release-Notes
 ---
 
 ## TL;DR
-Spring builds your objects (**beans**) and passes each one what it needs through its **constructor**. Beans are **singletons** by default, so keep request data out of fields.
-This lets you swap a real SMS sender for a fake in tests without changing the service.
+Spring creates your objects (**beans**) and passes each one what it needs, usually through the **constructor**.
+Beans are **singletons** by default, so keep request data out of fields.
+Two beans of one type need `@Primary` or `@Qualifier`; circular references fail at startup.
 
-## Intent
-<Intent>
-Let classes ask for what they need instead of building it, so they are easy to test and change.
-</Intent>
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Inversion of Control (IoC)** | A design principle in which a framework, not your object, creates and finds the objects it works with | Spring Framework 7.1 reference, IoC container intro |
+| **Dependency injection (DI)** | A specialized form of IoC in which an object declares its dependencies (constructor, factory method or setter) and the container injects them when it creates the bean | Same |
+| **Bean** | An object that a Spring IoC container instantiates, assembles and manages | Same |
+| **IoC container** | The object (`ApplicationContext`) that reads configuration metadata and creates, wires and manages beans | Same |
+| **Scope** | A rule that says how many instances of a bean exist and how long each one lives | Spring reference, Bean scopes |
+| **Qualifier** | A label at an injection point that narrows several matching beans down to one | Spring reference, Autowiring with qualifiers |
+
+**This page vs the design page.** [Design: dependency injection](/docs/design/dependency-injection) explains the pattern without a framework: why you pass dependencies in. This page is how **Spring's container** does it: beans, scopes, qualifiers, lifecycle and cycles.
 
 ## Problem
-A `TransferService` that does `new JdbcAuditLog(new HikariDataSource(...))` can't be tested without a database, and every change to the audit log touches the service.
-The pattern itself is explained in [design: dependency injection](/docs/design/dependency-injection). This page is how Spring does it.
+A `TransferService` that does `new JdbcAuditLog(new HikariDataSource(...))` can't be tested without a database. Every change to the audit log also touches the service.
 
 ## Solution
 1. Mark classes with `@Service`, `@Component` or `@Repository`, or write `@Bean` methods.
-2. Ask for dependencies as **constructor parameters**. With one constructor, no annotation is needed.
+2. Ask for dependencies as **constructor parameters**. With one constructor, no `@Autowired` is needed.
 3. At startup Spring builds a graph, creates each bean once, and fails fast if one is missing.
+
+| Injection style | How | Use it? |
+|---|---|---|
+| **Constructor** | Parameters of the only constructor | **Yes**, for required dependencies |
+| Setter | `@Autowired` on a setter | Only for optional dependencies |
+| Field | `@Autowired` on a field | No: hidden, not `final`, needs Spring in unit tests |
 
 | Scope | Instances | Use |
 |---|---|---|
-| `singleton` (default) | One per app | Services, repositories, controllers |
-| `prototype` | New on each lookup | Rare: stateful helpers |
-| `request` / `session` | Per HTTP request / session | Rare in stateless APIs |
+| `singleton` (default) | One per container | Services, repositories, controllers |
+| `prototype` | A new one on each lookup | Rare: stateful helpers |
+| `request` / `session` | One per HTTP request / session | Rare in stateless APIs |
 
 ## Real-world analogy
 <Analogy>
@@ -76,31 +100,127 @@ A restaurant kitchen: the cook doesn't grow vegetables. The kitchen manager hand
   ]}
 />
 
-## Code
-From the lab: final fields, one constructor, no `@Autowired` needed:
+## Code from MiniBank
+Final fields, one constructor, no `@Autowired`:
 
-```java
+```java title="labs/minibank/src/main/java/dev/minibank/transfer/TransferService.java (excerpt)"
 @Service
 public class TransferService {
+    static final ZoneId BANK_ZONE = ZoneId.of("Asia/Phnom_Penh");
+
     private final AccountRepository accounts;
+    private final StepUpPolicy stepUp;
     private final AuditLog audit;
     private final Outbox outbox;
-    private final Clock clock;            // a bean too, so tests can fix the time
-    // ...
+    private final JdbcClient jdbc;
+    private final Clock clock;
+
     public TransferService(AccountRepository accounts, StepUpPolicy stepUp, AuditLog audit,
-                           Outbox outbox, JdbcClient jdbc, Clock clock) { ... }
-}
+                           Outbox outbox, JdbcClient jdbc, Clock clock) {
+        this.accounts = accounts;
+        this.stepUp = stepUp;
+        this.audit = audit;
+        this.outbox = outbox;
+        this.jdbc = jdbc;
+        this.clock = clock;
+    }
 ```
 
-Swapping a bean in a test (`JobsTest`):
+`Clock` is a bean too, so a test can fix the time. Swapping a bean in a test, from `JobsTest`:
+
+```java title="labs/minibank/src/test/java/dev/minibank/jobs/JobsTest.java (excerpt)"
+    @TestConfiguration
+    static class FakeNotifier {
+        @Bean
+        @Primary
+        Notifier notifier() {
+            return (id, type, payload) -> {
+                if (providerDown) throw new IllegalStateException("provider down");
+                sent.add(id);
+            };
+        }
+    }
+```
+
+## Two beans, one interface
+A bank sends one-time codes by SMS, and by Telegram for customers who opt in. Both implement `OtpSender`. Injecting `OtpSender` alone is now ambiguous, and startup fails with `NoUniqueBeanDefinitionException`.
 
 ```java
-@TestConfiguration
-static class FakeNotifier {
-    @Bean @Primary
-    Notifier notifier() { return (id, type, payload) -> sent.add(id); }
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
+import java.util.List;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.annotation.Primary;
+import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
+
+interface OtpSender {
+    void send(String phone, String code);
+}
+
+@Component("sms")
+@Primary
+class SmsOtpSender implements OtpSender {
+    public void send(String phone, String code) { System.out.println("SMS to " + phone); }
+}
+
+@Component("telegram")
+class TelegramOtpSender implements OtpSender {
+    public void send(String phone, String code) { System.out.println("Telegram to " + phone); }
+}
+
+@Service
+class OtpService {
+    private final OtpSender defaultSender;       // @Primary wins: SMS
+    private final OtpSender telegram;            // @Qualifier picks by bean name
+    private final Map<String, OtpSender> byName; // every OtpSender, keyed by bean name
+
+    OtpService(OtpSender defaultSender,
+               @Qualifier("telegram") OtpSender telegram,
+               Map<String, OtpSender> byName) {
+        this.defaultSender = defaultSender;
+        this.telegram = telegram;
+        this.byName = byName;
+    }
+
+    void send(String channel, String phone, String code) {
+        byName.getOrDefault(channel, defaultSender).send(phone, code);
+    }
+
+    void sendBoth(String phone, String code) {
+        List.of(defaultSender, telegram).forEach(s -> s.send(phone, code));
+    }
+}
+
+@Component
+class RateCache {
+    @PostConstruct
+    void load() { System.out.println("load exchange rates once, after injection"); }
+
+    @PreDestroy
+    void flush() { System.out.println("clean up before the context closes"); }
 }
 ```
+
+| Need | Use |
+|---|---|
+| One default, others on request | `@Primary` on the default |
+| A specific one at this injection point | `@Qualifier("name")` |
+| All of them (strategy by channel) | `List<OtpSender>` or `Map<String, OtpSender>` |
+
+**Lifecycle in one line:** construct → inject → `@PostConstruct` → in use → `@PreDestroy` on shutdown. `InitializingBean.afterPropertiesSet()` does the same as `@PostConstruct`, but ties your class to Spring.
+
+## Circular references
+`A` needs `B` and `B` needs `A`. Since Spring Boot 2.6 this fails at startup by default.
+
+| Case | Result (verified on Boot 4.2.0) |
+|---|---|
+| Field injection cycle, default settings | Fails: `BeanCurrentlyInCreationException` ("Is there an unresolvable circular reference…?") |
+| Field injection cycle, `spring.main.allow-circular-references=true` | Starts |
+| Constructor injection cycle, even with the property `true` | Fails: no object can be built first |
+
+A cycle is a design smell. Fix it by moving the shared logic into a third bean, or by publishing an event. Don't turn the property on.
 
 ## When you DON'T need this
 Value objects such as `Money` and entities such as `Account` are not beans. Create them with `new`.
@@ -109,7 +229,7 @@ Value objects such as `Money` and entities such as `Account` are not beans. Crea
 <ProsCons
   pros={[
     "Classes are testable with plain constructors.",
-    "Missing or duplicate beans fail at startup, not at the first request.",
+    "Missing, duplicate or circular beans fail at startup, not at the first request.",
     "Swapping implementations needs no change in the callers.",
   ]}
   cons={[
@@ -126,13 +246,71 @@ Value objects such as `Money` and entities such as `Account` are not beans. Crea
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Dependency injection is a form of inversion of control: my class declares what it needs, and the Spring container creates the objects and passes them in. It makes classes easy to test and to swap. In MiniBank, `TransferService` takes its repository, audit log and `Clock` through the constructor, so a test can pass a fixed clock. The cost is hidden wiring, so I use constructor injection only, keep singletons stateless, and treat a circular dependency as a design problem."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Spring creates objects with `@Autowired`." | "The container builds a bean graph at startup. I use constructor injection, so dependencies are `final` and the class works without Spring in a unit test." |
+| "If there are two beans, I don't know." | "`@Primary` for the default, `@Qualifier` at a specific injection point, or inject a `Map<String, T>` to pick a strategy at runtime." |
+| "Beans are objects." | "Beans are singletons by default, so no per-request state in fields. A cycle fails at startup since Boot 2.6, and I fix the design rather than allow it." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| IoC vs DI? | IoC is the principle (the framework controls creation). DI is one form of it (dependencies are passed in). |
+| Why not field injection? | Not `final`, hidden, and a unit test needs reflection or Spring to set it. |
+| Singleton bean vs GoF Singleton? | Spring makes one instance **per container**, not one per class loader, and you can still `new` it in a test. |
+| How do you inject a prototype into a singleton? | Inject `ObjectProvider<T>` and call `getObject()` each time; a plain field gets only one instance. |
+| When does `@PostConstruct` run? | After the constructor and all injection, before the bean is used. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A bank adds `KhqrPaymentGateway` next to `CardPaymentGateway`. Both implement `PaymentGateway`. Startup now fails. A colleague also wants `PaymentGateway` and `FeeCalculator` to inject each other.
+
+1. What is the startup error, and why?
+2. How do you let `PaymentService` pick the gateway by the payment's channel?
+3. What do you do about the two services that need each other?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **`NoUniqueBeanDefinitionException`.** Two beans match the type `PaymentGateway`, and nothing says which one to inject.
+2. **Inject `Map<String, PaymentGateway>`.** Name the beans `card` and `khqr`, then call `gateways.get(payment.channel())`. Add `@Primary` only if one is a real default.
+3. **Remove the cycle.** Move the shared fee logic into a third bean that both use. Turning on `allow-circular-references` hides the design problem, and constructor injection would still fail.
+
+**Say it:** "Spring found two gateways and refused to guess. I injected a map of gateways by bean name, so the service picks one per payment channel. And I broke the cycle by moving the shared fee logic into its own bean."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
-    question: "A @Service stores the current user's id in a field during a request. What goes wrong?",
+    question: "A @Service stores the current customer's id in a field during a request. Under load, customers see each other's data. Why?",
     options: [
-      { label: "Requests overwrite each other's value: the service is one shared singleton", description: "Pass request data as parameters instead.", correct: true },
-      { label: "Nothing: each request gets its own service", description: "Only with request scope, which is not the default." }
+      { label: "The service is one shared singleton, so requests overwrite the field", description: "Default scope is singleton. Pass request data as method parameters instead.", correct: true },
+      { label: "Each request gets its own service, so the bug is elsewhere", description: "Only request scope does that, and it is not the default." },
+      { label: "Spring copies fields between threads", description: "Spring does not copy fields; every thread simply shares the same instance." }
+    ]
+  },
+  {
+    question: "Spot the bug: OrderService has '@Autowired private FeeService fees;' and a unit test calls new OrderService().charge(). What happens?",
+    options: [
+      { label: "NullPointerException: no container ran, so the field was never set", description: "Constructor injection would make the dependency required and visible in the test.", correct: true },
+      { label: "Spring injects FeeService anyway", description: "Injection happens only when the container creates the bean, not with new." },
+      { label: "The compiler refuses the test", description: "It compiles fine; the problem appears only at runtime." }
+    ]
+  },
+  {
+    question: "SMS and Telegram both implement OtpSender. Most code wants SMS; one screen must choose by channel. Best trade-off?",
+    options: [
+      { label: "@Primary on SMS, and inject Map<String, OtpSender> where the channel is chosen", description: "A safe default for most callers, and an explicit runtime choice where it is needed.", correct: true },
+      { label: "Turn on allow-bean-definition-overriding so the last bean wins", description: "Which bean wins then depends on load order, and the other bean disappears." },
+      { label: "Use field injection with a try/catch", description: "The injection style does not solve the ambiguity." }
     ]
   }
 ]} />

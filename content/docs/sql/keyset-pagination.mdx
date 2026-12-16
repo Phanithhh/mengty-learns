@@ -1,41 +1,59 @@
 ---
 title: Keyset pagination for transaction history
-description: Why OFFSET gets slower on deep pages, and how a cursor on the last id keeps every page fast.
+description: Why OFFSET gets slower on deep pages, how a cursor on (created_at, id) keeps every page fast, and why it needs a unique tie-breaker and a matching index.
 updated: "2026-12-16"
 verified: "2026-12-16"
 kind: note
 type: how-to
 level: intermediate
-tags: [sql, postgresql, pagination, api, performance]
+tags: [sql, postgresql, pagination, api, performance, interview]
 tested_with:
-  postgresql: "18 (postgres:18-alpine)"
+  postgresql: "18.7 (postgres:18-alpine)"
 cards:
   - q: "Why does OFFSET 1900 LIMIT 20 get slower as the offset grows?"
     a: "The database still reads and throws away the first 1,900 rows."
-  - q: "What is keyset (cursor) pagination?"
-    a: "Ask for rows after the last one you saw: WHERE id < :lastId ORDER BY id DESC LIMIT 20."
+  - q: "Write a keyset query for newest-first history ordered by time."
+    a: "WHERE (created_at, id) < (:c, :id) ORDER BY created_at DESC, id DESC LIMIT n, with an index on (account_id, created_at DESC, id DESC)."
+  - q: "Why does the cursor need a unique tie-breaker such as id?"
+    a: "If two rows share created_at, a cursor on created_at alone skips or repeats rows at the page border."
   - q: "How does MiniBank know there is another page?"
     a: "It asks for one extra row (LIMIT size + 1). If it gets it, it returns a nextCursor."
   - q: "What does keyset pagination give up?"
-    a: "Jumping straight to page 57. You move forward from a cursor."
+    a: "Jumping straight to page 57 and showing a total page count cheaply. You move forward from a cursor."
 related:
   - architecture/api-design
   - sql/reading-explain
   - spring/request-lifecycle
 sources:
-  - title: "PostgreSQL docs: LIMIT and OFFSET"
+  - title: "PostgreSQL 19 docs: LIMIT and OFFSET"
     url: https://www.postgresql.org/docs/current/queries-limit.html
+  - title: "PostgreSQL 19 docs: Row constructor comparison"
+    url: https://www.postgresql.org/docs/current/functions-comparisons.html#ROW-WISE-COMPARISON
+  - title: "PostgreSQL 19 docs: Indexes and ORDER BY"
+    url: https://www.postgresql.org/docs/current/indexes-ordering.html
   - title: "Use the Index, Luke: No offset"
     url: https://use-the-index-luke.com/no-offset
 ---
 
 ## TL;DR
 `OFFSET n` reads and discards n rows, so deep pages get slower and shift when new rows arrive.
-**Keyset pagination** asks for rows after the last seen id. With the right index, page 100 costs the same as page 1.
+**Keyset pagination** asks for rows after the last one seen: `WHERE (created_at, id) < (:c, :id)`. With a matching index, page 100 costs the same as page 1.
+
+## Key terms
+
+Definitions follow the PostgreSQL 19 docs (current). Every plan on this page ran on PostgreSQL 18.7.
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **`OFFSET`** | A clause that skips the first n rows of the result; the skipped rows are still computed | [PG: LIMIT and OFFSET](https://www.postgresql.org/docs/current/queries-limit.html) |
+| **Keyset pagination** | A paging method that filters on the sort key of the last row seen, instead of counting rows to skip | [Use the Index, Luke](https://use-the-index-luke.com/no-offset) |
+| **Cursor** (API sense) | An opaque value the server returns that marks where the next page starts | [Use the Index, Luke](https://use-the-index-luke.com/no-offset) |
+| **Row constructor comparison** | A comparison of value lists in order, so `(a, b) < (x, y)` means `a < x OR (a = x AND b < y)` | [PG: Row-wise comparison](https://www.postgresql.org/docs/current/functions-comparisons.html#ROW-WISE-COMPARISON) |
+| **Tie-breaker** | A unique column added last to the sort key, so the order is total and repeatable | [PG: LIMIT and OFFSET](https://www.postgresql.org/docs/current/queries-limit.html) |
 
 <YouWillLearn items={[
   "Measure OFFSET against a cursor on real plans",
-  "Build the MiniBank history endpoint",
+  "Write a (created_at, id) cursor with the right index",
   "Choose which kind of paging an API should offer",
 ]} />
 
@@ -46,19 +64,43 @@ Statement and history screens are the most-used reads in a bank. A slow deep pag
 OFFSET counts from the start every time. A cursor is a bookmark.
 
 ## Do it
-The same account with ~2,000 entries, from `SqlLessonsTest` (index `(account_id, id DESC)`):
+One account with **2,000 entries** in a `ledger_entry` table of **200,016 rows**, index `(account_id, id DESC)`. Real `EXPLAIN (ANALYZE, BUFFERS)` numbers:
 
-| Query | Buffers read | Time |
+| Query | Buffers | Execution time |
 |---|---|---|
-| First page `LIMIT 20` | 23 | 0.099 ms |
-| `LIMIT 20 OFFSET 1900` | 1,939 | 1.28 ms |
-| `WHERE id < :cursor LIMIT 20` at the same depth | 26 | 0.102 ms |
+| First page `ORDER BY id DESC LIMIT 20` | 23 | 0.089 ms |
+| `LIMIT 20 OFFSET 1900` | 1,939 | 1.83 ms |
+| `WHERE id < :cursor ... LIMIT 20` at the same depth | 26 | 0.160 ms |
 
-The gap grows with depth and table size; the cursor stays flat.
+The `OFFSET` plan's index scan returned `rows=1920` to keep 20. The gap grows with depth; the cursor stays flat.
 
-The lab's history service (`AccountHistory`):
+**Sorting by time.** Users expect newest first by `created_at`, but times can repeat. Add `id` as a tie-breaker and use a row comparison:
 
-```java
+```sql
+CREATE INDEX ix_ledger_time ON ledger_entry (account_id, created_at DESC, id DESC);
+
+SELECT id, created_at
+FROM ledger_entry
+WHERE account_id = :account
+  AND (created_at, id) < (:last_created_at, :last_id)
+ORDER BY created_at DESC, id DESC
+LIMIT 20;
+```
+
+The plan was `Index Only Scan using ix_ledger_time` with `Index Cond: ... (ROW(created_at, id) < ROW(...))`, 4 buffers, 0.085 ms. The index columns and directions match the `ORDER BY`, so no sort is needed.
+
+**Why the tie-breaker matters** (real result). Rows 1, 2, 3 share 10:00; row 4 is 09:00. Page 1 returned `3, 2`:
+
+```sql
+SELECT id FROM h WHERE created_at < '2026-03-10 10:00+07'
+ORDER BY created_at DESC LIMIT 2;                -- 4      (row 1 is lost)
+SELECT id FROM h WHERE (created_at, id) < ('2026-03-10 10:00+07', 2)
+ORDER BY created_at DESC, id DESC LIMIT 2;       -- 1, 4   (correct)
+```
+
+MiniBank pages by `id` only, which is unique and grows with time. The lab's history service:
+
+```java title="AccountHistory.java (excerpt)"
 List<Entry> rows = jdbc.sql("""
                 SELECT id, direction, amount, balance_after, created_at
                 FROM ledger_entry
@@ -79,13 +121,14 @@ return new Page(page, hasMore ? page.getLast().id() : null);
 The API returns `{"entries": [...], "nextCursor": 10104}`. The client sends `?cursor=10104` for the next page.
 
 ## Gotchas
-- **The cursor column must be unique and ordered.** `created_at` alone can repeat; use the id, or the pair `(created_at, id)`.
+- **The cursor key must be unique.** `created_at` alone can repeat; use `id`, or the pair `(created_at, id)`.
+- **The index must match the order**, column by column and direction by direction, or PostgreSQL sorts.
 - **Cap the page size.** MiniBank clamps `size` to 1–100.
 - **Check ownership on every page.** The cursor is user input; the service checks the account belongs to the caller first.
-- **New rows don't shift pages** with a cursor, unlike OFFSET.
+- **New rows don't shift pages** with a cursor, unlike `OFFSET`.
 
 ## Production checklist
-- [ ] An index on `(filter column, cursor column)` in the cursor's order
+- [ ] An index on `(filter column, sort columns..., id)` in the cursor's order
 - [ ] Page size has a maximum
 - [ ] Cursor is opaque to clients, or at least validated
 - [ ] Ownership checked before reading
@@ -96,13 +139,82 @@ The API returns `{"entries": [...], "nextCursor": 10104}`. The client sends `?cu
   "Fetch size + 1 to know if there is a next page.",
 ]} />
 
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Keyset pagination fetches the next page by filtering on the sort key of the last row seen, instead of skipping rows with `OFFSET`. `OFFSET` still reads every skipped row, so deep pages get slower and shift when new rows arrive. For a bank statement I use `WHERE (created_at, id) < (:c, :id) ORDER BY created_at DESC, id DESC LIMIT 20` with a matching index; in my test, page 96 read 26 buffers instead of 1,939. The trade-off: no 'jump to page 57' and no cheap total count, which statement screens rarely need."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Use `LIMIT` and `OFFSET`." | "`OFFSET` is O(offset). I use a keyset cursor for feeds and statements, and `OFFSET` only for small admin lists." |
+| "The cursor is the last `created_at`." | "Time can repeat, so the cursor is `(created_at, id)`, compared as a row, with an index in the same order." |
+| "The client sends the last id." | "The server returns an opaque cursor, validates it, and still checks ownership of the account on every page." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do you go to the previous page? | Flip the comparison and the order (`>` and `ASC`), then reverse the rows in code. |
+| How do you know there is a next page? | Fetch `size + 1` rows. |
+| Why not `WHERE created_at < :c OR (created_at = :c AND id < :id)`? | Same meaning, but the row comparison is shorter and maps directly to the index. |
+| Can you show "page 3 of 120"? | Not cheaply; `count(*)` over the account costs a scan. Show "more" instead. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A card-transactions API lists purchases newest first by `posted_at`. Many purchases post at the same second during batch settlement. Users report a missing purchase between page 1 and page 2.
+
+1. What is the likely bug?
+2. Write the corrected query and the index.
+3. What does the API return as the cursor?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. The cursor is `posted_at` alone with `WHERE posted_at < :last`. Rows with the same second as the last row on page 1 are skipped.
+2. Query and index:
+
+```sql
+CREATE INDEX ix_card_tx_page ON card_tx (card_id, posted_at DESC, id DESC);
+
+SELECT id, posted_at, amount
+FROM card_tx
+WHERE card_id = :card AND (posted_at, id) < (:last_posted_at, :last_id)
+ORDER BY posted_at DESC, id DESC
+LIMIT 21;     -- size + 1
+```
+
+3. An opaque string that encodes `(posted_at, id)` of the last row, for example base64 of both values. The server decodes and validates it.
+
+**Say it:** "Batch settlement creates equal timestamps, so a time-only cursor skipped rows. I added the id as a unique tie-breaker, compared the pair as a row, and built an index in the same order, so every page is an index range scan with no gaps."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
     question: "A customer has 50,000 entries. Which query stays fast on the last page?",
     options: [
       { label: "WHERE account_id = $1 AND id < $2 ORDER BY id DESC LIMIT 20", description: "The index jumps straight to the cursor.", correct: true },
-      { label: "ORDER BY id DESC LIMIT 20 OFFSET 49980", description: "It reads and throws away 49,980 rows." }
+      { label: "ORDER BY id DESC LIMIT 20 OFFSET 49980", description: "It reads and throws away 49,980 rows." },
+      { label: "ORDER BY random() LIMIT 20", description: "That sorts all 50,000 rows and returns a random page." }
+    ]
+  },
+  {
+    question: "Spot the bug: WHERE created_at < :lastCreatedAt ORDER BY created_at DESC LIMIT 20, where several rows share a timestamp.",
+    options: [
+      { label: "Rows with the same timestamp as the last row are skipped", description: "Add a unique tie-breaker: (created_at, id) < (:c, :id) and ORDER BY created_at DESC, id DESC.", correct: true },
+      { label: "It returns duplicates on every page", description: "Strict < skips ties; it doesn't repeat them." },
+      { label: "Nothing; timestamps are always unique", description: "Batch jobs and coarse clocks create equal timestamps." }
+    ]
+  },
+  {
+    question: "Product wants 'jump to page 57' on an admin screen with 3,000 rows. Keyset or OFFSET?",
+    options: [
+      { label: "OFFSET is fine here: the table is small and random page access is a real need", description: "Keyset can't jump; OFFSET's cost is small at this size.", correct: true },
+      { label: "Keyset, always", description: "Keyset can't jump to an arbitrary page." },
+      { label: "Neither; load all rows in the browser", description: "That moves the cost to every client and leaks data you don't need to send." }
     ]
   }
 ]} />

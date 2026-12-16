@@ -6,14 +6,18 @@ verified: "2026-12-16"
 kind: cheatsheet
 type: reference
 level: intermediate
-tags: [sql, oracle, plsql, postgresql]
+tags: [sql, oracle, plsql, postgresql, interview]
+tested_with:
+  postgresql: "18.7 (postgres:18-alpine), PostgreSQL column only; Oracle snippets not run"
 cards:
   - q: "In Oracle, is an empty string the same as NULL?"
     a: "Yes. '' is treated as NULL in Oracle, unlike PostgreSQL."
   - q: "How do you get the first 10 rows in modern Oracle?"
     a: "FETCH FIRST 10 ROWS ONLY (Oracle 12c and later). Older code uses ROWNUM."
+  - q: "Does Oracle 23ai need FROM DUAL?"
+    a: "No. 23ai allows SELECT without FROM, and adds a SQL BOOLEAN type. Older versions need FROM DUAL."
   - q: "Which isolation levels does Oracle offer?"
-    a: "Read Committed (default) and Serializable. There is no Repeatable Read."
+    a: "Read Committed (default) and Serializable. There is no Repeatable Read. A Serializable write conflict raises ORA-08177."
 related:
   - sql/window-functions
   - sql/ten-banking-queries
@@ -40,7 +44,9 @@ The snippets on this page were **not run**; the lab uses PostgreSQL only.
 | Auto id | `GENERATED ALWAYS AS IDENTITY` | Same syntax (12c+); older code uses sequences and triggers |
 | Null default | `COALESCE(a, b)` | `COALESCE` or `NVL(a, b)` |
 | Upsert | `INSERT ... ON CONFLICT` | `MERGE INTO ... USING ...` |
-| Isolation | Read Committed, Repeatable Read, Serializable | Read Committed, Serializable |
+| Isolation | Read Committed, Repeatable Read, Serializable | Read Committed, Serializable (snapshot-based; a conflict raises `ORA-08177`) |
+| Boolean column | `boolean` | `BOOLEAN` only from 23ai; older schemas use `NUMBER(1)` or `CHAR(1)` |
+| Query without a table | `SELECT 1;` | `SELECT 1 FROM DUAL`; 23ai also allows `SELECT 1` |
 | Row lock | `FOR UPDATE [NOWAIT \| SKIP LOCKED]` | Same |
 | Date arithmetic | `now() - interval '90 days'` | `SYSTIMESTAMP - INTERVAL '90' DAY` |
 
@@ -98,7 +104,24 @@ The rule is the same as the lab's PostgreSQL [exercise 10](/docs/sql/ten-banking
     question: "A column allows NULL. You insert '' in Oracle and query WHERE name = ''. How many rows come back?",
     options: [
       { label: "None: '' became NULL, and = never matches NULL", description: "Use IS NULL in Oracle.", correct: true },
-      { label: "One", description: "That is PostgreSQL's behaviour." }
+      { label: "One", description: "That is PostgreSQL's behaviour ('' IS NULL is false there)." },
+      { label: "An error", description: "Oracle accepts the query; it just matches nothing." }
+    ]
+  },
+  {
+    question: "Spot the bug: a PostgreSQL service is moved to Oracle and keeps 'BEGIN ISOLATION LEVEL REPEATABLE READ' to stop lost updates. What happens?",
+    options: [
+      { label: "It fails: Oracle has no Repeatable Read level", description: "Use Serializable (and retry on ORA-08177), SELECT ... FOR UPDATE, or a version column.", correct: true },
+      { label: "It works the same as PostgreSQL", description: "Oracle offers only Read Committed and Serializable." },
+      { label: "Oracle silently uses Read Committed", description: "The statement itself is not valid Oracle syntax." }
+    ]
+  },
+  {
+    question: "A bank's core runs Oracle 19c. Can you use a BOOLEAN column in a new table?",
+    options: [
+      { label: "No: the SQL BOOLEAN type arrived in 23ai; use NUMBER(1) or CHAR(1) with a CHECK", description: "Check the target version before using new syntax.", correct: true },
+      { label: "Yes, Oracle always had BOOLEAN columns", description: "PL/SQL had BOOLEAN; SQL tables did not before 23ai." },
+      { label: "Yes, but only with FROM DUAL", description: "DUAL is about SELECT without a table, not column types." }
     ]
   }
 ]} />

@@ -1,42 +1,61 @@
 ---
 title: Database migrations with Flyway
-description: Versioned SQL migrations, a separate owner role, and changing a live banking schema without downtime.
+description: Versioned and repeatable migrations, checksums and flyway_schema_history, a separate owner role, expand-contract changes, and CREATE INDEX CONCURRENTLY.
 updated: "2026-12-16"
 verified: "2026-12-16"
 kind: note
 type: how-to
 level: intermediate
-tags: [spring, flyway, postgresql, migrations, release]
+tags: [spring, flyway, postgresql, migrations, release, interview]
 tested_with:
+  java: "25"
   spring-boot: "4.2.0"
-  flyway: "12.11"
+  flyway: "12.11.0"
   postgresql: "18 (postgres:18-alpine)"
 cards:
   - q: "What does Flyway do at startup?"
-    a: "Runs every versioned SQL file not yet recorded in flyway_schema_history, in order, then records it."
+    a: "Validates the applied migrations' checksums, then runs every pending versioned migration in order and records each in flyway_schema_history."
+  - q: "Versioned vs repeatable migration?"
+    a: "Versioned (V2__x.sql) runs once, in version order. Repeatable (R__x.sql) runs again whenever its checksum changes, after the versioned ones."
   - q: "Why must you never edit a migration that already ran?"
     a: "Its checksum changes and validation fails. Other environments already ran the old version. Add a new migration instead."
   - q: "How do you rename a column without downtime?"
     a: "Expand and contract: add the new column, write both, backfill, switch reads, then drop the old one in a later release."
-  - q: "Why does MiniBank run migrations with a different role from the app?"
-    a: "The owner can change tables; the app role must not. Least privilege limits what a bug or attacker can do."
+  - q: "Why can't CREATE INDEX CONCURRENTLY run in a normal migration?"
+    a: "PostgreSQL refuses it inside a transaction block. Put it alone in its own migration so Flyway runs it without a transaction."
 related:
   - architecture/schema-migrations
   - sql/constraints-and-schema
   - banking/change-and-release
+  - spring/auto-configuration-and-config
 sources:
   - title: "Redgate Flyway documentation: Migrations"
     url: https://documentation.red-gate.com/fd/migrations-271585107.html
-  - title: "Spring Boot: Database initialization"
+  - title: "Spring Boot: Database initialization (Flyway)"
     url: https://docs.spring.io/spring-boot/how-to/data-initialization.html
+  - title: "PostgreSQL: CREATE INDEX (CONCURRENTLY)"
+    url: https://www.postgresql.org/docs/current/sql-createindex.html
+  - title: "Martin Fowler: Parallel Change (expand and contract)"
+    url: https://martinfowler.com/bliki/ParallelChange.html
 ---
 
 ## TL;DR
-Keep schema changes as **numbered SQL files** in Git. Flyway runs the new ones at startup and records them.
-Never edit a migration that ran. Change live tables in **expand, then contract** steps, and run migrations as an **owner** role the app doesn't use.
+Keep schema changes as **numbered SQL files** in Git. Flyway runs the new ones at startup, records them, and checks old ones by **checksum**.
+Never edit a migration that ran. Change live tables in **expand, then contract** steps, as an **owner** role the app doesn't use.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Migration** | A script that changes the database schema or data from one version to the next | Flyway docs |
+| **Versioned migration** | A migration with a version (`V3__app_role.sql`) that runs exactly once, in order | Flyway docs |
+| **Repeatable migration** | A migration without a version (`R__views.sql`) that runs again each time its checksum changes, after all versioned ones | Flyway docs |
+| **Checksum** | A number computed from a migration's content, stored when it runs, so later edits are detected | Flyway docs |
+| **`flyway_schema_history`** | The table where Flyway records each applied migration: version, description, checksum, time, success | Flyway docs |
+| **Expand–contract** | A change pattern that first adds the new shape next to the old, then removes the old after all code moved | Fowler, Parallel Change |
 
 <YouWillLearn items={[
-  "Lay out versioned migrations",
+  "Versioned vs repeatable, and what the checksum protects",
   "Split owner and app roles",
   "Change a live table without breaking the running version",
 ]} />
@@ -45,7 +64,7 @@ Never edit a migration that ran. Change live tables in **expand, then contract**
 Banks review every production schema change, and rollbacks must be planned (see [change and release](/docs/banking/change-and-release)). The general method is in [database migrations](/docs/architecture/schema-migrations).
 
 ## Mental model
-Migrations are a ledger for the schema: append-only, ordered, checked by checksum.
+Migrations are a ledger for the schema: append-only, ordered, checked by checksum. On startup Flyway compares the files with `flyway_schema_history`: a changed checksum fails validation, a new version is applied.
 
 ## Do it
 MiniBank's files in `src/main/resources/db/migration`:
@@ -77,10 +96,20 @@ app:
 
 During a rolling deploy the old and new app versions run together, so every migration must work with both.
 
+**An index on a big, busy table** (sketch, not run):
+
+```sql
+-- V4__transfer_created_at_index.sql: this statement only, nothing else in the file
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_transfer_created_at ON transfer (created_at);
+```
+
+PostgreSQL refuses `CREATE INDEX CONCURRENTLY` inside a transaction block, and Flyway runs each migration in a transaction by default. Flyway's PostgreSQL support detects such statements and runs that migration without a transaction. A migration that mixes them with normal statements fails unless you set `spring.flyway.mixed=true`; keeping the statement alone in its file is clearer. You can also force it with a script config file (`V4__transfer_created_at_index.sql.conf` containing `executeInTransaction=false`). Check both options in your Flyway version. If a concurrent build fails, it leaves an `INVALID` index: drop it and retry.
+
 ## Gotchas
 - **`ALTER TABLE` takes strong locks.** On big tables, set `lock_timeout` and add constraints `NOT VALID`, validating later.
-- **`CREATE INDEX` blocks writes**; use `CREATE INDEX CONCURRENTLY` in its own non-transactional migration.
-- **Demo data in production**: keep it in a separate location loaded only by a `demo` profile.
+- **Plain `CREATE INDEX` blocks writes** for the whole build; use `CONCURRENTLY` as above.
+- **Demo data in production**: keep it in a separate location loaded only by a `demo` profile (MiniBank: `classpath:db/demo`).
+- **`flyway repair`** rewrites checksums in the history table. Use it only for a known, reviewed reason, never to hide an edited migration.
 - **Rollback scripts** are rarely run and often wrong. Prefer forward fixes and backups, and write the plan down.
 
 ## Production checklist
@@ -89,11 +118,43 @@ During a rolling deploy the old and new app versions run together, so every migr
 - [ ] `ddl-auto: validate` so Hibernate checks, never changes
 - [ ] Backup and a written rollback plan before the release
 
-<KeyTakeaways items={[
-  "Numbered, append-only SQL files in Git.",
-  "Expand, then contract: old and new code run together.",
-  "Migrations use the owner role; the app never does.",
-]} />
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Flyway is a migration tool: schema changes are numbered SQL files in Git, applied once in order and recorded with a checksum in `flyway_schema_history`. It gives every environment the same schema, reviewed like code. In MiniBank, Flyway runs as an owner role and the app uses a restricted role, and Hibernate only validates. The trade-off is that history is append-only: I never edit an applied file, and live changes need expand–contract steps, because old and new app versions run against the same schema during a deploy."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Flyway runs SQL files at startup." | "It validates checksums against `flyway_schema_history`, then applies pending versions in order, each in a transaction unless the statement can't run in one." |
+| "If a migration is wrong, I fix the file." | "I add a new version. Editing an applied file breaks validation everywhere it already ran." |
+| "I rename the column in one migration." | "Expand–contract across releases, because during a rolling deploy both versions must work." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| What happens if a migration fails halfway on PostgreSQL? | PostgreSQL has transactional DDL, so the migration rolls back and is marked failed; fix it and redeploy. |
+| When do you use a repeatable migration? | For objects you redefine as a whole: views, functions, grants. |
+| Migrations at app startup or as a separate job? | Startup is simple for one instance; banks often run a separate, approved job before the rollout. |
+| How do you add a NOT NULL column to a big table? | Add it nullable (or with a default), backfill in batches, then add the constraint `NOT VALID` and validate. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A bank must add an index on `ledger_entry (account_id, created_at)` (200 million rows) and rename `transfer.ref` to `transfer.reference`. A developer writes one `V7__ledger.sql` with `CREATE INDEX CONCURRENTLY ...;` and `ALTER TABLE transfer RENAME COLUMN ref TO reference;`, and also fixes a typo in the already-applied `V6`.
+
+1. What fails, and why, for each of the three changes?
+2. How do you split the work?
+3. Explain your plan in 30 seconds.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Edited V6:** its checksum no longer matches the history table, so validation fails at startup in every environment that ran it. **V7:** mixing `CONCURRENTLY` with a normal statement fails, because Flyway can't run the file both inside and outside a transaction. **The rename:** the running old version still reads `ref`, so it breaks during the rolling deploy.
+2. Revert V6 and fix the typo in a new version. Put the index alone in `V7` (no transaction). Do the rename by expand–contract: `V8` adds `reference`, the app writes both and backfills, a later release reads `reference`, and a final migration drops `ref`.
+3. **Say it:** "Applied migrations are history, so fixes go into new versions. The concurrent index goes alone in its own file, because PostgreSQL can't build it in a transaction. And the rename takes three releases, so old and new code both work while the deploy rolls."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
@@ -101,7 +162,24 @@ During a rolling deploy the old and new app versions run together, so every migr
     question: "V4 already ran in staging, and you spot a typo in it. What do you do?",
     options: [
       { label: "Add V5 that fixes it", description: "Migrations that ran are history.", correct: true },
-      { label: "Edit V4", description: "The checksum no longer matches and every environment that ran it fails validation." }
+      { label: "Edit V4", description: "The checksum no longer matches and every environment that ran it fails validation." },
+      { label: "Run flyway repair, then edit V4", description: "Repair hides the change; environments end up with different schemas." }
+    ]
+  },
+  {
+    question: "Spot the bug: V9 contains CREATE TABLE fee_rule (...); and CREATE INDEX CONCURRENTLY idx_fee ON transfer (fee); The deploy fails. Why?",
+    options: [
+      { label: "CONCURRENTLY can't run in a transaction, and the file mixes it with a transactional statement", description: "Put the concurrent index alone in its own migration.", correct: true },
+      { label: "Flyway doesn't support CREATE TABLE", description: "It runs any SQL your database accepts." },
+      { label: "Indexes must be in repeatable migrations", description: "Indexes are normal versioned changes." }
+    ]
+  },
+  {
+    question: "Drop the old column in the same release that switches the app to the new one: good idea in a rolling deploy?",
+    options: [
+      { label: "No: old instances still run and read the old column; drop it in a later release", description: "Contract only after no running code uses the old shape.", correct: true },
+      { label: "Yes: the migration runs before the new app starts", description: "Old instances keep serving traffic during the rollout." },
+      { label: "Yes, if the migration is fast", description: "Speed doesn't help old code that still needs the column." }
     ]
   }
 ]} />

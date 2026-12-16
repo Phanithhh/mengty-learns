@@ -1,6 +1,6 @@
 ---
 title: Joins and grouping
-description: INNER vs LEFT JOIN, WHERE vs HAVING, NOT EXISTS, and the NULL traps that silently drop rows.
+description: Every join type in one line, WHERE vs HAVING, COUNT(*) vs COUNT(col), GROUP BY rules, and the NULL traps that silently drop rows, all run on PostgreSQL.
 updated: "2026-12-16"
 verified: "2026-12-16"
 kind: note
@@ -8,37 +8,54 @@ type: how-to
 level: beginner
 tags: [sql, postgresql, joins, group-by, interview]
 tested_with:
-  postgresql: "18 (postgres:18-alpine)"
+  postgresql: "18.7 (postgres:18-alpine)"
 cards:
   - q: "What is the difference between INNER JOIN and LEFT JOIN?"
     a: "INNER keeps only rows with a match on both sides. LEFT keeps every row from the left table and fills missing right columns with NULL."
   - q: "WHERE vs HAVING?"
-    a: "WHERE filters rows before grouping. HAVING filters groups after aggregation, so it can use SUM or COUNT."
+    a: "WHERE filters rows before grouping and can't use aggregates. HAVING filters groups after aggregation, so it can use SUM or COUNT."
   - q: "Why does WHERE x NOT IN (1, NULL) return no rows?"
     a: "x <> NULL is unknown, never true, so the whole NOT IN is never true. Use NOT EXISTS."
   - q: "What does COUNT(column) skip that COUNT(*) counts?"
     a: "Rows where the column is NULL."
+  - q: "What may appear in the SELECT list of a GROUP BY query?"
+    a: "Grouped columns, aggregates, and columns that depend on the table's primary key when that key is grouped."
 related:
   - sql/window-functions
   - sql/ten-banking-queries
   - architecture/normalization-vs-denormalization
 sources:
-  - title: "PostgreSQL docs: Joins between tables"
-    url: https://www.postgresql.org/docs/current/tutorial-join.html
-  - title: "PostgreSQL docs: Aggregate functions"
-    url: https://www.postgresql.org/docs/current/tutorial-agg.html
-  - title: "PostgreSQL docs: Comparison functions and operators"
-    url: https://www.postgresql.org/docs/current/functions-comparison.html
+  - title: "PostgreSQL 19 docs: Joined tables (FROM clause)"
+    url: https://www.postgresql.org/docs/current/queries-table-expressions.html
+  - title: "PostgreSQL 19 docs: GROUP BY and HAVING"
+    url: https://www.postgresql.org/docs/current/queries-table-expressions.html#QUERIES-GROUP
+  - title: "PostgreSQL 19 docs: Subquery expressions (EXISTS, NOT IN)"
+    url: https://www.postgresql.org/docs/current/functions-subquery.html
+  - title: "PostgreSQL 19 docs: Aggregate functions"
+    url: https://www.postgresql.org/docs/current/functions-aggregate.html
 ---
 
 ## TL;DR
 `INNER JOIN` keeps matches; `LEFT JOIN` keeps every left row. `WHERE` filters rows, `HAVING` filters groups.
-`NULL` is "unknown", so `NOT IN` with a `NULL` returns nothing. Prefer `NOT EXISTS`.
+`NULL` means "unknown", so `NOT IN` over a list with a `NULL` returns nothing. Use `NOT EXISTS`.
+
+## Key terms
+
+Definitions follow the PostgreSQL 19 docs (current) and SQL standard terms. Every query on this page ran on PostgreSQL 18.7.
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Join** | A table expression that combines rows from two tables into wider rows, using a join condition | [PG: Joined tables](https://www.postgresql.org/docs/current/queries-table-expressions.html) |
+| **Semi join** | A join that returns each left row **once** if at least one right row matches (written with `EXISTS`) | [PG: EXISTS](https://www.postgresql.org/docs/current/functions-subquery.html) |
+| **Anti join** | A join that returns left rows with **no** matching right row (written with `NOT EXISTS`) | [PG: EXISTS](https://www.postgresql.org/docs/current/functions-subquery.html) |
+| **Aggregate function** | A function that computes one result from a set of rows, such as `SUM` or `COUNT` | [PG: Aggregate functions](https://www.postgresql.org/docs/current/functions-aggregate.html) |
+| **`HAVING`** | A clause that filters groups after `GROUP BY`, so its condition can use aggregates | [PG: GROUP BY and HAVING](https://www.postgresql.org/docs/current/queries-table-expressions.html#QUERIES-GROUP) |
+| **Three-valued logic** | The SQL rule that a comparison is true, false or **unknown**; any comparison with `NULL` is unknown | [PG: Comparison](https://www.postgresql.org/docs/current/functions-comparison.html) |
 
 <YouWillLearn items={[
   "Pick the right join for 'customers with' and 'customers without'",
   "Filter before and after grouping",
-  "Avoid three NULL traps, each tested",
+  "Avoid the NULL traps, each run on real data",
 ]} />
 
 ## Why it matters
@@ -46,10 +63,22 @@ Most written SQL tests start here: "balance per customer over 1,000" and "custom
 
 ## Mental model
 A join builds wide rows; `GROUP BY` folds them into one row per group; `HAVING` throws groups away.
-The MiniBank schema: `customer` 1—n `account` 1—n `ledger_entry`, and `transfer` rows requested by a customer.
+The MiniBank schema: `customer` 1—n `account` 1—n `ledger_entry`, and `transfer` rows requested by a customer. The seed data has 3 customers and 5 accounts (one internal `CASH` account with no customer).
+
+### Join types in one line each
+
+| Join | Keeps | Bank use |
+|---|---|---|
+| `INNER JOIN` | Only rows that match on both sides | Accounts with their owner |
+| `LEFT JOIN` | Every left row; `NULL`s where the right side has no match | Customers, with accounts if any |
+| `RIGHT JOIN` | Every right row (a `LEFT JOIN` with the tables swapped) | Rarely used; write it as `LEFT` |
+| `FULL JOIN` | Every row from both sides | Reconciliation: rows missing on either side. Seed data: `CASH` came back with a `NULL` customer |
+| `CROSS JOIN` | Every left row × every right row | Calendars × accounts. Seed data: 3 × 5 = 15 rows |
+| Semi join (`EXISTS`) | Left rows with at least one match, each once | Customers who sent a transfer → Dara, Sophea |
+| Anti join (`NOT EXISTS`) | Left rows with no match | Customers with no transfer → Mealea |
 
 ## Do it
-**Balance per customer, only totals over 1,000** (exercise 1, tested on the lab's seed data → `Dara Test | 1145.00`):
+**Balance per customer, only totals over 1,000** (result: `Dara Test | 1145.00`):
 
 ```sql
 SELECT c.full_name, SUM(a.balance) AS total
@@ -61,7 +90,9 @@ HAVING SUM(a.balance) > 1000             -- group filter: after grouping
 ORDER BY total DESC;
 ```
 
-**Customers with no transfer in the last 90 days** (exercise 3 → `Mealea Test`):
+Putting `SUM(...)` in `WHERE` fails: `ERROR: aggregate functions are not allowed in WHERE`.
+
+**Customers with no transfer in the last 90 days** (result: `Mealea Test`):
 
 ```sql
 SELECT c.full_name
@@ -73,32 +104,91 @@ WHERE NOT EXISTS (
 );
 ```
 
-The `LEFT JOIN ... WHERE t.id IS NULL` form gives the same answer. Put the date condition in the `ON` clause, not in `WHERE`, or the left join turns into an inner join.
+The `LEFT JOIN ... WHERE t.id IS NULL` form also returned `Mealea Test`, but only with the date condition in the `ON` clause. With the date in `WHERE`, Mealea's `NULL` row is dropped and the left join acts like an inner join.
 
-**NULL traps**, all checked in `SqlLessonsTest`:
+**GROUP BY rules.** Every selected column must be grouped or inside an aggregate:
 
 ```sql
-SELECT count(*) FROM (VALUES (1), (2)) t(x) WHERE x NOT IN (1, NULL);  -- 0, not 1
-SELECT NULL = NULL;                                                   -- NULL, not true
-SELECT count(x) FROM (VALUES (1), (NULL)) t(x);                       -- 1, not 2
+SELECT c.full_name, a.account_no, SUM(a.balance)
+FROM customer c JOIN account a ON a.customer_id = c.id
+GROUP BY c.full_name;
+-- ERROR: column "a.account_no" must appear in the GROUP BY clause or be used in an aggregate function
+```
+
+PostgreSQL has one exception: if you group by a table's primary key, you may select that table's other columns.
+
+**NULL traps** (real results):
+
+```sql
+SELECT count(*) FROM (VALUES (1), (2)) t(x) WHERE x NOT IN (1, NULL);   -- 0, not 1
+SELECT count(*) AS star, count(x) AS col FROM (VALUES (1), (NULL)) t(x); -- star 2, col 1
+
+-- the CASH account has customer_id NULL
+SELECT count(*) FROM customer c
+WHERE c.id NOT IN (SELECT customer_id FROM account WHERE kind = 'INTERNAL');          -- 0
+SELECT count(*) FROM customer c
+WHERE NOT EXISTS (SELECT 1 FROM account a WHERE a.kind = 'INTERNAL' AND a.customer_id = c.id);  -- 3
 ```
 
 ## Gotchas
-- **Joining two one-to-many tables multiplies rows.** Summing balances after also joining ledger entries counts each balance many times. Aggregate in a subquery first.
+- **Joining two one-to-many tables multiplies rows.** Joining accounts **and** ledger entries before `SUM(a.balance)` gave Dara 4,525.00 instead of 1,145.00. Aggregate in a subquery first.
 - **Group by the id, not only the name.** Two customers can share a name.
 - **`IS DISTINCT FROM`** compares with `NULL` treated as a value.
 
 ## Production checklist
-- [ ] `NOT EXISTS` instead of `NOT IN` over a column that can be NULL
+- [ ] `NOT EXISTS` instead of `NOT IN` over a column that can be `NULL`
 - [ ] Each join's row count is what you expect (try `count(*)` first)
 - [ ] Filters on the optional side of a `LEFT JOIN` sit in `ON`
 - [ ] Columns that must have a value are `NOT NULL` in the schema
 
-<KeyTakeaways items={[
-  "INNER = matches only; LEFT = all left rows.",
-  "WHERE before grouping, HAVING after.",
-  "NULL is unknown: use NOT EXISTS and IS DISTINCT FROM.",
-]} />
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A join combines rows from two tables on a condition: inner keeps matches, left keeps every left row, and `EXISTS` / `NOT EXISTS` give me semi and anti joins. `WHERE` filters rows before grouping; `HAVING` filters groups, so only it can use `SUM`. In a bank report, 'customers with no transfer in 90 days' is `NOT EXISTS`, not `NOT IN`, because one `NULL` in the subquery makes `NOT IN` return nothing. The trap to watch is fan-out: joining two one-to-many tables multiplies rows, so I aggregate before joining."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "LEFT JOIN gives all rows." | "LEFT keeps every left row; a filter on the right table in `WHERE` silently turns it into an inner join, so that filter goes in `ON`." |
+| "NOT IN and NOT EXISTS are the same." | "Not with `NULL`s: `NOT IN` becomes unknown and returns nothing. `NOT EXISTS` is safe and usually planned as an anti join." |
+| "COUNT counts rows." | "`COUNT(*)` counts rows; `COUNT(col)` skips `NULL`s, which I use on purpose after a left join." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| `UNION` vs `UNION ALL`? | `UNION` removes duplicates (extra sort or hash); `UNION ALL` keeps all rows and is cheaper. |
+| How do you find duplicates? | `GROUP BY` the key columns `HAVING count(*) > 1`. |
+| Join or subquery? | Same result is often the same plan. Use `EXISTS` when you only need "is there a match". |
+| What is a self join? | A table joined to itself with two aliases, for example an account and its parent account. |
+
+## Practice: solve it, then explain it
+
+**Problem.** The branch wants, for each customer, the number of accounts and the number of accounts holding more than 500 USD. Include customers with no accounts.
+
+1. Write the query.
+2. A teammate writes `WHERE a.balance > 500` after the `LEFT JOIN`. What breaks?
+3. Why `count(a.id)` and not `count(*)`?
+
+<details>
+<summary>Show a model answer</summary>
+
+```sql
+SELECT c.full_name,
+       count(a.id)                                  AS accounts,
+       count(a.id) FILTER (WHERE a.balance > 500)   AS over_500
+FROM customer c
+LEFT JOIN account a ON a.customer_id = c.id
+GROUP BY c.id, c.full_name
+ORDER BY c.full_name;
+```
+
+2. Customers with no accounts have `a.balance` = `NULL`, so `WHERE` drops them, and customers with only small accounts disappear too.
+3. For a customer with no accounts, the left join returns one row with `NULL`s. `count(*)` counts it as 1; `count(a.id)` gives 0.
+
+**Say it:** "I kept every customer with a left join, counted a non-null right-side column so empty customers show zero, and put the 500 rule in a `FILTER` instead of `WHERE`, so it doesn't remove customers."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
@@ -106,14 +196,24 @@ SELECT count(x) FROM (VALUES (1), (NULL)) t(x);                       -- 1, not 
     question: "You want customers whose total balance is over 1,000. Where does SUM(balance) > 1000 go?",
     options: [
       { label: "HAVING", description: "It filters groups after SUM is computed.", correct: true },
-      { label: "WHERE", description: "WHERE runs before grouping and can't use aggregates." }
+      { label: "WHERE", description: "WHERE runs before grouping; PostgreSQL says aggregate functions are not allowed in WHERE." },
+      { label: "ON", description: "ON decides which rows join, before any grouping." }
+    ]
+  },
+  {
+    question: "Spot the bug: SELECT * FROM customer WHERE id NOT IN (SELECT customer_id FROM account WHERE kind = 'INTERNAL') returns 0 rows. Why?",
+    options: [
+      { label: "The subquery returns a NULL customer_id, so NOT IN is never true", description: "Comparing with NULL is unknown. Rewrite with NOT EXISTS.", correct: true },
+      { label: "There are no customers", description: "There are 3; NOT EXISTS returns all 3." },
+      { label: "NOT IN can't use a subquery", description: "It can; the NULL is the problem." }
     ]
   },
   {
     question: "A LEFT JOIN to transfer has WHERE t.created_at > now() - interval '90 days'. What happens to customers with no transfers?",
     options: [
       { label: "They disappear: their t.created_at is NULL, so WHERE drops them", description: "Move the condition into ON to keep them.", correct: true },
-      { label: "They stay with NULL columns", description: "Only if the condition is in the ON clause." }
+      { label: "They stay with NULL columns", description: "Only if the condition is in the ON clause." },
+      { label: "The query fails", description: "It runs; it just acts like an inner join." }
     ]
   }
 ]} />

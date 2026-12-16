@@ -1,44 +1,60 @@
 ---
 title: The JPA persistence context and stale reads before a lock
-description: Entity states, dirty checking and flush, and the tested bug where SELECT FOR UPDATE still hands you the old balance.
+description: The spec definition, first-level cache, entity states, dirty checking, flush modes, persist vs merge, open-in-view, and the tested stale-read-before-lock bug.
 updated: "2026-12-16"
 verified: "2026-12-16"
 kind: concept
 type: explanation
 level: advanced
-tags: [spring, jpa, hibernate, locking, banking]
+tags: [spring, jpa, hibernate, locking, banking, interview]
 tested_with:
+  java: "25"
   spring-boot: "4.2.0"
   hibernate: "7.4.15"
   postgresql: "18 (postgres:18-alpine)"
 cards:
-  - q: "What is the persistence context?"
-    a: "Hibernate's per-transaction map of loaded entities. Each row is loaded once; later lookups return the same object."
+  - q: "How does the Jakarta Persistence spec define a persistence context?"
+    a: "A set of entity instances in which, for any persistent entity identity, there is a unique entity instance. Hibernate calls it the first-level cache."
   - q: "Why does a changed managed entity save without calling save()?"
-    a: "Dirty checking: at flush, Hibernate compares entities with their loaded state and writes the changes."
+    a: "Dirty checking: at flush, Hibernate compares managed entities with their loaded state and writes the changes."
+  - q: "persist vs merge?"
+    a: "persist makes the object you pass managed. merge copies its state into a managed instance and returns that one; the object you passed stays detached."
   - q: "You load an account, another request commits a new balance, then you lock it with a FOR UPDATE query. What balance do you see?"
-    a: "The old one. The row is locked, but Hibernate returns the entity already in the persistence context without overwriting it."
-  - q: "Name two fixes for the stale read before a lock."
-    a: "Lock first, loading only ids before it, or refresh the entity after locking. A @Version column turns the bug into an error."
+    a: "The old one. The row is locked, but Hibernate returns the instance already in the persistence context without overwriting it."
+  - q: "Why set spring.jpa.open-in-view=false?"
+    a: "It is true by default in web apps and keeps the persistence context open for the whole request, so lazy loads run SQL during JSON writing and hide N+1."
 related:
   - architecture/orm-pitfalls
   - spring/jpa-fetching-n-plus-one
+  - spring/transactional
   - sql/lost-update-and-locks
 sources:
+  - title: "Jakarta Persistence 3.2 specification (persistence context, entity life cycle)"
+    url: https://jakarta.ee/specifications/persistence/3.2/jakarta-persistence-spec-3.2
   - title: "A Short Guide to Hibernate 7"
     url: https://docs.hibernate.org/orm/7.0/introduction/html_single/
-  - title: "Spring Data JPA: Locking"
-    url: https://docs.spring.io/spring-data/jpa/reference/jpa/locking.html
+  - title: "Spring Boot: Open EntityManager in View"
+    url: https://docs.spring.io/spring-boot/reference/data/sql.html
+  - title: "Spring Data JPA: Saving entities"
+    url: https://docs.spring.io/spring-data/jpa/reference/jpa/entity-persistence.html
 ---
 
 ## TL;DR
-Inside a transaction, Hibernate keeps **one object per row**. A later query, even `SELECT ... FOR UPDATE`, returns **that same object** and does not refresh it.
-So **load nothing before you lock**, or refresh after locking. A `@Version` column turns the silent bug into an error.
+Inside a transaction, Hibernate keeps **one object per row** (the persistence context). A later query, even `SELECT ... FOR UPDATE`, returns **that same object** without refreshing it.
+Changes to managed objects are written at **flush**. So load nothing before you lock, and turn `open-in-view` off.
 
-## Intent
-<Intent>
-Make sure the balance you check is the balance you locked.
-</Intent>
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Persistence context** | A set of entity instances in which, for any persistent entity identity, there is a unique entity instance | Jakarta Persistence 3.2 spec |
+| **First-level cache** | Hibernate's name for the persistence context: a cache of entities that lives only as long as one session | Hibernate 7 guide |
+| **Managed entity** | An instance with a persistent identity that is currently associated with a persistence context | Jakarta Persistence 3.2 spec |
+| **Detached entity** | An instance with a persistent identity that is not (or no longer) associated with a persistence context | Same |
+| **Flush** | The moment the provider writes pending changes of managed entities to the database, inside the transaction | Same |
+| **Dirty checking** | The process in which Hibernate compares each managed entity with its loaded state and generates UPDATEs for the differences | Hibernate 7 guide |
+
+In Spring, one persistence context lives as long as one transaction, unless `open-in-view` stretches it to the whole web request.
 
 ## Problem
 1. A transfer loads the account to check ownership: balance 100.00.
@@ -50,16 +66,40 @@ The `CHECK (balance >= 0)` constraint is the only thing left between you and an 
 
 ## Solution
 
-| Entity state | Meaning |
-|---|---|
-| Transient | `new`, unknown to Hibernate |
-| Managed | Loaded or saved in this persistence context; changes are tracked |
-| Detached | Its persistence context closed; changes are not tracked |
-| Removed | Scheduled for delete at flush |
+### Entity states (Jakarta Persistence 3.2)
 
-**Rules for money:** look up **ids** before the lock, never entities (MiniBank's `findOwnedId` returns a `UUID`). Then lock and load in one query.
-Keep `@Version` on the entity as a second guard. With `@Version`, the stale write fails with `ObjectOptimisticLockingFailureException` and the balance stays correct (tested).
-General ORM traps are in [ORM pitfalls](/docs/architecture/orm-pitfalls).
+| State | Meaning |
+|---|---|
+| New (transient) | No persistent identity; not in a persistence context |
+| Managed | Has an identity and is in a persistence context; changes are tracked |
+| Detached | Has an identity, but its persistence context closed; changes are not tracked |
+| Removed | In a persistence context and will be deleted on commit |
+
+### Flush: when changes reach the database
+
+| Flush mode | Flushes at commit | Flushes before a query |
+|---|---|---|
+| `AUTO` (default) | Yes | Yes, when the query could see pending changes |
+| `COMMIT` | Yes | No |
+
+Verified on H2: after `persist`, a JPQL count in `AUTO` mode saw the new row (1); with `setFlushMode(COMMIT)` it did not (0). Calling `em.flush()` forces it.
+
+### `persist` vs `merge` (and Spring Data `save`)
+
+| Call | What happens |
+|---|---|
+| `em.persist(x)` | `x` itself becomes managed; INSERT at flush |
+| `em.merge(x)` | Copies `x` into a managed instance and **returns it**; `x` stays detached |
+| `repository.save(x)` | Calls `persist` if the entity is new (id is `null`, or `@Version` is `null`), otherwise `merge` |
+
+**Trap:** an entity with an **assigned** id (not generated, no `@Version`) never looks new, so `save` calls `merge`, which first SELECTs the row. Verified: 2 statements (SELECT + INSERT) for one `save`.
+
+### Rules for money
+Look up **ids** before the lock, never entities (MiniBank's `findOwnedId` returns a `UUID`). Then lock and load in one query.
+Keep `@Version` on the entity as a second guard. With it, the stale write fails with `ObjectOptimisticLockingFailureException` and the balance stays correct (tested).
+
+### Turn off open-in-view
+In a web app, Spring Boot registers `OpenEntityManagerInViewInterceptor` by default and logs: *"spring.jpa.open-in-view is enabled by default. Therefore, database queries may be performed during view rendering."* (seen on Boot 4.2.0). Set `spring.jpa.open-in-view: false`, as MiniBank does: lazy loads outside a transaction then fail loudly with `LazyInitializationException` instead of running hidden SQL.
 
 ## Real-world analogy
 <Analogy>
@@ -107,23 +147,93 @@ You photocopy a bank statement, then lock the filing cabinet. Locking the cabine
 />
 
 ## Code
-From `SpringLessonsTest`, passing against PostgreSQL 18:
 
-```java
-tx.executeWithoutResult(s -> {
-    accounts.findById(id).orElseThrow();                                  // 1. load: 100.00
-    anotherRequestRuns("UPDATE account SET balance = 0 WHERE id = ?");    // 2. another request commits
-    Account locked = accounts.lockAllInIdOrder(List.of(id)).getFirst();   // 3. SELECT ... FOR UPDATE
-    assertThat(locked.balance()).isEqualTo(Money.of("100.00", USD));      // 4. still the old balance
+### From MiniBank: the stale read, passing against PostgreSQL 18
 
-    em.refresh(locked);                                                   // 5. reload
-    assertThat(locked.balance()).isEqualTo(Money.of("0.00", USD));
-});
+```java title="labs/minibank/src/test/java/dev/minibank/lessons/SpringLessonsTest.java (excerpt)"
+        tx.executeWithoutResult(s -> {
+            accounts.findById(id).orElseThrow();                                          // 1. load: 100.00
+            anotherRequestRuns("UPDATE account SET balance = 0 WHERE id = ?");                    // 2. another request commits
+            Account locked = accounts.lockAllInIdOrder(List.of(id)).getFirst();           // 3. SELECT ... FOR UPDATE
+            assertThat(locked.balance()).isEqualTo(Money.of("100.00", USD));              // 4. still the old balance
+
+            em.refresh(locked);                                                           // 5. reload
+            assertThat(locked.balance()).isEqualTo(Money.of("0.00", USD));
+        });
 ```
 
 **Dirty checking** (also tested): `accounts.findById(id).orElseThrow().credit(...)` inside a transaction saves the new balance without any `save()` call.
 
 **One more lesson from the lab:** by default Hibernate's UPDATE writes **every** column. The app's database role may only update `balance`, `status` and `version`, so the first real transfer failed with *permission denied*. Marking fixed columns `@Column(updatable = false)` fixed it.
+
+### persist, merge, dirty checking and flush
+
+```java
+import jakarta.persistence.Entity;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.FlushModeType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.Id;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Entity
+class Payee {
+    @Id
+    @GeneratedValue
+    private UUID id;
+    private String name;
+
+    protected Payee() {
+    }
+
+    Payee(String name) {
+        this.name = name;
+    }
+
+    UUID id() {
+        return id;
+    }
+
+    void rename(String newName) {
+        this.name = newName;
+    }
+}
+
+@Service
+class PayeeService {
+    private final EntityManager em;
+
+    PayeeService(EntityManager em) {
+        this.em = em;
+    }
+
+    @Transactional
+    public UUID add(String name) {
+        Payee payee = new Payee(name);
+        em.persist(payee);
+        return payee.id();
+    }
+
+    @Transactional
+    public Payee update(Payee fromClient) {
+        return em.merge(fromClient);   // use the returned instance: fromClient stays detached
+    }
+
+    @Transactional
+    public void rename(UUID id, String newName) {
+        em.find(Payee.class, id).rename(newName);   // no save(): dirty checking writes it at commit
+    }
+
+    @Transactional(readOnly = true)
+    public long countWithoutFlush() {
+        return em.createQuery("select count(p) from Payee p", Long.class)
+                .setFlushMode(FlushModeType.COMMIT)
+                .getSingleResult();
+    }
+}
+```
 
 ## When you DON'T need this
 Read-only screens that don't decide anything based on the value can read without locks.
@@ -131,7 +241,7 @@ Read-only screens that don't decide anything based on the value can read without
 ## Pros / Cons
 <ProsCons
   pros={[
-    "One object per row per transaction: consistent within your code.",
+    "One object per row per transaction: consistent within your code, and a repeated find costs no SQL.",
     "Dirty checking removes boilerplate save calls.",
   ]}
   cons={[
@@ -145,9 +255,50 @@ Read-only screens that don't decide anything based on the value can read without
 <Relations
   items={[
     { name: 'ORM pitfalls', href: '/docs/architecture/orm-pitfalls', summary: 'The general traps of mapping objects to tables.' },
+    { name: 'JPA fetching and N+1', href: '/docs/spring/jpa-fetching-n-plus-one', summary: 'What lazy loading does with the persistence context.' },
     { name: 'Lost updates and locks', href: '/docs/sql/lost-update-and-locks', summary: 'The SQL-level race the lock protects against.' },
   ]}
 />
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"The persistence context is the set of managed entities in one transaction, with exactly one instance per database row; Hibernate calls it the first-level cache. It gives me identity and dirty checking: I change a managed entity and Hibernate writes the UPDATE at flush. In MiniBank I learned its trap: if you load an account before you lock it, the lock query returns the old cached copy, so we read only ids before locking and keep `@Version`. I also turn off open-in-view so the context never outlives the transaction."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "It's a cache of entities." | "Per the spec, one instance per identity in a context. In Spring it's transaction-scoped, unless open-in-view stretches it." |
+| "You call `save()` to update." | "A managed entity is saved by dirty checking at flush. `save` on a detached or assigned-id entity is a `merge`, which may SELECT first." |
+| "Locking reads the latest data." | "The lock reads the latest row, but Hibernate keeps the instance it already has. Lock first, or `refresh` after the lock." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| When does Hibernate flush? | At commit, before a query that could see pending changes (`AUTO`), and on `em.flush()`. |
+| `persist` vs `merge`? | `persist` manages the same object; `merge` returns a different managed copy. |
+| What is a detached entity? | One whose persistence context closed, for example after the transaction ended. Changes to it are not saved. |
+| How do you see fresh data inside one transaction? | `em.refresh(entity)`, or load it for the first time under the lock. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A loan service does this in one transaction: `Loan loan = repo.findById(id)`; checks `loan.status() == APPROVED`; calls `repo.lockById(id)` (a `FOR UPDATE` query); then disburses. In production, a loan cancelled by an officer one second earlier was still paid out. Also, a developer added `repo.save(loan)` after every change "to be safe".
+
+1. Why did the cancelled loan pass the check?
+2. Is `repo.save(loan)` needed?
+3. Fix it, and explain in 30 seconds.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Stale managed instance.** `findById` put the loan in the persistence context as `APPROVED`. The lock query locked the row but returned the same cached instance, so the check never saw `CANCELLED`.
+2. **No.** The loan is managed, so dirty checking writes it at flush. `save` on a managed entity adds nothing.
+3. **Lock first.** Call `lockById` before reading the loan at all (or `em.refresh(loan)` right after the lock), then check the status. Add `@Version` so a stale write fails instead of paying out.
+
+**Say it:** "Hibernate keeps one instance per row in a transaction, so locking after loading gave us the old status. I lock first and read under the lock, and a version column turns any remaining stale write into an error."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
@@ -155,7 +306,24 @@ Read-only screens that don't decide anything based on the value can read without
     question: "Which order is safe for a transfer?",
     options: [
       { label: "Find ids, lock and load the accounts, then check the balance", description: "The first load happens under the lock.", correct: true },
-      { label: "Load the accounts, check the balance, then lock them", description: "The check uses a copy that may already be stale." }
+      { label: "Load the accounts, check the balance, then lock them", description: "The check uses a copy that may already be stale." },
+      { label: "Load, lock, then check without refresh", description: "The lock query returns the same cached instance, so the balance can still be old." }
+    ]
+  },
+  {
+    question: "Spot the bug: in one transaction, the code calls em.merge(p) and ignores the result, then calls p.rename(...). Why is the new name never saved?",
+    options: [
+      { label: "merge returned a different managed instance; p stays detached, so its changes are not tracked", description: "Use the instance that merge returns.", correct: true },
+      { label: "rename needs save() afterwards", description: "A managed instance would be saved by dirty checking; the problem is that p is not managed." },
+      { label: "merge always rolls back the transaction", description: "merge does not affect the transaction outcome." }
+    ]
+  },
+  {
+    question: "Keep spring.jpa.open-in-view on (default) or turn it off for a REST API?",
+    options: [
+      { label: "Off: lazy loads then fail fast in tests, and no SQL runs while writing JSON", description: "You fetch what each endpoint needs in the query, and connections are not held for the view.", correct: true },
+      { label: "On: it removes LazyInitializationException, so it is safer", description: "It hides the error by running extra queries late, often N+1." },
+      { label: "It does not matter for REST APIs", description: "It applies to every web request, including JSON responses." }
     ]
   }
 ]} />

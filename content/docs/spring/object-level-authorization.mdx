@@ -1,37 +1,55 @@
 ---
 title: Object-level authorization (BOLA)
-description: Stop one customer reading or moving another customer's money by changing an id, the top API security risk, with MiniBank's tests.
+description: Stop one customer reading or moving another customer's money by changing an id, the top API security risk, with MiniBank's query-level check and tests.
 updated: "2026-12-16"
 verified: "2026-12-16"
 kind: note
 type: how-to
 level: intermediate
-tags: [spring, security, owasp, authorization, banking]
+tags: [spring, security, owasp, authorization, banking, interview]
 tested_with:
+  java: "25"
   spring-boot: "4.2.0"
 cards:
-  - q: "What is BOLA?"
-    a: "Broken Object Level Authorization: the API checks that you are logged in, but not that the object id you send belongs to you."
+  - q: "What is BOLA (IDOR)?"
+    a: "Broken Object Level Authorization: the API checks that you are logged in, but not that the object id you send belongs to you. OWASP API Security Top 10 2023, API1."
   - q: "Where does MiniBank take the customer's identity from?"
     a: "From the verified token's subject, never from the request body or a header the client controls."
   - q: "Why answer 404 instead of 403 for someone else's account?"
-    a: "403 confirms the account exists. 404 reveals nothing."
+    a: "403 confirms the account exists. 404 reveals nothing, and it is the same answer as a missing account."
   - q: "How do you make the ownership check hard to forget?"
     a: "Put it in the query: find the account by id AND owner, so a missing row means 'not found'."
+  - q: "@PostAuthorize for ownership: the main catch?"
+    a: "The method runs first and only the result is checked, so it can't protect writes, and the refusal is a 403."
 related:
   - spring/security-filter-chain
   - security/owasp-top-10
   - banking/audit-trail
+  - spring/proxies-and-aop
 sources:
   - title: "OWASP API Security Top 10 2023: API1 Broken Object Level Authorization"
     url: https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/
   - title: "OWASP Authorization Cheat Sheet"
     url: https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html
+  - title: "Spring Security: Method security (@PostAuthorize, AuthorizationManager)"
+    url: https://docs.spring.io/spring-security/reference/servlet/authorization/method-security.html
+  - title: "RFC 9110: 403 Forbidden and 404 Not Found"
+    url: https://www.rfc-editor.org/rfc/rfc9110#section-15.5.4
 ---
 
 ## TL;DR
 A role check says "customers may view accounts". It doesn't say **which** account. Check ownership in the **service**, inside the query, using the identity from the **token**.
 Answer **404** for other people's objects, and test it with two users.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Object-level authorization** | An authorization check that decides whether this caller may act on this one object, not only on this kind of object | OWASP API Security Top 10 2023, API1 |
+| **BOLA / IDOR** | A vulnerability where an API trusts an object id from the client without checking that the caller may use that object (IDOR is the older name) | OWASP API1:2023; OWASP Authorization Cheat Sheet |
+| **Function-level authorization** | An authorization check on the operation or role ("customers may call this"), which can't see the object | OWASP API5:2023 |
+| **Subject (`sub`)** | A token claim that identifies the authenticated user, set by the identity provider | RFC 7519 (JWT) |
+| **`AuthorizationManager`** | A Spring Security interface that makes one allow-or-deny decision for an object, used by URL and method security | Spring Security 7 reference |
 
 <YouWillLearn items={[
   "Why URL roles aren't enough",
@@ -42,22 +60,24 @@ Answer **404** for other people's objects, and test it with two users.
 ## Why it matters
 BOLA is first in the OWASP API Top 10 (2023). In a bank it means reading someone's statement, or worse, paying from their account by editing one id. The wider list is in [OWASP Top 10](/docs/security/owasp-top-10).
 
+**The attack.** Dara calls `GET /api/v1/accounts/{id}/history` with her own account id. She changes the id to Sophea's. The role check passes (both are customers). Without an ownership check, she reads Sophea's history.
+
 ## Mental model
 Every request carries **who** (token) and **what** (id in the URL or body). Authorization joins them: *is this what owned by this who?*
 
 ## Do it
-**Ownership inside the query** (`AccountRepository`):
+**Ownership inside the query:**
 
-```java
-@Query("select a.id from Account a where a.id = :id and a.owner.subject = :subject")
-Optional<UUID> findOwnedId(UUID id, String subject);
+```java title="labs/minibank/src/main/java/dev/minibank/account/AccountRepository.java (excerpt)"
+    @Query("select a.id from Account a where a.id = :id and a.owner.subject = :subject")
+    Optional<UUID> findOwnedId(UUID id, String subject);
 ```
 
-**The service uses it before anything else** (`TransferService`):
+**The service uses it before anything else:**
 
-```java
-UUID fromId = accounts.findOwnedId(command.fromAccountId(), caller.subject())
-        .orElseThrow(() -> new NotFoundException("account"));    // same answer as a missing account
+```java title="labs/minibank/src/main/java/dev/minibank/transfer/TransferService.java (excerpt)"
+        UUID fromId = accounts.findOwnedId(cmd.fromAccountId(), caller.subject())
+                .orElseThrow(() -> new NotFoundException("account"));
 ```
 
 The controller passes `token.getSubject()`. The body has no "customer id" field at all, so there is nothing to tamper with.
@@ -71,6 +91,48 @@ The controller passes `token.getSubject()`. The body has no "customer id" field 
 | sophea | Receipt of dara's transfer | 404 |
 | no token | Any of these | 401 |
 
+### Other ways to check ownership
+
+| Option | How | Good for | Catch |
+|---|---|---|---|
+| **Owner in the query** (MiniBank) | `findByIdAndOwner...` | Reads and writes; one query | Every repository method must take the owner |
+| `@PostAuthorize` | Check `returnObject` after the method | Read-only lookups | The method already ran; refusal is 403, not 404 |
+| `@PreAuthorize` with a bean | `@accessCheck.owns(#id, authentication)` | Writes, reusable rule | An extra query per call |
+| Custom `AuthorizationManager` | A Java class that decides | Complex rules (joint accounts, delegates) | More code to test |
+
+A `@PostAuthorize` example (not in MiniBank; compiled, not run):
+
+```java
+import java.util.UUID;
+import org.springframework.security.access.prepost.PostAuthorize;
+import org.springframework.stereotype.Service;
+
+record StatementView(UUID accountId, String ownerSubject, String balance) {}
+
+interface StatementReader {
+    StatementView byAccount(UUID accountId);
+}
+
+@Service
+class StatementService {
+    private final StatementReader reader;
+
+    StatementService(StatementReader reader) {
+        this.reader = reader;
+    }
+
+    @PostAuthorize("returnObject.ownerSubject() == authentication.name")
+    public StatementView statement(UUID accountId) {
+        return reader.byAccount(accountId);
+    }
+}
+```
+
+With a JWT resource server, `authentication.name` is the token's `sub` by default. Like all method security, this runs in a proxy, so a self-call skips it ([proxies and AOP](/docs/spring/proxies-and-aop)).
+
+### 404 or 403?
+RFC 9110 lets a server answer **404** when it doesn't want to reveal that a resource exists. **403** is honest but confirms the account id is real, which helps an attacker list accounts. MiniBank uses 404 for both "missing" and "not yours". Support staff tools, where users know the account exists, may prefer 403 with an audit record.
+
 ## Gotchas
 - **UUIDs are not access control.** Hard to guess, but they leak in logs, URLs and screenshots.
 - **Every endpoint that takes an id** needs the check: history pages, receipts, exports, not just the main one.
@@ -83,11 +145,45 @@ The controller passes `token.getSubject()`. The body has no "customer id" field 
 - [ ] Two-user tests for every endpoint that takes an id
 - [ ] Refusals are audited
 
-<KeyTakeaways items={[
-  "Roles answer 'what kind of user'; ownership answers 'which object'.",
-  "Check ownership in the query, with the id from the token.",
-  "404 for others' objects, and test with two users.",
-]} />
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"BOLA, or IDOR, is when an API trusts an object id from the client without checking the caller may use that object. It's number one in the OWASP API Top 10 because role checks can't see which object is asked for. In MiniBank a customer could change an account id in the URL, so the service loads accounts with the id and the token's subject in the same query, and a miss is a 404. The trade-off: every repository method must take the owner, so I back it with a two-user test for each endpoint."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "The endpoint needs the CUSTOMER role, so it's secure." | "The role is function-level. Object-level means checking this account belongs to this subject, on every endpoint that takes an id." |
+| "We send the customer id in the request." | "Identity comes only from the verified token. The body has no customer id to tamper with." |
+| "I return 403 when it's not yours." | "404, the same as missing, so ids can't be probed. And I audit the refusal." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Why not check ownership in the controller? | Every caller of the service (jobs, other endpoints) would need to remember it. The service or query can't be skipped. |
+| Are random UUIDs enough? | No. They leak, and hiding is not authorization. |
+| How do you test BOLA? | Two users; user B calls every id-taking endpoint with user A's ids and expects 404. |
+| Joint accounts? | Ownership becomes a relation (account holders table) or a custom `AuthorizationManager`. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A bank adds `GET /api/v1/transfers/{id}/receipt.pdf`. The service does `transferRepository.findById(id)` and renders the PDF. Roles are correct: only customers can call it.
+
+1. What can a customer do that they shouldn't?
+2. Write the fix in one sentence, and say which status a stranger gets.
+3. Which test proves it? Explain it in 30 seconds.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Change the id and download another customer's receipt: name, account number, amount. That is BOLA.
+2. Load the transfer only if its source account is owned by the token's subject (`... where t.id = :id and t.from.owner.subject = :subject`); otherwise throw `NotFoundException`, so a stranger gets **404**.
+3. A two-user test: dara makes a transfer, sophea asks for its receipt and gets 404; no token gets 401.
+
+**Say it:** "The role check only says customers may download receipts. I added ownership to the query with the subject from the token, so someone else's receipt looks exactly like a missing one, and a two-user test keeps it that way."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
@@ -95,7 +191,24 @@ The controller passes `token.getSubject()`. The body has no "customer id" field 
     question: "A transfer request body has fromAccountId and customerId. What is wrong?",
     options: [
       { label: "customerId comes from the client; the caller should come from the token", description: "Otherwise anyone can claim to be anyone.", correct: true },
-      { label: "Nothing, as long as the endpoint needs the CUSTOMER role", description: "Any customer could then send another customer's id." }
+      { label: "Nothing, as long as the endpoint needs the CUSTOMER role", description: "Any customer could then send another customer's id." },
+      { label: "fromAccountId should be a sequential number", description: "The id type doesn't matter; the ownership check does." }
+    ]
+  },
+  {
+    question: "Spot the bug: transfer() calls accounts.findById(fromId), checks the balance, posts the transfer, then checks account.owner equals the caller and throws if not. What's wrong?",
+    options: [
+      { label: "The ownership check runs too late and depends on code after it; check ownership first, in the query", description: "Any early return or side effect before the check is a leak; put it in the lookup.", correct: true },
+      { label: "Nothing: the exception rolls back the transaction", description: "Maybe, but side effects outside the transaction (messages, logs, timing) still leak." },
+      { label: "findById should be findAll", description: "Loading more rows makes it worse." }
+    ]
+  },
+  {
+    question: "For a payments write endpoint, which ownership approach fits best?",
+    options: [
+      { label: "Owner in the query (or @PreAuthorize with a bean), before any change", description: "Writes must be refused before they happen.", correct: true },
+      { label: "@PostAuthorize on the method", description: "It checks the return value after the method ran, so the payment already happened." },
+      { label: "A URL rule with hasRole('CUSTOMER')", description: "Role checks can't see which account is used." }
     ]
   }
 ]} />

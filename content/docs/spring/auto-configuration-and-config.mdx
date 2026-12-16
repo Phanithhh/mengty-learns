@@ -1,23 +1,26 @@
 ---
 title: Auto-configuration, profiles and typed config
-description: What starters and auto-configuration do for you, how to override them, and how to make config fail at startup instead of at the first payment.
+description: How Spring Boot auto-configuration decides which beans to create, how to override and debug it, the property source order, and config that fails at startup.
 updated: "2026-12-16"
 verified: "2026-12-16"
 kind: note
 type: how-to
 level: beginner
-tags: [spring-boot, configuration, profiles]
+tags: [spring-boot, configuration, profiles, interview]
 tested_with:
+  java: "25"
   spring-boot: "4.2.0"
 cards:
-  - q: "What does auto-configuration do?"
-    a: "It creates common beans (DataSource, JdbcClient, Jackson, security) when the right library is on the classpath and you haven't defined your own."
-  - q: "How do you replace an auto-configured bean?"
-    a: "Define your own bean of the same type. Most auto-configuration backs off when one exists."
-  - q: "Why use @ConfigurationProperties with @Validated?"
+  - q: "How does Spring Boot find its auto-configuration classes?"
+    a: "Each module lists them in META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports. @EnableAutoConfiguration (inside @SpringBootApplication) loads that list, then each class's conditions decide."
+  - q: "What does @ConditionalOnMissingBean do?"
+    a: "It creates the bean only if you haven't defined one of that type. That is how auto-configuration backs off when you define your own."
+  - q: "Environment variable or application.yml: which wins?"
+    a: "The environment variable. Command-line arguments beat both."
+  - q: "Why use @ConfigurationProperties with @Validated instead of @Value?"
     a: "Config is bound to a typed object and checked at startup, so a missing value stops the app before it serves traffic."
-  - q: "How do you pass a secret to a Spring Boot app?"
-    a: "As an environment variable or a mounted secret, referenced from application.yml such as ${DB_PASSWORD}. Never commit it."
+  - q: "How do you see why an auto-configuration did or didn't apply?"
+    a: "Start with --debug for the conditions evaluation report, or call /actuator/conditions."
 related:
   - spring/dependency-injection
   - spring/flyway-migrations
@@ -25,32 +28,109 @@ related:
 sources:
   - title: "Spring Boot: Auto-configuration"
     url: https://docs.spring.io/spring-boot/reference/using/auto-configuration.html
+  - title: "Spring Boot: Creating your own auto-configuration (conditions)"
+    url: https://docs.spring.io/spring-boot/reference/features/developing-auto-configuration.html
   - title: "Spring Boot: Externalized configuration"
     url: https://docs.spring.io/spring-boot/reference/features/external-config.html
   - title: "Spring Boot: Profiles"
     url: https://docs.spring.io/spring-boot/reference/features/profiles.html
+  - title: "Spring Boot Actuator: conditions endpoint"
+    url: https://docs.spring.io/spring-boot/api/rest/actuator/conditions.html
 ---
 
 ## TL;DR
-**Starters** add libraries; **auto-configuration** creates sensible beans for them unless you define your own.
+**Starters** add libraries; **auto-configuration** creates beans for them when its **conditions** match, and backs off when you define your own.
 Put settings in `application.yml`, secrets in **environment variables**, and bind both to **typed, validated** records.
 
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Starter** | A dependency descriptor that pulls in a tested set of libraries for one feature | Spring Boot 4 reference |
+| **Auto-configuration** | A configuration class that Boot applies only when its conditions match the classpath, beans and properties | Spring Boot 4 reference |
+| **Condition** | An annotation on a configuration class or bean method that decides at startup whether it applies, such as `@ConditionalOnClass` | Spring Boot 4 reference |
+| **Property source** | A place Spring reads settings from (file, environment variable, command line), ranked by precedence | Spring Boot 4 reference, externalized config |
+| **`@ConfigurationProperties`** | An annotation that binds a group of properties with a common prefix to a typed object | Spring Boot 4 reference |
+| **Profile** | A named group of beans and config files, switched on by `spring.profiles.active` | Spring Boot 4 reference |
+
 <YouWillLearn items={[
-  "What a starter brings and how to override it",
+  "How auto-configuration decides, and how to debug it",
+  "Which property source wins",
   "Typed config that fails at startup",
-  "Profiles for local demo data",
 ]} />
 
 ## Why it matters
 "What happens when Spring Boot starts?" is a common interview question. And a wrong threshold in config can move real money.
 
 ## Mental model
-Classpath + your beans + properties → Boot decides which beans to create. Your bean always wins.
+Classpath + your beans + properties → conditions → Boot decides which beans to create. Your bean always wins.
+
+## How auto-configuration works
+
+1. `@SpringBootApplication` includes `@EnableAutoConfiguration`.
+2. Boot reads every `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` file on the classpath. In Boot 4 each module has its own, for example `spring-boot-flyway`.
+3. Each listed class runs **after your own configuration** and checks its conditions:
+
+| Condition | Applies when | Example |
+|---|---|---|
+| `@ConditionalOnClass` | A class is on the classpath | Flyway's class present → configure Flyway |
+| `@ConditionalOnMissingBean` | You haven't defined that bean | Your `DataSource` → Boot's is skipped |
+| `@ConditionalOnProperty` | A property has a value | `spring.flyway.enabled=false` → no Flyway |
+| `@ConditionalOnBean` | Another bean exists | A `DataSource` exists → `JdbcClient` |
+
+This is **back-off**: define your own bean, and the default steps aside. The same pattern, in your own code (not in MiniBank; compiled, not run):
+
+```java
+import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Bean;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+interface AuditSink {
+    void record(String action);
+}
+
+record JdbcAuditSink(JdbcClient jdbc) implements AuditSink {
+    @Override
+    public void record(String action) {
+        jdbc.sql("INSERT INTO audit_event (action) VALUES (?)").param(action).update();
+    }
+}
+
+@AutoConfiguration
+@ConditionalOnClass(JdbcClient.class)
+@ConditionalOnProperty(prefix = "bank.audit", name = "enabled", havingValue = "true", matchIfMissing = true)
+class AuditAutoConfiguration {
+    @Bean
+    @ConditionalOnMissingBean
+    AuditSink auditSink(JdbcClient jdbc) {
+        return new JdbcAuditSink(jdbc);
+    }
+}
+```
+
+To ship it, list `AuditAutoConfiguration` in the `.imports` file of a shared library. Inside your own app, a plain `@Configuration` is enough.
+
+**Debug it.** Start with `--debug` (or `debug=true`) to print the **conditions evaluation report**: positive matches, negative matches and the reason. In a running app, `/actuator/conditions` shows the same, if you expose it (MiniBank exposes only `health`).
+
+## Which setting wins
+
+Higher in the table wins (a subset of the Boot reference list; test properties and devtools rank even higher):
+
+| Rank | Source | Example |
+|---|---|---|
+| 1 | Command-line arguments | `--minibank.step-up.usd-over=500` |
+| 2 | `SPRING_APPLICATION_JSON` | JSON in one environment variable |
+| 3 | Java system properties | `-Dminibank.step-up.usd-over=500` |
+| 4 | OS environment variables | `MINIBANK_STEPUP_USDOVER=500` |
+| 5 | Config files: profile files beat plain ones, and files outside the jar beat files inside | `application-demo.yml`, `application.yml` |
 
 ## Do it
 **Starters in `pom.xml`** (the lab uses Spring Boot 4.2): `spring-boot-starter-webmvc`, `-data-jpa`, `-validation`, `-security-oauth2-resource-server`, `-flyway`, `-actuator`.
 
-**Settings with secrets from the environment** (`application.yml`):
+**Settings with secrets from the environment** (`application.yml`, shortened):
 
 ```yaml
 spring:
@@ -70,15 +150,22 @@ minibank:
     required-acr: high
 ```
 
-**Typed and validated** (`StepUpPolicy`). If `usd-over` is missing, the app refuses to start:
+**Typed and validated.** If `usd-over` is missing, the app refuses to start:
 
-```java
+```java title="labs/minibank/src/main/java/dev/minibank/transfer/StepUpPolicy.java (excerpt)"
 @Validated
 @ConfigurationProperties("minibank.step-up")
-public record StepUpPolicy(@NotNull BigDecimal usdOver, @NotNull BigDecimal khrOver, @NotBlank String requiredAcr) { ... }
+public record StepUpPolicy(@NotNull BigDecimal usdOver, @NotNull BigDecimal khrOver, @NotBlank String requiredAcr) {
 ```
 
-Enable with `@ConfigurationPropertiesScan` on the application class.
+It is enabled by `@ConfigurationPropertiesScan` on `MiniBankApplication`.
+
+| | `@ConfigurationProperties` | `@Value("${...}")` |
+|---|---|---|
+| Shape | A typed group (record) | One value per field |
+| Validation | `@Validated` + constraints, at startup | None by itself |
+| Relaxed names | Yes (`usd-over`, `MINIBANK_STEPUP_USDOVER`) | Limited |
+| Use it for | Business thresholds, client settings | A single quick value |
 
 **Profiles.** `SPRING_PROFILES_ACTIVE=demo` loads `application-demo.yml`, which adds a second Flyway location with fake demo data. The lab's compose stack sets it; a real production deployment must not.
 
@@ -86,7 +173,7 @@ Enable with `@ConfigurationPropertiesScan` on the application class.
 - **`open-in-view` is on by default** and logs a warning. Turn it off so lazy loading can't run during JSON writing.
 - **`ddl-auto: update` in production** changes the schema without review. Use `validate` with Flyway.
 - **Property names relax**: `usd-over`, `usdOver` and `MINIBANK_STEPUP_USDOVER` all bind. Pick one style.
-- **Too much config** becomes a second programming language. Keep business rules in code with tests.
+- **A forgotten environment variable silently wins** over the file. When a value looks wrong, check `/actuator/env` in a safe environment, or the startup log.
 
 ## Production checklist
 - [ ] No secrets in `application.yml` or Git; only `${ENV_VAR}` references
@@ -94,19 +181,70 @@ Enable with `@ConfigurationPropertiesScan` on the application class.
 - [ ] `open-in-view: false`, `ddl-auto: validate`
 - [ ] Health probes enabled for the platform (`management.endpoint.health.probes.enabled`)
 
-<KeyTakeaways items={[
-  "Boot configures defaults; your own bean wins.",
-  "Typed, validated config fails at startup, not mid-payment.",
-  "Secrets come from the environment.",
-]} />
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Auto-configuration is a set of configuration classes that Boot applies only when their conditions match: a class on the classpath, a property, or no bean of that type yet. It exists so a starter gives working defaults without boilerplate. In MiniBank, Boot builds the `DataSource` and Flyway from properties, and the step-up thresholds bind to a validated record, so a missing value stops startup. The trade-off is hidden magic: when a bean appears or disappears, I read the conditions report with `--debug` or `/actuator/conditions`."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Spring Boot configures everything automatically." | "Classes listed in `AutoConfiguration.imports` run after my config and use `@Conditional...` annotations, so they back off when I define a bean." |
+| "I use `@Value` for config." | "I bind groups to `@ConfigurationProperties` records with `@Validated`, so bad config fails at startup." |
+| "I don't know why my bean wasn't created." | "I check the conditions evaluation report: it names the condition that failed." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do you turn off one auto-configuration? | `spring.autoconfigure.exclude` or `@SpringBootApplication(exclude = ...)`. |
+| Environment variable vs `application.yml`? | The environment variable wins; the command line beats both. |
+| Where do secrets go? | Environment variables or mounted secrets referenced as `${...}`, never in Git. |
+| What does a profile change? | Which `application-<profile>.yml` files and `@Profile` beans load. |
+
+## Practice: solve it, then explain it
+
+**Problem.** In UAT, a bank's step-up threshold is USD 1,000 in `application.yml`, but large transfers pass without a stronger login until USD 10,000. Also, a developer defined their own JSON mapper bean (`JsonMapper`, Jackson 3 in Boot 4) and all JSON dates changed format.
+
+1. Name two places the 10,000 could come from.
+2. Why did the custom mapper change every endpoint?
+3. How do you find the real values and decisions? Explain it in 30 seconds.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. A higher-precedence source: an environment variable such as `MINIBANK_STEPUP_USDOVER=10000` in the deployment, a command-line argument, or an active profile file such as `application-uat.yml`.
+2. The JSON auto-configuration uses `@ConditionalOnMissingBean`. The custom bean made Boot's configured mapper back off, so Boot's settings (including date format) no longer applied. Customise it with Boot's customizer hooks or properties instead of replacing it.
+3. Check the deployment's environment and active profiles, read the conditions report (`--debug`), and add a startup log of the bound `StepUpPolicy`.
+
+**Say it:** "Environment variables beat `application.yml`, so I checked the deployment first. And defining my own bean makes Boot's default back off, so I customise the auto-configured bean instead of replacing it."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
     question: "You define your own DataSource bean. What does Boot do?",
     options: [
-      { label: "Uses yours and skips its own DataSource auto-configuration", description: "Auto-configuration backs off when a bean exists.", correct: true },
-      { label: "Fails with two DataSource beans", description: "The auto-configuration is conditional on a missing bean." }
+      { label: "Uses yours and skips its own DataSource auto-configuration", description: "@ConditionalOnMissingBean makes it back off.", correct: true },
+      { label: "Fails with two DataSource beans", description: "The auto-configuration is conditional on a missing bean." },
+      { label: "Wraps yours in its own pool", description: "It doesn't touch your bean." }
+    ]
+  },
+  {
+    question: "Spot the bug: a record with @ConfigurationProperties(\"minibank.step-up\") has @NotNull fields but no @Validated, and the app starts with the value missing. Why?",
+    options: [
+      { label: "Without @Validated, Boot doesn't validate the bound properties", description: "Add @Validated so constraints run at startup.", correct: true },
+      { label: "@NotNull doesn't work on records", description: "It works on record components." },
+      { label: "The prefix must be camelCase", description: "Kebab-case prefixes are the recommended form." }
+    ]
+  },
+  {
+    question: "A team puts business rules (fee tables, limits) into long YAML expressions. What is the main risk?",
+    options: [
+      { label: "Config becomes untested code; rules belong in Java with tests, config only holds values", description: "Keep values in config and logic in code.", correct: true },
+      { label: "YAML can't hold numbers", description: "It can; bind them to BigDecimal." },
+      { label: "Spring Boot limits YAML size", description: "There is no such practical limit." }
     ]
   }
 ]} />

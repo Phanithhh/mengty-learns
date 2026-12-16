@@ -1,6 +1,6 @@
 ---
 title: "@Transactional: boundaries, rollback and propagation"
-description: Where a transaction starts and ends, which exceptions roll back, what REQUIRES_NEW and MANDATORY do, and why no remote call belongs inside.
+description: Where a transaction starts and ends, which exceptions roll back, all seven propagation types, the rollback-only trap, and why REQUIRES_NEW needs a second connection.
 updated: "2026-12-16"
 verified: "2026-12-16"
 kind: concept
@@ -8,20 +8,24 @@ type: explanation
 level: intermediate
 tags: [spring, transactions, banking, interview]
 tested_with:
+  java: "25"
   spring-boot: "4.2.0"
   postgresql: "18 (postgres:18-alpine)"
 cards:
   - q: "Which exceptions roll back a @Transactional method by default?"
     a: "RuntimeException and Error. Checked exceptions commit unless you set rollbackFor."
-  - q: "What does REQUIRES_NEW do?"
-    a: "Suspends the current transaction and runs in a new one that commits or rolls back on its own."
+  - q: "An inner REQUIRED method throws, and the outer method catches it. What happens at commit?"
+    a: "The shared transaction was marked rollback-only, so the commit rolls back and throws UnexpectedRollbackException."
+  - q: "Why can REQUIRES_NEW empty the connection pool?"
+    a: "The outer transaction keeps its connection while the inner one takes a second one. Many threads doing this at once can wait forever for each other."
   - q: "What does MANDATORY do, and where does MiniBank use it?"
     a: "It throws if no transaction is active. The outbox uses it, so an event can't be saved without its business change."
-  - q: "Why must you not call an SMS or partner API inside a transfer transaction?"
-    a: "It holds row locks and a pool connection while waiting, and the call can't be rolled back if the commit later fails."
+  - q: "When do you use TransactionTemplate instead of @Transactional?"
+    a: "When the boundary is only part of a method, or you need to set it at runtime, for example in a batch loop that commits per item."
 related:
-  - architecture/transactions-isolation
   - spring/proxies-and-aop
+  - spring/connection-pool
+  - architecture/transactions-isolation
   - banking/safe-money-transfer
 sources:
   - title: "Spring Framework: Using @Transactional"
@@ -30,32 +34,109 @@ sources:
     url: https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/rolling-back.html
   - title: "Spring Framework: Transaction propagation"
     url: https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/tx-propagation.html
+  - title: "Spring Framework: Programmatic transaction management"
+    url: https://docs.spring.io/spring-framework/reference/data-access/transaction/programmatic.html
 ---
 
 ## TL;DR
-Put `@Transactional` on the **service method** that is one business operation. **Unchecked** exceptions roll back; checked ones **commit** by default.
-Keep it short: no HTTP calls inside. Use an **outbox** for anything that must happen after the commit.
+Put `@Transactional` on the **service method** that is one business operation. **Unchecked** exceptions roll back; checked ones **commit**.
+An inner failure marks the **whole** transaction rollback-only, even if you catch it. `REQUIRES_NEW` takes a **second** connection.
+Keep transactions short: no HTTP calls inside.
 
-## Intent
-<Intent>
-Make each money movement all-or-nothing, and know exactly what commits when something fails.
-</Intent>
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Transaction** | A unit of work whose changes are all committed together or all undone | Spring reference, Transaction management |
+| **Transaction boundary** | The method call where Spring begins the transaction and, on return, commits or rolls it back | Spring reference, Using `@Transactional` |
+| **Propagation** | A rule that says what a transactional method does when a transaction already exists (join, suspend, fail…) | Spring reference, Transaction propagation |
+| **Rollback rule** | A setting that decides which exceptions roll back (`rollbackFor`, `noRollbackFor`) | Spring reference, Rolling back |
+| **Rollback-only** | A flag on the physical transaction: whoever finishes it must roll back, not commit | Spring reference, Transaction propagation |
+| **Isolation level** | A database setting that controls which changes of other open transactions you can see | Spring reference; [transactions and isolation](/docs/architecture/transactions-isolation) |
+
+How the annotation reaches your method (a proxy, and why self-calls skip it) is in [proxies and AOP](/docs/spring/proxies-and-aop).
 
 ## Problem
 A transfer debits one account, then fails before the credit. Without one transaction around both, money disappears.
-And a transaction that waits on a slow SMS provider holds locks and connections until the pool runs dry.
+And a transaction that waits on a slow SMS provider holds locks and a pool connection until the pool runs dry.
 
 ## Solution
 
-| Setting | Behaviour | Use |
-|---|---|---|
-| `REQUIRED` (default) | Join the current transaction or start one | Almost everything |
-| `REQUIRES_NEW` | Pause the caller's, run a separate one | Rare: a record that must survive the caller's rollback |
-| `MANDATORY` | Fail if there is no transaction | Writes that only make sense with a business change (outbox) |
-| `readOnly = true` | Hint for reads | Query services |
-| `rollbackFor = Exception.class` | Roll back on checked exceptions too | When you must throw checked ones |
+### Propagation: all seven
 
-The isolation levels and locks underneath are in [transactions and isolation](/docs/architecture/transactions-isolation).
+| Propagation | If a transaction exists | If none exists |
+|---|---|---|
+| `REQUIRED` (default) | Join it | Start one |
+| `REQUIRES_NEW` | **Suspend** it and start a new one, on a **new connection** | Start one |
+| `NESTED` | Run inside it with a **savepoint**; an inner rollback undoes only the inner part | Start one |
+| `SUPPORTS` | Join it | Run without one |
+| `MANDATORY` | Join it | **Throw** `IllegalTransactionStateException` |
+| `NOT_SUPPORTED` | Suspend it and run without one | Run without one |
+| `NEVER` | **Throw** | Run without one |
+
+`NESTED` maps to JDBC savepoints, so the reference says it works with JDBC resource transactions (`DataSourceTransactionManager`). With JPA, check your version before you rely on it.
+
+### Other attributes
+
+| Attribute | What it does | Use |
+|---|---|---|
+| `rollbackFor = Exception.class` | Also roll back on checked exceptions | When you must throw checked ones |
+| `noRollbackFor = X.class` | Commit even when `X` is thrown | Rare, and document why |
+| `readOnly = true` | A hint: the driver and Hibernate may skip work (no dirty checking flush) | Query services |
+| `isolation = Isolation.REPEATABLE_READ` | Sets the isolation level for **this** transaction | Reports that must see one snapshot |
+| `timeout = 5` | Roll back if it runs longer (seconds) | Protect the pool from stuck work |
+
+### The rollback-only trap
+The inner method joins the outer transaction (`REQUIRED`). When it throws, the proxy marks the **shared** transaction rollback-only. Catching the exception does not clear the flag.
+
+```java
+// ❌ the outer method catches, but the shared transaction is already marked rollback-only
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+class FeeService {
+    @Transactional
+    public void chargeFee(String accountNo) {
+        throw new IllegalStateException("fee account closed");
+    }
+}
+
+@Service
+class PayBillService {
+    private final FeeService fees;
+
+    PayBillService(FeeService fees) {
+        this.fees = fees;
+    }
+
+    @Transactional
+    public void payBill(String accountNo) {
+        try {
+            fees.chargeFee(accountNo);
+        } catch (IllegalStateException e) {
+            System.out.println("fee skipped: " + e.getMessage());
+        }
+    }
+}
+```
+
+`payBill` returns normally, the proxy tries to commit, and Spring throws `UnexpectedRollbackException: Transaction silently rolled back because it has been marked as rollback-only`. The bill payment is **not** saved (verified on H2, Boot 4.2.0).
+
+| Fix | When |
+|---|---|
+| Let the exception reach the outer boundary | The failure should fail the whole payment (usual case for money) |
+| Inner method returns a result instead of throwing | The fee is truly optional |
+| Inner method uses `REQUIRES_NEW` | The fee is a separate unit of work (costs a second connection) |
+| `noRollbackFor` on the inner method | Only for an exception that never leaves bad data |
+
+### REQUIRES_NEW takes a second connection
+The outer transaction keeps its connection while it is suspended. The inner one needs **another**. In a test with a pool of 10, the active count was 1 inside the outer transaction and **2** inside the `REQUIRES_NEW` method. With a pool of **1**, the same call failed after the 500 ms `connectionTimeout` with `CannotCreateTransactionException` (verified on H2).
+
+Under load this can deadlock the pool: every thread holds one connection and waits for a second. The Spring reference says the pool must exceed the number of concurrent threads by at least 1.
+
+### When the transaction takes its connection
+With Spring Boot's `JpaTransactionManager` (and with `DataSourceTransactionManager`), the connection is taken when the transaction **begins**, before your first SQL. A `@Transactional(readOnly = true)` method also held 1 connection at its first line. Only `LazyConnectionDataSourceProxy` delays it to the first statement (verified on H2). Details in [the connection pool](/docs/spring/connection-pool).
 
 ## Real-world analogy
 <Analogy>
@@ -76,10 +157,10 @@ A notary signs a property transfer only when every page is complete. If one page
         { id: 'db', label: 'PostgreSQL', subtitle: 'One transaction', icon: 'db', category: 'data', rank: 2, order: 0 },
       ],
       steps: [
-        { edge: 'proxy->svc', title: 'BEGIN', text: 'The proxy takes a connection and starts a transaction.', label: 'BEGIN' },
+        { edge: 'proxy->svc', title: 'BEGIN', text: 'The proxy takes a pool connection and starts a transaction, before your first SQL.', label: 'BEGIN' },
         { edge: 'svc->db', title: 'Lock and write', text: 'Lock accounts, debit, credit, two ledger entries, audit, outbox row.', label: 'SQL' },
         { edge: 'db->svc', title: 'All statements OK', text: 'Nothing is visible to others yet.', kind: 'response', label: 'ok' },
-        { edge: 'svc->proxy', title: 'COMMIT', text: 'Everything becomes visible at once; locks are released.', kind: 'response', label: 'COMMIT' },
+        { edge: 'svc->proxy', title: 'COMMIT', text: 'Everything becomes visible at once; locks and the connection are released.', kind: 'response', label: 'COMMIT' },
       ],
     },
     {
@@ -101,27 +182,91 @@ A notary signs a property transfer only when every page is complete. If one page
 />
 
 ## Code
-Tested in `SpringLessonsTest`. Three methods insert a row, then throw. Only the checked exception's row survives:
 
-```java
-@Transactional
-public void checked() throws IOException { note("checked"); throw new IOException("file"); }       // commits!
+### From MiniBank: rollback rules
+`SpringLessonsTest.checkedExceptionsCommitByDefault` calls three methods that insert a row, then throw. Only the `checked` row survives:
 
-@Transactional(rollbackFor = Exception.class)
-public void checkedWithRule() throws IOException { note("rule"); throw new IOException("file"); }  // rolls back
+```java title="labs/minibank/src/test/java/dev/minibank/lessons/SpringLessonsTest.java (excerpt)"
+        @Transactional
+        public void checked() throws IOException { note(jdbc, "checked"); throw new IOException("file"); }
 
-@Transactional
-public void unchecked() { note("unchecked"); throw new IllegalStateException("bug"); }             // rolls back
+        @Transactional(rollbackFor = Exception.class)
+        public void checkedWithRule() throws IOException { note(jdbc, "rule"); throw new IOException("file"); }
 
-assertThat(saved()).containsExactly("checked");
+        @Transactional
+        public void unchecked() { note(jdbc, "unchecked"); throw new IllegalStateException("bug"); }
 ```
 
-`REQUIRES_NEW` survives the outer rollback (`requiresNewSurvivesTheOuterRollback`). And the outbox refuses to run alone:
+`requiresNewSurvivesTheOuterRollback` proves a `REQUIRES_NEW` row survives the outer rollback. MiniBank's `Outbox.add` is `MANDATORY`: called with no transaction, it throws `IllegalTransactionStateException` (tested in `JobsTest`).
+
+### Isolation, read-only, REQUIRES_NEW and TransactionTemplate
 
 ```java
-@Transactional(propagation = Propagation.MANDATORY)
-public void add(String type, String payload) { ... }
-// called with no transaction: IllegalTransactionStateException (tested)
+import java.math.BigDecimal;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@Service
+class RejectionAudit {
+    private final JdbcClient jdbc;
+
+    RejectionAudit(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    // The record of a refused transfer must survive the transfer's rollback.
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void rejected(String accountNo, String reason) {
+        jdbc.sql("INSERT INTO audit_event (action, target, outcome) VALUES ('TRANSFER', ?, ?)")
+                .params(accountNo, reason)
+                .update();
+    }
+}
+
+@Service
+class DailyReport {
+    private final JdbcClient jdbc;
+
+    DailyReport(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = 10)
+    public long largeTransfersToday(BigDecimal threshold) {
+        return jdbc.sql("SELECT count(*) FROM transfer WHERE amount >= ? AND created_at >= current_date")
+                .param(threshold)
+                .query(Long.class)
+                .single();
+    }
+}
+
+@Service
+class InterestPosting {
+    private final JdbcClient jdbc;
+    private final TransactionTemplate perAccount;
+
+    InterestPosting(JdbcClient jdbc, PlatformTransactionManager txManager) {
+        this.jdbc = jdbc;
+        this.perAccount = new TransactionTemplate(txManager);
+        this.perAccount.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    }
+
+    // One short transaction per account: a failure stops one account, not the whole batch.
+    void postAll(Iterable<String> accountNos, BigDecimal rate) {
+        for (String accountNo : accountNos) {
+            perAccount.executeWithoutResult(status -> jdbc
+                    .sql("UPDATE account SET balance = balance * (1 + ?) WHERE account_no = ?")
+                    .params(rate, accountNo)
+                    .update());
+        }
+    }
+}
 ```
 
 ## When you DON'T need this
@@ -132,11 +277,12 @@ A single SQL statement is already atomic. Read-only endpoints need at most `read
   pros={[
     "All-or-nothing money movement with one annotation.",
     "Clear, testable rollback rules.",
+    "Propagation makes rules like 'never without a business change' explicit.",
   ]}
   cons={[
     "Only works through the proxy (no self-calls).",
-    "Long transactions hold locks and pool connections.",
-    "Checked exceptions commit by default, which surprises people.",
+    "Long transactions hold locks and a pool connection from begin to end.",
+    "Checked exceptions commit by default, and a caught inner failure still rolls back.",
   ]}
 />
 
@@ -144,9 +290,51 @@ A single SQL statement is already atomic. Read-only endpoints need at most `read
 <Relations
   items={[
     { name: 'Proxies and AOP', href: '/docs/spring/proxies-and-aop', summary: 'Why the annotation only works on calls from another bean.' },
+    { name: 'The connection pool', href: '/docs/spring/connection-pool', summary: 'What a transaction holds while it runs.' },
     { name: 'Safe money transfer', href: '/docs/banking/safe-money-transfer', summary: 'Everything that goes inside this one transaction.' },
   ]}
 />
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"`@Transactional` makes a method one unit of work: Spring's proxy begins a transaction, and commits on return or rolls back on an unchecked exception or `Error`. Checked exceptions commit unless I set `rollbackFor`. In MiniBank the whole transfer, debit, credit, ledger, audit and outbox row, is one transaction, so money never half-moves. The cost is that a transaction holds a connection and locks until it ends, so I keep it short, never call partners inside, and use `REQUIRES_NEW` rarely because it needs a second connection."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "It rolls back on any exception." | "Unchecked and `Error` by default; checked commit unless `rollbackFor`. I check it with a test." |
+| "`REQUIRES_NEW` makes a new transaction." | "It suspends the outer one, which keeps its connection, and takes a second. Under load that can deadlock the pool." |
+| "I catch the exception, so it commits." | "A caught `REQUIRED` failure still marks the transaction rollback-only; commit throws `UnexpectedRollbackException`." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| What is `UnexpectedRollbackException`? | Commit was called, but an inner scope had marked the transaction rollback-only, so Spring rolled back and tells the caller. |
+| `REQUIRES_NEW` vs `NESTED`? | `REQUIRES_NEW`: separate transaction and connection, commits on its own. `NESTED`: same transaction, a savepoint; the inner part can roll back alone, but nothing commits until the outer commits. |
+| Does `readOnly = true` stop writes? | Not reliably. It's a hint for optimisation; some drivers or databases enforce it, others don't. |
+| Why does `@Transactional` on a private method do nothing? | The proxy can't intercept private methods or self-calls. |
+| Declarative or programmatic? | Declarative for a whole service method; `TransactionTemplate` for part of a method or a per-item batch. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A bill-payment service calls `loyaltyService.addPoints()` inside `payBill()`. Both are `@Transactional`. When the loyalty table is locked, `addPoints` throws; `payBill` catches it, logs "points later", and returns. Customers say "the app said OK, but my bill is not paid". Under load, the team also changed `addPoints` to `REQUIRES_NEW`, and now requests hang.
+
+1. Why is the bill not paid?
+2. Why do requests hang after the change?
+3. What would you do?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Rollback-only.** `addPoints` joined the same transaction. Its exception marked it rollback-only, so the commit of `payBill` rolled back and threw `UnexpectedRollbackException`. The controller (or a global handler) then hid it.
+2. **Pool exhaustion.** Each `payBill` holds one connection, and `REQUIRES_NEW` asks for a second. When all connections are held by outer transactions, every inner one waits until `connectionTimeout`.
+3. **Take loyalty out of the payment transaction.** Write an outbox row ("add points") inside the payment transaction. A job adds the points after commit and retries on failure. No second connection, and points can never cancel a payment.
+
+**Say it:** "The inner method joined the payment transaction, so its failure rolled back the payment even though we caught it. Switching to `REQUIRES_NEW` traded that for pool deadlocks, because each request needed two connections. I moved loyalty points to an outbox, so the payment commits alone and points follow after."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
@@ -154,7 +342,32 @@ A single SQL statement is already atomic. Read-only endpoints need at most `read
     question: "Where should the SMS 'You sent $25' be triggered?",
     options: [
       { label: "From an outbox row written in the transaction, sent after commit", description: "The SMS only happens if the transfer really committed, and it can be retried.", correct: true },
-      { label: "Inside the @Transactional method, before return", description: "If the commit then fails, the SMS was a lie, and locks were held during the call." }
+      { label: "Inside the @Transactional method, before return", description: "If the commit then fails, the SMS was a lie, and locks and a connection were held during the call." },
+      { label: "In a REQUIRES_NEW method called from the transfer", description: "It commits even when the transfer rolls back, and it needs a second connection." }
+    ]
+  },
+  {
+    question: "Spot the bug: payBill() is @Transactional and catches an exception thrown by fees.chargeFee(), which is also @Transactional (REQUIRED). What happens?",
+    options: [
+      { label: "Commit fails with UnexpectedRollbackException and nothing is saved", description: "The inner failure marked the shared transaction rollback-only; catching does not clear it.", correct: true },
+      { label: "The bill is saved and only the fee is rolled back", description: "That needs NESTED (a savepoint) or REQUIRES_NEW; REQUIRED shares one transaction." },
+      { label: "The bill is saved because the exception was caught", description: "Catching it hides the exception, not the rollback-only flag." }
+    ]
+  },
+  {
+    question: "An audit row must survive a rolled-back transfer. REQUIRES_NEW does it. What is the cost?",
+    options: [
+      { label: "A second pool connection per call, which can exhaust the pool under load", description: "The outer transaction keeps its connection while suspended.", correct: true },
+      { label: "None: it reuses the same connection", description: "It needs its own connection because it commits independently." },
+      { label: "The audit row is lost if the transfer commits", description: "The inner transaction commits on its own, whatever the outer does." }
+    ]
+  },
+  {
+    question: "A method throws IOException (checked) after inserting a row. No rollbackFor is set. What happens?",
+    options: [
+      { label: "The row is committed", description: "By default only unchecked exceptions and Error roll back (tested in MiniBank).", correct: true },
+      { label: "The row is rolled back", description: "Only with rollbackFor = Exception.class or IOException.class." },
+      { label: "Spring wraps it in a RuntimeException and rolls back", description: "Spring passes the checked exception through unchanged." }
     ]
   }
 ]} />

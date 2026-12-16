@@ -1,109 +1,261 @@
 ---
 title: JPA fetching and the N+1 problem
-description: Count the queries a list endpoint really sends, fix N+1 with a join fetch, and avoid LazyInitializationException, with the counts from a test.
+description: What N+1 is, the LAZY and EAGER defaults, four fixes with their limits, how to detect it in a test, and the paging and two-bag traps.
 updated: "2026-12-16"
 verified: "2026-12-16"
 kind: note
 type: how-to
 level: intermediate
-tags: [spring, jpa, hibernate, performance]
+tags: [spring, jpa, hibernate, performance, interview]
 tested_with:
+  java: "25"
   spring-boot: "4.2.0"
   hibernate: "7.4.15"
 cards:
   - q: "What is the N+1 query problem?"
-    a: "One query loads N rows, then each row's lazy relation loads with its own query: N+1 queries in total."
-  - q: "How do you fix N+1 for one screen?"
-    a: "Load the relation in the same query: a join fetch, an @EntityGraph, or a DTO projection."
-  - q: "Why do you get LazyInitializationException?"
-    a: "A lazy relation is read after the transaction and persistence context have closed."
+    a: "One query loads N rows, then each row's relation loads with its own query: up to N+1 queries in total."
+  - q: "What are the default fetch types for @ManyToOne and @OneToMany?"
+    a: "@ManyToOne (and @OneToOne) default to EAGER; @OneToMany (and @ManyToMany) default to LAZY. Set @ManyToOne(fetch = LAZY) yourself."
+  - q: "Name four fixes for N+1."
+    a: "Join fetch in JPQL, @EntityGraph, batch fetching (hibernate.default_batch_fetch_size or @BatchSize), and a DTO projection."
   - q: "How can a test prove N+1 is gone?"
-    a: "Count statements with Hibernate statistics and assert the number."
+    a: "Turn on Hibernate statistics and assert getPrepareStatementCount() after the call."
+  - q: "Why is join fetch + paging of a collection dangerous?"
+    a: "Hibernate can't put LIMIT on the SQL, so it loads all rows and pages in memory (warning HHH90003004). Page the ids first, then fetch."
 related:
-  - architecture/orm-pitfalls
   - spring/jpa-persistence-context
+  - architecture/orm-pitfalls
   - sql/reading-explain
 sources:
-  - title: "A Short Guide to Hibernate 7"
+  - title: "Jakarta Persistence 3.2 specification (ManyToOne, OneToMany fetch defaults)"
+    url: https://jakarta.ee/specifications/persistence/3.2/jakarta-persistence-spec-3.2
+  - title: "A Short Guide to Hibernate 7 (fetching, batch fetching)"
     url: https://docs.hibernate.org/orm/7.0/introduction/html_single/
-  - title: "Spring Data JPA: Query methods"
+  - title: "Spring Data JPA: Query methods and @EntityGraph"
     url: https://docs.spring.io/spring-data/jpa/reference/jpa/query-methods.html
+  - title: "Spring Data JPA: Projections"
+    url: https://docs.spring.io/spring-data/jpa/reference/repositories/projections.html
 ---
 
 ## TL;DR
-Lazy relations load **one query per row** when you touch them in a loop. Five accounts became **6 queries**; a join fetch made it **1**.
-Fetch what the screen needs **in the query**, and keep `open-in-view` off so mistakes fail loudly.
+A list query plus one query **per row** for its relation is **N+1**. Five accounts became **6 queries**; a join fetch made it **1**.
+Fetch what the screen needs **in the query**, count queries in a test, and keep `open-in-view` off.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **N+1 problem** | A performance problem in which one query loads N entities, then N more queries load a relation of each | Hibernate 7 guide |
+| **Fetch type** | A hint on a relation that says whether to load it with the entity (`EAGER`) or on first access (`LAZY`) | Jakarta Persistence 3.2 spec |
+| **Fetch join** | A JPQL join that also loads the joined relation into the result entities | Jakarta Persistence 3.2 spec |
+| **Entity graph** | A named or ad-hoc list of attributes to load together with an entity | Jakarta Persistence 3.2 spec; Spring Data `@EntityGraph` |
+| **Batch fetching** | A Hibernate strategy that loads lazy relations of many entities with one `IN (...)` query | Hibernate 7 guide |
+| **DTO projection** | A query that returns plain objects with only the needed columns, not managed entities | Spring Data JPA reference |
+
+**Defaults in the spec** (checked in the `jakarta.persistence` 3.2 annotations): `@ManyToOne` and `@OneToOne` are **`EAGER`**; `@OneToMany` and `@ManyToMany` are **`LAZY`**.
 
 <YouWillLearn items={[
   "Count queries in a test",
-  "Fix N+1 with a join fetch",
-  "Read LazyInitializationException correctly",
+  "Choose between join fetch, entity graph, batch fetching and DTOs",
+  "Avoid the paging and two-bag traps",
 ]} />
 
 ## Why it matters
-N+1 is invisible with 5 test rows and painful with 5,000 real ones. "How do you find and fix N+1?" is a standard JPA interview question. The general picture is in [ORM pitfalls](/docs/architecture/orm-pitfalls).
+N+1 is invisible with 5 test rows and painful with 5,000 real ones. "How do you find and fix N+1?" is a standard JPA interview question.
 
 ## Mental model
-`@ManyToOne(fetch = LAZY)` gives you a placeholder. The first time you read a field from it, Hibernate runs a query, once for each distinct row.
+`@ManyToOne(fetch = LAZY)` gives you a placeholder (a proxy). The first time you call a method on it, Hibernate runs a query, once for each distinct row.
+`EAGER` does **not** save you: after a JPQL list query, Hibernate still loads each eager relation with its own query. On H2, `findAll()` on 5 rows with a default (eager) `@ManyToOne` sent **6** statements without touching the relation.
 
-## Do it
-From `readingOwnersOneByOneIsNPlusOne` in `SpringLessonsTest`, with five customer accounts, each with a different owner:
+## Do it: count the queries
+From `readingOwnersOneByOneIsNPlusOne` in MiniBank, with five customer accounts, each with a different owner:
 
-```java
-Statistics stats = emf.unwrap(SessionFactory.class).getStatistics();
+```java title="labs/minibank/src/test/java/dev/minibank/lessons/SpringLessonsTest.java (excerpt)"
+        Statistics stats = emf.unwrap(SessionFactory.class).getStatistics();
 
-stats.clear();
-tx.executeWithoutResult(s -> accounts.findAll().stream()
-        .filter(a -> a.owner() != null).forEach(a -> a.owner().fullName()));
-assertThat(stats.getPrepareStatementCount()).isEqualTo(1 + 5);    // N+1
+        stats.clear();
+        tx.executeWithoutResult(s -> accounts.findAll().stream()
+                .filter(a -> a.owner() != null).forEach(a -> a.owner().fullName()));
+        assertThat(stats.getPrepareStatementCount()).isEqualTo(1 + 5);
 
-stats.clear();
-tx.executeWithoutResult(s -> accounts.findAllWithOwner().forEach(a -> a.owner().fullName()));
-assertThat(stats.getPrepareStatementCount()).isEqualTo(1);        // one join
+        stats.clear();
+        tx.executeWithoutResult(s -> accounts.findAllWithOwner().forEach(a -> a.owner().fullName()));
+        assertThat(stats.getPrepareStatementCount()).isEqualTo(1);
 ```
 
 The fix in the repository:
 
-```java
-@Query("select a from Account a join fetch a.owner")
-List<Account> findAllWithOwner();
+```java title="labs/minibank/src/main/java/dev/minibank/account/AccountRepository.java (excerpt)"
+    @Query("select a from Account a join fetch a.owner")
+    List<Account> findAllWithOwner();
 ```
 
-**LazyInitializationException**, also tested: load an account in one transaction, then read `account.owner().fullName()` after it ends. Fix it by fetching in the query, not by widening the transaction or turning `open-in-view` back on.
+**`LazyInitializationException`**, also tested: load an account in one transaction, then read `account.owner().fullName()` after it ends. Fix it by fetching in the query, not by widening the transaction or turning `open-in-view` back on.
 
-## Options
+## The four fixes in code
 
-| Fix | Good for | Watch out |
-|---|---|---|
-| `join fetch` in JPQL | One screen, one relation | Fetching two collections at once multiplies rows |
-| `@EntityGraph(attributePaths = "owner")` | Reusing a query method | Same limits as join fetch |
-| DTO projection (`select new ...`) | Read-only lists | No entity, so no dirty checking |
-| Batch size (`@BatchSize`) | Many screens with mixed needs | Fewer queries, not one |
+```java
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.Id;
+import jakarta.persistence.ManyToOne;
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+
+@Entity
+class Borrower {
+    @Id
+    @GeneratedValue
+    private UUID id;
+    private String fullName;
+
+    protected Borrower() {
+    }
+
+    String fullName() {
+        return fullName;
+    }
+}
+
+@Entity
+class Loan {
+    @Id
+    @GeneratedValue
+    private UUID id;
+    private BigDecimal principal;
+
+    @ManyToOne(fetch = FetchType.LAZY)   // the spec default is EAGER
+    private Borrower borrower;
+
+    protected Loan() {
+    }
+
+    Borrower borrower() {
+        return borrower;
+    }
+}
+
+record LoanRow(UUID loanId, BigDecimal principal, String borrowerName) {
+}
+
+interface LoanRepository extends JpaRepository<Loan, UUID> {
+
+    @Query("select l from Loan l join fetch l.borrower")
+    List<Loan> findAllWithBorrower();
+
+    @EntityGraph(attributePaths = "borrower")
+    @Query("select l from Loan l where l.principal >= :min")
+    List<Loan> findLarge(BigDecimal min);
+
+    @Query("select new com.bank.loan.LoanRow(l.id, l.principal, b.fullName) from Loan l join l.borrower b")
+    List<LoanRow> listRows();
+
+    @Query(value = "select l.id from Loan l order by l.id", countQuery = "select count(l) from Loan l")
+    Page<UUID> pageIds(Pageable page);
+
+    @Query("select l from Loan l join fetch l.borrower where l.id in :ids order by l.id")
+    List<Loan> findWithBorrower(List<UUID> ids);
+}
+```
+
+`select new` takes the DTO's fully qualified class name; here it assumes `LoanRow` lives in `com.bank.loan`.
+
+| Fix | Queries (5 rows, measured on H2) | Good for | Watch out |
+|---|---|---|---|
+| `join fetch` in JPQL | 1 | One screen, one relation | Two collections at once: `MultipleBagFetchException` |
+| `@EntityGraph(attributePaths = "owner")` | 1 | Reusing a query method | Same limits as join fetch |
+| Batch fetching (`hibernate.default_batch_fetch_size: 16` or `@BatchSize`) | 2 | Many screens with mixed needs | Fewer queries, not one |
+| DTO projection (`select new ...`) | 1 (by design) | Read-only lists | No entity, so no dirty checking |
+
+## Detect it
+- **In tests:** `spring.jpa.properties.hibernate.generate_statistics=true`, then assert `getPrepareStatementCount()` as MiniBank does.
+- **In logs (dev only):** `logging.level.org.hibernate.SQL=debug` prints every statement. Look for the same SELECT repeated with different ids.
+- **In production:** a sudden rise in queries per request in your APM or `pg_stat_statements`.
 
 ## Gotchas
-- **Join fetch with paging** of a collection pages in memory and warns. Page the ids first, then fetch.
+- **Join fetch with paging of a collection.** Hibernate can't add `LIMIT`, so it loads all rows and pages in memory. Hibernate 7.4.15 contains the warning `HHH90003004: firstResult/maxResults specified with collection fetch; applying in memory`; our H2 test did not print it, so check in your version. Set `hibernate.query.fail_on_pagination_over_collection_fetch=true` to make it an error. Fix: page the **ids** first, then fetch (`pageIds` + `findWithBorrower` above).
+- **Two `List` collections in one fetch.** Verified: `join fetch o.accounts join fetch o.cards` fails with `MultipleBagFetchException: cannot simultaneously fetch multiple bags`. Fetch one per query, or use `Set`.
+- **Read a lazy relation through its methods.** In our test, reading the proxy's **field** directly from another class gave `null` (a `NullPointerException`); calling a method loaded it.
 - **`EAGER` everywhere** trades N+1 for loading half the database. Keep relations lazy and fetch per use case.
 - **`toString()` and JSON writers** touch lazy fields. Return DTOs from controllers, not entities.
 
 ## Production checklist
+- [ ] Every `@ManyToOne` / `@OneToOne` says `fetch = LAZY`
 - [ ] Every list endpoint has a test that counts queries
-- [ ] `spring.jpa.open-in-view: false`
-- [ ] Controllers return DTOs
+- [ ] `spring.jpa.open-in-view: false`; controllers return DTOs
 - [ ] Slow-query logging on in staging
 
-<KeyTakeaways items={[
-  "N+1 = one query per row for a lazy relation.",
-  "Fetch in the query: join fetch, entity graph or projection.",
-  "Count queries in tests so N+1 can't come back.",
-]} />
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"N+1 is when one query loads a list and then each row's relation is loaded with its own query, so 50 rows cost 51 queries. It happens with lazy relations in a loop, and also with eager `@ManyToOne`, which is the spec default. In MiniBank a test counts statements: five accounts with owners took 6 queries, and a join fetch made it 1. I fetch what each screen needs with a join fetch, an entity graph or a DTO; batch fetching is my fallback. The trade-off: fetch joins on collections can't be paged in SQL, so I page ids first."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Make it EAGER." | "EAGER still sends one query per row after a JPQL list, and loads the relation everywhere. I keep it LAZY and fetch per use case." |
+| "Use join fetch." | "Join fetch for one relation, `@EntityGraph` to reuse a method, batch size as a global safety net, DTOs for read-only lists." |
+| "I look at the logs." | "A test asserts the statement count, so N+1 can't come back unnoticed." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do you page a list with a fetched collection? | Page the ids with a normal query, then fetch the entities for those ids. |
+| What is `MultipleBagFetchException`? | Hibernate refuses to fetch two `List` collections in one query, because the rows would multiply. |
+| Does `@BatchSize` remove N+1? | It reduces it to about N / batch size queries, not to one. |
+| Why do you get `LazyInitializationException`? | A lazy relation is read after the persistence context closed. Fetch it in the query. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A loan officer's screen lists 20 loans per page with the borrower's name and each loan's **repayments** (a `@OneToMany List`). The query is `select l from Loan l join fetch l.borrower join fetch l.repayments`, with a `Pageable`. Staging sets `hibernate.query.fail_on_pagination_over_collection_fetch=true`, and the screen fails; after a colleague removes `join fetch l.repayments`, it works but the database shows 41 queries per page.
+
+1. Why did the first query fail?
+2. Where do the 41 queries come from?
+3. Design a fix with at most 3 queries per page.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Paging + a collection fetch.** Hibernate can't add `LIMIT` to rows multiplied by repayments, so it would load everything and page in memory. Staging turned that into an error.
+2. **1 + 20 + 20.** One page query, one query per borrower (if the borrower is not fetched), and one per repayments list. With the borrower fetched it is 1 + 20.
+3. **Three steps:** page the loan ids (1 query, plus the count query), fetch loans with borrowers for those ids (1 query), and load repayments for those ids with batch fetching or a second query (1 query). Assert the count in a test.
+
+**Say it:** "Paging and collection fetches don't mix, so I page the ids first. Then I load the page's loans with their borrower in one query and their repayments in one more. A test asserts the query count, so it stays at three."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
     question: "A page lists 50 transfers and shows each sender's name. Logs show 51 SELECTs. What is the fix?",
     options: [
-      { label: "Fetch the sender in the list query (join fetch or projection)", description: "One query instead of 51.", correct: true },
-      { label: "Make the relation EAGER", description: "Every other query now loads senders too, often still one by one." }
+      { label: "Fetch the sender in the list query (join fetch, entity graph or projection)", description: "One query instead of 51.", correct: true },
+      { label: "Make the relation EAGER", description: "After a JPQL list, Hibernate still loads eager relations one by one, and now every query loads senders." },
+      { label: "Add a database index on sender_id", description: "Each query gets faster, but there are still 51 round trips." }
+    ]
+  },
+  {
+    question: "Spot the bug: a repository method returns Page<Owner> from the query 'select o from Owner o join fetch o.accounts'. What goes wrong with 100,000 owners?",
+    options: [
+      { label: "Hibernate loads every owner and account, then pages in memory", description: "LIMIT can't apply to a collection fetch. Page the ids first.", correct: true },
+      { label: "It throws MultipleBagFetchException", description: "That needs two bag collections in one fetch; here there is one." },
+      { label: "Nothing: Spring Data adds LIMIT correctly", description: "The LIMIT would cut accounts of an owner, so Hibernate doesn't apply it in SQL." }
+    ]
+  },
+  {
+    question: "Many screens touch account owners in different ways. You can't tune each query now. What is the best first step?",
+    options: [
+      { label: "Set hibernate.default_batch_fetch_size (for example 16) as a safety net", description: "Measured: 6 queries became 2. Then fix the hottest screens with fetch joins.", correct: true },
+      { label: "Switch every relation to EAGER", description: "It loads relations even when no screen needs them, and still per row after list queries." },
+      { label: "Turn open-in-view on", description: "It hides LazyInitializationException but keeps every N+1 query." }
     ]
   }
 ]} />

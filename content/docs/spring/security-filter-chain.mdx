@@ -1,19 +1,23 @@
 ---
 title: The Spring Security filter chain and JWT
-description: How a bearer token becomes an authenticated user with roles, the deny-by-default URL rules, and the difference between 401 and 403.
+description: How a bearer token becomes an authenticated user with roles, the order of the security filters, deny-by-default URL rules, method security and 401 vs 403.
 updated: "2026-12-16"
 verified: "2026-12-16"
 kind: concept
 type: explanation
 level: intermediate
-tags: [spring, security, jwt, oauth2, keycloak]
+tags: [spring, security, jwt, oauth2, keycloak, interview]
 tested_with:
+  java: "25"
   spring-boot: "4.2.0"
+  spring-security: "7.2.0"
 cards:
   - q: "401 or 403: which means 'I don't know who you are'?"
-    a: "401 Unauthorized. 403 Forbidden means 'I know who you are, and you may not do this'."
+    a: "401 Unauthorized: no valid credentials (RFC 9110 requires a WWW-Authenticate header). 403 Forbidden: the server knows who you are and refuses."
+  - q: "Which filter reads the bearer token, and which one decides access?"
+    a: "BearerTokenAuthenticationFilter authenticates the token. AuthorizationFilter, near the end of the chain, checks the URL rules."
   - q: "What does a JWT resource server check on each request?"
-    a: "The signature against the issuer's public keys, the expiry, and the issuer. Then it maps claims to authorities."
+    a: "The JwtDecoder checks the signature against the issuer's keys, expiry, issuer and (if configured) audience. A converter then maps claims to authorities."
   - q: "Why end the URL rules with anyRequest().denyAll()?"
     a: "A new endpoint someone forgot to secure is refused instead of open."
   - q: "Why can CSRF protection be off in MiniBank's API?"
@@ -21,36 +25,81 @@ cards:
 related:
   - security/authn-vs-authz
   - spring/object-level-authorization
+  - spring/request-lifecycle
+  - spring/proxies-and-aop
   - banking/step-up-authentication
 sources:
-  - title: "Spring Security: Architecture"
+  - title: "Spring Security: Servlet architecture (filter order)"
     url: https://docs.spring.io/spring-security/reference/servlet/architecture.html
   - title: "Spring Security: OAuth 2.0 resource server JWT"
     url: https://docs.spring.io/spring-security/reference/servlet/oauth2/resource-server/jwt.html
   - title: "Spring Security: Authorize HTTP requests"
     url: https://docs.spring.io/spring-security/reference/servlet/authorization/authorize-http-requests.html
+  - title: "Spring Security: Method security"
+    url: https://docs.spring.io/spring-security/reference/servlet/authorization/method-security.html
+  - title: "Spring Security: CSRF (when to disable)"
+    url: https://docs.spring.io/spring-security/reference/features/exploits/csrf.html
+  - title: "RFC 9110: 401 and 403 status codes"
+    url: https://www.rfc-editor.org/rfc/rfc9110#section-15.5.2
 ---
 
 ## TL;DR
 Before your controller runs, a chain of **filters** checks the bearer token and the **URL rules**. No valid token: **401**. Valid token, wrong role: **403**.
-Deny by default, and map the identity provider's roles to Spring authorities yourself.
+Deny by default, map the identity provider's roles yourself, and use `@PreAuthorize` where a URL rule is not enough.
 
-## Intent
-<Intent>
-Make sure only the right kind of user reaches each endpoint, and that a forgotten endpoint is closed rather than open.
-</Intent>
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Authentication** | A check that proves who the caller is (here: a valid, signed token) | Spring Security reference |
+| **Authorization** | A decision whether an authenticated caller may do this action on this resource | Spring Security reference |
+| **`SecurityFilterChain`** | A bean that holds an ordered list of security filters plus the requests it matches | Spring Security 7 reference, architecture |
+| **`FilterChainProxy`** | A servlet filter (reached through `DelegatingFilterProxy`) that picks the first matching `SecurityFilterChain` and runs its filters | Spring Security 7 reference, architecture |
+| **Resource server** | An API that accepts OAuth 2.0 access tokens issued by someone else and checks them on each request | Spring Security reference; RFC 6750 |
+| **`GrantedAuthority`** | A permission string on the authenticated user, such as `ROLE_CUSTOMER`, that rules compare against | Spring Security reference |
 
 ## Problem
 Tokens come from Keycloak with roles inside `realm_access.roles`. Spring doesn't read that claim by default. Without mapping, every role check fails, or worse, someone removes the checks "to make it work".
 
 ## Solution
-1. Configure the app as an **OAuth 2.0 resource server** with the issuer URL.
+1. Configure the app as an **OAuth 2.0 resource server** with the issuer URL and the expected **audience**.
 2. Map the roles claim to `ROLE_...` authorities.
 3. Write URL rules from most specific to least, ending in **`denyAll()`**.
 4. Add method rules (`@PreAuthorize`) where the URL isn't enough.
 5. Check **which object** in the service: [object-level authorization](/docs/spring/object-level-authorization).
 
 The concepts behind it are in [authentication vs authorization](/docs/security/authn-vs-authz).
+
+### The filters, in order
+
+We printed the filters of a chain shaped like MiniBank's (Spring Security 7.2.0, `oauth2ResourceServer().jwt()`, stateless, CSRF off):
+
+| # | Filter | Job |
+|---|---|---|
+| 1–3 | `DisableEncodeUrlFilter`, `WebAsyncManagerIntegrationFilter`, `SecurityContextHolderFilter` | Housekeeping; set up an empty security context |
+| 4 | `HeaderWriterFilter` | Security headers (`X-Content-Type-Options`, cache control) |
+| 5 | `LogoutFilter` | Logout URL |
+| 6 | `OAuth2ProtectedResourceMetadataFilter` | Serves `/.well-known/oauth-protected-resource` (RFC 9728) |
+| 7 | **`BearerTokenAuthenticationFilter`** | Reads `Authorization: Bearer ...` and authenticates it |
+| 8–11 | `RequestCacheAwareFilter`, `SecurityContextHolderAwareRequestFilter`, `AnonymousAuthenticationFilter`, `SessionManagementFilter` | No token? The caller becomes "anonymous" |
+| 12 | **`ExceptionTranslationFilter`** | Turns security exceptions into 401 or 403 |
+| 13 | **`AuthorizationFilter`** | Checks the `authorizeHttpRequests` rules |
+
+The list changes with your configuration. Print it in your own version: inject `FilterChainProxy` in a test and call `getFilterChains()`.
+
+### The JWT flow
+
+`BearerTokenAuthenticationFilter` → `JwtAuthenticationProvider` → **`JwtDecoder`** (signature with the issuer's JWKS keys, `exp`, `iss`, `aud`) → **`JwtAuthenticationConverter`** (claims → authorities) → a `JwtAuthenticationToken` in the security context → `AuthorizationFilter` checks `hasRole(...)`.
+
+What we saw in the test (Spring Security 7.2.0):
+
+| Request | Status | `WWW-Authenticate` |
+|---|---|---|
+| No token | 401 | `Bearer resource_metadata="..."` |
+| Bad or expired token | 401 | `Bearer error="invalid_token", ...` |
+| Valid token, wrong role | 403 | `Bearer error="insufficient_scope", ...` |
+
+This matches RFC 9110: **401** means the request lacks valid credentials and must carry a `WWW-Authenticate` challenge; **403** means the server understood the request and refuses it, and new credentials won't help.
 
 ## Real-world analogy
 <Analogy>
@@ -98,21 +147,57 @@ The bank's door guard checks your ID card is genuine and in date (401 if not), t
 />
 
 ## Code
-From the lab's `SecurityConfig`:
 
-```java
-http
-    .authorizeHttpRequests(auth -> auth
-        .requestMatchers("/actuator/health/**").permitAll()
-        .requestMatchers("/api/v1/accounts/**", "/api/v1/transfers/**").hasRole("CUSTOMER")
-        .requestMatchers("/api/v1/limit-changes/**").hasAnyRole("LIMIT_MAKER", "LIMIT_CHECKER")
-        .anyRequest().denyAll())                              // forgotten endpoints are closed
-    .oauth2ResourceServer(o -> o.jwt(jwt -> jwt.jwtAuthenticationConverter(converter())))
-    .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-    .csrf(csrf -> csrf.disable());                            // stateless bearer tokens, no cookies
+```java title="labs/minibank/src/main/java/dev/minibank/security/SecurityConfig.java (excerpt)"
+    @Bean
+    SecurityFilterChain api(HttpSecurity http) throws Exception {
+        return http
+                .authorizeHttpRequests(rules -> rules
+                        .requestMatchers(HttpMethod.GET, "/actuator/health/**").permitAll()
+                        .requestMatchers("/api/v1/accounts/**", "/api/v1/transfers/**").hasRole("CUSTOMER")
+                        .requestMatchers("/api/v1/limit-changes/**").hasAnyRole("LIMIT_MAKER", "LIMIT_CHECKER")
+                        .anyRequest().denyAll())                     // a new endpoint is closed until someone opens it
+                .oauth2ResourceServer(server -> server
+                        .jwt(jwt -> jwt.jwtAuthenticationConverter(keycloakRoles())))
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .csrf(csrf -> csrf.disable())                        // safe here: bearer tokens only, no cookies
+                .build();
+    }
 ```
 
-`realmRoles` turns `realm_access.roles: ["CUSTOMER"]` into `ROLE_CUSTOMER`. `AccessMatrixTest` checks 24 role × endpoint pairs, including that a request with no token gets 401 and a wrong role gets 403.
+`realmRoles` turns `realm_access.roles: ["CUSTOMER"]` into `ROLE_CUSTOMER`. In `application.yml`, `spring.security.oauth2.resourceserver.jwt.audiences: minibank-api` makes the decoder refuse tokens issued for another app. `AccessMatrixTest` checks every role × endpoint pair, including 401 with no token and 403 for a wrong role.
+
+**Method security.** `@EnableMethodSecurity` turns on `@PreAuthorize`. It is proxy-based, like `@Transactional` (see [proxies and AOP](/docs/spring/proxies-and-aop)), so a self-call skips it:
+
+```java title="labs/minibank/src/main/java/dev/minibank/limits/LimitChangeService.java (excerpt)"
+    @PreAuthorize("hasRole('LIMIT_CHECKER')")
+    @Transactional
+    public void approve(UUID id, String checker) {
+```
+
+**CSRF.** CSRF attacks work because the browser sends cookies by itself. MiniBank's API takes only a bearer token in a header and keeps no session, so the Spring Security docs allow turning CSRF off. If an app uses a session cookie (a classic web app, or a BFF), keep CSRF on.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Authentication proves who you are; authorization decides what you may do. In Spring Security a `FilterChainProxy` runs a `SecurityFilterChain` before the `DispatcherServlet`. For a JWT API, `BearerTokenAuthenticationFilter` hands the token to a `JwtDecoder`, which checks signature, expiry, issuer and audience, and a converter maps claims to authorities. In MiniBank the URL rules end in `denyAll()`, and makers and checkers are also guarded with `@PreAuthorize`. The limit: roles can't tell whose account it is, so ownership is checked in the service."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Spring Security checks the token and the roles." | "`BearerTokenAuthenticationFilter` authenticates, `AuthorizationFilter` authorizes, and `ExceptionTranslationFilter` turns failures into 401 or 403." |
+| "401 and 403 both mean no access." | "401: no valid credentials, with a `WWW-Authenticate` challenge. 403: known caller, refused. Retrying with new credentials can only fix the first." |
+| "I disable CSRF because it breaks POST." | "I disable CSRF only for stateless bearer-token APIs. With session cookies it stays on." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How does the app get the issuer's public keys? | From the JWKS URL, fetched and cached, not per request. |
+| Why validate `aud`? | A token issued for another app of the same issuer must not work here. |
+| URL rules or `@PreAuthorize`? | URL rules for coarse access; `@PreAuthorize` on service methods for operations. Both, in a bank. |
+| Why does a self-call skip `@PreAuthorize`? | It is advice on a proxy; `this.method()` never goes through the proxy. |
+| Why is `hasRole("CUSTOMER")` not enough for accounts? | It says what kind of user, not which account. That is BOLA. |
 
 ## When you DON'T need this
 Internal batch jobs with no HTTP endpoints don't need a filter chain. They still need a restricted database role.
@@ -135,9 +220,29 @@ Internal batch jobs with no HTTP endpoints don't need a filter chain. They still
 <Relations
   items={[
     { name: 'Object-level authorization', href: '/docs/spring/object-level-authorization', summary: 'The check URL rules cannot make: is this account yours?' },
+    { name: 'Request lifecycle', href: '/docs/spring/request-lifecycle', summary: 'Where the filter chain sits in the whole request.' },
     { name: 'Step-up authentication', href: '/docs/banking/step-up-authentication', summary: 'Asking for a stronger login for large transfers.' },
   ]}
 />
+
+## Practice: solve it, then explain it
+
+**Problem.** A bank's new endpoint `POST /api/v1/limit-changes/{id}/approve` must only be used by checkers. Testers report three things: (a) a maker gets 403, which is right; (b) a token issued for the bank's HR app also works; (c) a call with no token returns 403 instead of 401.
+
+1. Which check is missing for (b)?
+2. What could cause (c)?
+3. How do you prove the fix stays fixed? Explain it in 30 seconds.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Audience validation.** The decoder checks signature and issuer, but not `aud`. Set `spring.security.oauth2.resourceserver.jwt.audiences` to this API's audience.
+2. **The wrong authentication entry point answered.** `ExceptionTranslationFilter` sends an anonymous caller to the chain's entry point. With `oauth2ResourceServer()` that is the bearer entry point (401). A likely cause: the endpoint matched a second `SecurityFilterChain` without `oauth2ResourceServer()`, or someone set `Http403ForbiddenEntryPoint`. Check in your version which chain matched (debug logging for `org.springframework.security`).
+3. Add rows to an access-matrix test: no token → 401, HR token → 401, maker → 403, checker → 202.
+
+**Say it:** "Signature and issuer are not enough: I also check the audience. And I keep a table-driven test that calls every endpoint as every kind of caller, so a wrong 401 or 403 fails the build."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
@@ -145,7 +250,24 @@ Internal batch jobs with no HTTP endpoints don't need a filter chain. They still
     question: "A developer adds GET /api/v1/reports and forgets to add a rule. What happens with anyRequest().denyAll()?",
     options: [
       { label: "Every call is refused until a rule is added", description: "Closed by default.", correct: true },
-      { label: "Anyone with a token can call it", description: "That is what anyRequest().authenticated() would allow." }
+      { label: "Anyone with a token can call it", description: "That is what anyRequest().authenticated() would allow." },
+      { label: "The app fails to start", description: "Spring Security doesn't check that every endpoint has a rule." }
+    ]
+  },
+  {
+    question: "Spot the bug: a team adds @PreAuthorize(\"hasRole('LIMIT_CHECKER')\") to a private method approveInternal() that approve() calls. A maker can still approve. Why?",
+    options: [
+      { label: "Method security is proxy-based; a private self-call never passes the proxy", description: "Put the annotation on the public bean method called from outside.", correct: true },
+      { label: "@PreAuthorize only works on controllers", description: "It works on any Spring bean method called through the proxy." },
+      { label: "The role needs the ROLE_ prefix inside hasRole", description: "hasRole adds the ROLE_ prefix itself." }
+    ]
+  },
+  {
+    question: "Your team builds a server-rendered web banking app with a session cookie. Someone copies the API's csrf.disable(). Good idea?",
+    options: [
+      { label: "No: with cookies the browser sends credentials by itself, so CSRF protection must stay on", description: "Disabling CSRF is only safe for stateless bearer-token APIs.", correct: true },
+      { label: "Yes: HTTPS already blocks CSRF", description: "TLS protects the channel; a forged request from another site still carries the cookie." },
+      { label: "Yes, if the session is short", description: "A short session narrows the window but doesn't stop the attack." }
     ]
   }
 ]} />

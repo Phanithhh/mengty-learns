@@ -1,37 +1,55 @@
 ---
 title: Reading EXPLAIN plans
-description: Read a PostgreSQL plan, spot a sequential scan, add the right index, and measure again with real numbers from the lab.
+description: Read a PostgreSQL plan node by node, compare estimates with actual rows, and prove an index helped with before-and-after plans of the same query.
 updated: "2026-12-16"
 verified: "2026-12-16"
 kind: concept
 type: explanation
 level: intermediate
-tags: [sql, postgresql, explain, indexes, performance]
+tags: [sql, postgresql, explain, indexes, performance, interview]
 tested_with:
-  postgresql: "18 (postgres:18-alpine)"
+  postgresql: "18.7 (postgres:18-alpine)"
 cards:
   - q: "What does EXPLAIN ANALYZE add to EXPLAIN?"
-    a: "It runs the query and shows actual rows and times next to the planner's estimates."
-  - q: "What does 'Rows Removed by Filter: 99002' tell you?"
-    a: "The database read many rows only to throw them away. An index on the filter column may help."
-  - q: "Which index serves WHERE account_id = ? ORDER BY id DESC LIMIT 20?"
-    a: "A multicolumn index on (account_id, id DESC). It filters and returns rows already in order, so it can stop after 20."
-  - q: "Why must you run ANALYZE after loading data in a test?"
-    a: "The planner chooses plans from table statistics. Without fresh statistics it may pick a bad plan."
+    a: "It runs the statement and shows actual rows, loops and time next to the planner's estimates."
+  - q: "Why wrap EXPLAIN ANALYZE of an UPDATE in BEGIN ... ROLLBACK?"
+    a: "ANALYZE really executes the statement, so the update would change data."
+  - q: "cost vs actual time?"
+    a: "Cost is the planner's estimate in arbitrary units (startup..total). Actual time is measured milliseconds per loop."
+  - q: "Index Scan vs Index Only Scan vs Bitmap Heap Scan?"
+    a: "Index Scan reads the index, then each table row. Index Only Scan answers from the index alone. Bitmap Heap Scan collects matching row locations first, then reads table pages in order."
+  - q: "Estimated rows=1 but actual rows=50000. What do you do first?"
+    a: "Run ANALYZE on the table: the statistics are stale, so the planner may pick a bad plan."
 related:
   - architecture/database-indexing
   - sql/keyset-pagination
-  - sql/window-functions
+  - architecture/orm-pitfalls
 sources:
-  - title: "PostgreSQL docs: Using EXPLAIN"
+  - title: "PostgreSQL 19 docs: Using EXPLAIN"
     url: https://www.postgresql.org/docs/current/using-explain.html
-  - title: "PostgreSQL docs: Multicolumn indexes"
+  - title: "PostgreSQL 19 docs: EXPLAIN"
+    url: https://www.postgresql.org/docs/current/sql-explain.html
+  - title: "PostgreSQL 19 docs: Index-only scans"
+    url: https://www.postgresql.org/docs/current/indexes-index-only-scans.html
+  - title: "PostgreSQL 19 docs: Multicolumn indexes"
     url: https://www.postgresql.org/docs/current/indexes-multicolumn.html
 ---
 
 ## TL;DR
-Run `EXPLAIN (ANALYZE, BUFFERS)`, read the plan **inside out**, and look for `Seq Scan` with many "Rows Removed by Filter", or a big `Sort`.
-Add an index that matches the **filter and the order**, then measure again. In the lab, 30.1 ms became 0.10 ms.
+Run `EXPLAIN (ANALYZE, BUFFERS)`, read the plan **from the deepest node up**, and compare estimated rows with actual rows.
+Look for `Seq Scan` with a big "Rows Removed by Filter", or a big `Sort`. Add an index that matches the filter **and** the order, then measure again.
+
+## Key terms
+
+Definitions follow the PostgreSQL 19 docs (current). Every plan on this page ran on PostgreSQL 18.7.
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Query plan** | A tree of plan nodes that the planner picks to run one statement; each node returns rows to its parent | [PG: Using EXPLAIN](https://www.postgresql.org/docs/current/using-explain.html) |
+| **Cost** | An estimate in arbitrary units (`startup..total`) that the planner uses to compare plans; not milliseconds | [PG: Using EXPLAIN](https://www.postgresql.org/docs/current/using-explain.html) |
+| **`EXPLAIN ANALYZE`** | An `EXPLAIN` option that **executes** the statement and adds actual rows, loops and time | [PG: EXPLAIN](https://www.postgresql.org/docs/current/sql-explain.html) |
+| **Buffers** | Counts of 8 kB pages a node found in shared memory (`hit`) or had to read (`read`); a measure of I/O work | [PG: EXPLAIN](https://www.postgresql.org/docs/current/sql-explain.html) |
+| **Index-only scan** | An index scan that answers from the index alone, without visiting the table, when the visibility map allows | [PG: Index-only scans](https://www.postgresql.org/docs/current/indexes-index-only-scans.html) |
 
 ## Intent
 <Intent>
@@ -39,7 +57,7 @@ Find out why a query is slow from evidence, not guesses, and prove the fix worke
 </Intent>
 
 ## Problem
-A statement screen shows the latest 20 entries for one account. On 200,000 ledger rows it reads everything, sorts, and keeps 20.
+A statement screen shows the latest 20 entries for one account. Without the right index, PostgreSQL reads every row, sorts the matches, and keeps 20.
 
 ## Solution
 1. Run `EXPLAIN (ANALYZE, BUFFERS)` on the real query with realistic data.
@@ -50,9 +68,13 @@ A statement screen shows the latest 20 entries for one account. On 200,000 ledge
 
 The general index theory is in [database indexing](/docs/architecture/database-indexing).
 
+<Callout title="EXPLAIN ANALYZE runs the statement">
+For `INSERT`, `UPDATE` or `DELETE`, wrap it: `BEGIN; EXPLAIN ANALYZE UPDATE ...; ROLLBACK;`. In our run the balance was 2.00 inside the transaction and back to 1.00 after `ROLLBACK`.
+</Callout>
+
 ## Real-world analogy
 <Analogy>
-Without an index you read the whole phone book to find one family, then sort their numbers. With an index sorted by family and date, you open at the right page and read the first 20 lines.
+Without an index you read the whole phone book to find one family, then sort their numbers. With an index sorted by family and date, you open at the right page and read the first lines.
 </Analogy>
 
 ## ▶ Flow: watch it work
@@ -62,43 +84,75 @@ Without an index you read the whole phone book to find one family, then sort the
   nodes={[
     { id: 'dev', label: 'You', subtitle: 'Slow query', icon: 'user', category: 'client', rank: 0, order: 0 },
     { id: 'planner', label: 'Planner', subtitle: 'EXPLAIN ANALYZE', icon: 'service', category: 'service', rank: 1, order: 0 },
-    { id: 'table', label: 'ledger_entry', subtitle: '200,000 rows', icon: 'db', category: 'data', rank: 2, order: 0 },
+    { id: 'table', label: 'ledger_entry', subtitle: '200,016 rows', icon: 'db', category: 'data', rank: 2, order: 0 },
     { id: 'index', label: 'Index', subtitle: '(account_id, id DESC)', icon: 'db', category: 'data', rank: 2, order: 1 },
   ]}
   steps={[
     { edge: 'dev->planner', title: 'Ask for the plan', text: 'EXPLAIN (ANALYZE, BUFFERS) runs the query and reports.', label: 'EXPLAIN' },
-    { edge: 'planner->table', title: 'Full scan, then sort', text: 'Seq Scan reads all rows, removes 99,002 per worker, sorts. 30.1 ms.', kind: 'error', label: 'Seq Scan' },
+    { edge: 'planner->table', title: 'Full scan, then sort', text: 'Parallel Seq Scan removes about 100,000 rows per worker, then sorts 5. 12.5 ms.', kind: 'error', label: 'Seq Scan' },
     { edge: 'dev->index', title: 'Add a matching index', text: 'One index covers the filter column and the order.', label: 'CREATE' },
-    { edge: 'planner->index', title: 'Index scan, stop at 20', text: 'Rows come out in order; the scan stops after 20. 0.10 ms.', label: 'Index Scan' },
-    { edge: 'planner->dev', title: 'Compare', text: 'Buffers fall from 2,513 to 23. Keep the index.', kind: 'response', label: 'faster' },
+    { edge: 'planner->index', title: 'Index scan', text: 'Rows come out already in order. 0.26 ms.', label: 'Index Scan' },
+    { edge: 'planner->dev', title: 'Compare', text: 'Buffers fall from 2,508 to 4. Keep the index.', kind: 'response', label: 'faster' },
   ]}
 />
 
-## Code
-The query and the real plans from `SqlLessonsTest` (trimmed):
+## Code: the same query, before and after
+
+Data: `ledger_entry` with **200,016 rows** (200,000 generated plus the 16 seed rows), then `VACUUM ANALYZE`. Account `...0003` has 5 entries. Real output, trimmed:
 
 ```sql
-SELECT * FROM ledger_entry WHERE account_id = $1 ORDER BY id DESC LIMIT 20;
+SELECT * FROM ledger_entry
+WHERE account_id = 'a0000000-0000-0000-0000-000000000003'
+ORDER BY id DESC LIMIT 20;
 ```
 
 ```text
--- index dropped; this run ordered by created_at, so the sort shows that key
-Limit (actual time=26.267..29.986 rows=20)
-  Buffers: shared hit=2513
-  ->  Gather Merge
-        ->  Sort  Sort Key: created_at DESC  Sort Method: top-N heapsort
-              ->  Parallel Seq Scan on ledger_entry
-                    Filter: (account_id = '...'::uuid)
-                    Rows Removed by Filter: 99002
-Execution Time: 30.089 ms
+-- BEFORE: index ix_ledger_history dropped
+Limit  (cost=4940.76..4941.55 rows=7 width=64) (actual time=9.464..12.345 rows=5.00 loops=1)
+  Buffers: shared hit=2508
+  ->  Gather Merge  (actual time=9.463..12.342 rows=5.00 loops=1)
+        Workers Planned: 1
+        ->  Sort  (actual time=6.629..6.630 rows=2.50 loops=2)
+              Sort Key: id DESC
+              Sort Method: quicksort  Memory: 25kB
+              ->  Parallel Seq Scan on ledger_entry  (cost=0.00..3940.71 rows=4 width=64) (actual time=2.060..6.496 rows=2.50 loops=2)
+                    Filter: (account_id = 'a0000000-0000-0000-0000-000000000003'::uuid)
+                    Rows Removed by Filter: 100006
+Execution Time: 12.467 ms
 
--- with CREATE INDEX ix_ledger_history ON ledger_entry (account_id, id DESC)
-Limit (actual time=0.035..0.061 rows=20)
-  Buffers: shared hit=23
-  ->  Index Scan using ix_ledger_history on ledger_entry
-        Index Cond: (account_id = '...'::uuid)
-Execution Time: 0.099 ms
+-- AFTER: CREATE INDEX ix_ledger_history ON ledger_entry (account_id, id DESC)
+Limit  (cost=0.42..19.60 rows=7 width=64) (actual time=0.153..0.156 rows=5.00 loops=1)
+  Buffers: shared hit=1 read=3
+  ->  Index Scan using ix_ledger_history on ledger_entry  (cost=0.42..19.60 rows=7 width=64) (actual time=0.153..0.154 rows=5.00 loops=1)
+        Index Cond: (account_id = 'a0000000-0000-0000-0000-000000000003'::uuid)
+Execution Time: 0.262 ms
 ```
+
+How to read it: `loops=2` means the node ran in 2 processes, and `rows` is **per loop** (2.50 × 2 = 5). "Rows Removed by Filter: 100006" is also per process. Estimated `rows=7` vs actual 5 is close, so the statistics are fine.
+
+**The planner can surprise you.** For a busy account (2,000 of the rows), the same query without our index did **not** seq-scan. It walked the primary key backwards (`Index Scan Backward using ledger_entry_pkey`, "Rows Removed by Filter: 1881") and stopped after 20 matches: 0.85 ms vs 0.089 ms with the index. Always measure your real query.
+
+## Plan nodes you will meet
+
+| Node | What it does | Seen in our run |
+|---|---|---|
+| `Seq Scan` | Reads every table page | `sum(amount)` for one account, no index: 198,016 rows removed, 9.1 ms |
+| `Index Scan` | Walks the index, then reads each matching table row | The "after" plan above |
+| `Index Only Scan` | Answers from the index alone (`Heap Fetches: 0`) | `SELECT id ...`: 4 buffers |
+| `Bitmap Heap Scan` | Collects row locations from the index, then reads table pages in order; good for many matches | `sum(amount)` for 2,000 rows, with the index: 2.9 ms |
+| `Nested Loop` | For each outer row, looks up inner rows; good when the outer side is small | One entry joined to its account by primary key |
+| `Hash Join` | Builds a hash table on the smaller side, then probes it | All 200,016 entries joined to 7 accounts |
+| `Merge Join` | Merges two inputs already sorted on the join key | Not chosen in our runs; appears when both sides come sorted |
+
+**Stale statistics, real output.** We analysed a table with 1,000 rows of `k = 1`, then inserted 50,000 rows of `k = 2` with autovacuum off:
+
+```text
+Seq Scan on stale  (cost=0.00..791.00 rows=1 width=4) (actual time=0.078..4.147 rows=50000.00 loops=1)
+```
+
+Estimate 1, actual 50,000. On a join, such a gap can make the planner pick a nested loop that runs 50,000 times. Run `ANALYZE stale;`.
+
+PostgreSQL 18 changes worth knowing: `EXPLAIN ANALYZE` now shows buffers by default, prints `rows` with decimals, and adds an `Index Searches` line.
 
 ## When you DON'T need this
 Small tables (a few thousand rows) are fast with a sequential scan. Every index slows writes a little, so add one for a measured reason.
@@ -106,11 +160,11 @@ Small tables (a few thousand rows) are fast with a sequential scan. Every index 
 ## Pros / Cons
 <ProsCons
   pros={[
-    "Shows real rows, time and memory, not guesses.",
+    "Shows real rows, time and I/O, not guesses.",
     "Small changes, such as column order in an index, show up clearly.",
   ]}
   cons={[
-    "ANALYZE runs the query: wrap writes in BEGIN ... ROLLBACK.",
+    "ANALYZE runs the statement: wrap writes in BEGIN ... ROLLBACK.",
     "Plans on tiny test data can differ from production.",
   ]}
 />
@@ -123,13 +177,70 @@ Small tables (a few thousand rows) are fast with a sequential scan. Every index 
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"`EXPLAIN` shows the plan the planner chose, as a tree of nodes with estimated cost and rows; `EXPLAIN ANALYZE` runs it and adds actual rows and time. I use it to find why a query is slow instead of guessing. On a statement screen, a `Seq Scan` that removed 200,000 rows to return 5 told me to add an index on `(account_id, id DESC)`; the plan became an `Index Scan` and went from 12 ms to 0.3 ms. The catch: `ANALYZE` executes writes, so I wrap them in a rollback, and test data must be realistic or the plan lies."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "If it says Seq Scan, add an index." | "A seq scan is right for small tables or when most rows match. I look at rows removed, buffers and the estimate gap first." |
+| "Cost is the time in ms." | "Cost is a planner unit for comparing plans; actual time is measured per loop, and rows are per loop too." |
+| "I ran EXPLAIN ANALYZE on the DELETE to check it." | "Inside `BEGIN ... ROLLBACK`, because `ANALYZE` really executes it." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Estimated rows far from actual? | Stale or missing statistics, or correlated columns. Run `ANALYZE`; consider extended statistics. |
+| Why isn't my index used? | Low selectivity, a function on the column, a type mismatch, or a better plan exists (like the backward primary-key walk above). |
+| What does `BUFFERS` tell you? | How many pages were read from memory (`hit`) or disk (`read`): a stable measure of work. |
+| How do you see plans in production? | `auto_explain` for slow statements and `pg_stat_statements` for the top queries. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A reconciliation query `SELECT sum(amount) FROM ledger_entry WHERE account_id = :id` takes 9 ms. The plan shows `Seq Scan`, `rows=2027` estimated, `rows=2000` actual, "Rows Removed by Filter: 198016".
+
+1. Are the statistics the problem?
+2. What index helps, and which plan node do you expect after it?
+3. Would you expect an Index Only Scan? Why or why not?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. No. The estimate (2,027) is close to the actual (2,000). The problem is reading 200,016 rows to use 2,000.
+2. An index starting with `account_id`, for example `(account_id, id DESC)`. With 2,000 matches spread over many pages, PostgreSQL chose a **Bitmap Heap Scan**: 2.9 ms in our run.
+3. Not with that index: `amount` is not in it, so each row must be read from the table. An index on `(account_id) INCLUDE (amount)` could allow an index-only scan, at the cost of a bigger index.
+
+**Say it:** "The estimates were fine, so statistics weren't the issue; the scan was. An index on `account_id` turned it into a bitmap scan that reads only matching pages. I'd only add `INCLUDE (amount)` if this query is hot enough to pay for a bigger index."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
-    question: "A plan shows Seq Scan with 'Rows Removed by Filter: 99002' and returns 20 rows. What is the first fix to try?",
+    question: "A plan shows Seq Scan with 'Rows Removed by Filter: 198016' and returns 2,000 rows. What is the first fix to try?",
     options: [
-      { label: "An index on the filtered column, plus the ORDER BY column", description: "Then the database reads only the rows it returns.", correct: true },
-      { label: "More memory for sorting", description: "That speeds the sort, not the wasted reads." }
+      { label: "An index on the filtered column", description: "Then the database reads only the rows it needs.", correct: true },
+      { label: "More work_mem for sorting", description: "That speeds a sort, not the wasted reads." },
+      { label: "Run VACUUM FULL", description: "It shrinks the table but still scans every row." }
+    ]
+  },
+  {
+    question: "Spot the bug: a developer runs EXPLAIN ANALYZE DELETE FROM transfer WHERE created_at < '2025-01-01' on production to check the plan. What happened?",
+    options: [
+      { label: "The rows were really deleted", description: "ANALYZE executes the statement. Wrap it in BEGIN ... ROLLBACK, or use plain EXPLAIN.", correct: true },
+      { label: "Nothing; EXPLAIN never changes data", description: "Plain EXPLAIN doesn't, but EXPLAIN ANALYZE runs the statement." },
+      { label: "PostgreSQL refuses EXPLAIN on DELETE", description: "It accepts it." }
+    ]
+  },
+  {
+    question: "Without a matching index, the planner chose Index Scan Backward on the primary key for ORDER BY id DESC LIMIT 20. When does that plan become slow?",
+    options: [
+      { label: "When the account has few rows, so the scan walks far before finding 20", description: "It stops after 20 matches; rare accounts make it read much of the index.", correct: true },
+      { label: "Never; primary-key scans are always fast", description: "It filters on account_id row by row, so cost depends on how rare the account is." },
+      { label: "Only when the table is vacuumed", description: "Vacuum doesn't change this trade-off." }
     ]
   }
 ]} />
