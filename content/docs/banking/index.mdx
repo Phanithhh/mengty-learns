@@ -1,26 +1,39 @@
 ---
 title: Banking
-description: "How money moves safely: ledgers, transfers, idempotency, reconciliation, audit and controls."
+description: "How money moves safely: ledgers, transfers, idempotency, reconciliation, audit, controls and Cambodian rules, for bank backend interviews."
 type: explanation
 level: beginner
 status: stable
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 
-Learn the rules that keep money correct, and how to build and prove them. The code lives in the [MiniBank lab](https://github.com/mt-learns/mengty-learns/tree/main/labs/minibank).
+## TL;DR
+Money must never be created, lost or paid twice by a bug. These pages show the rules that stop it (ledger, locks, idempotency, payment states, reconciliation) and the controls a Cambodian bank expects (audit, maker-checker, step-up, change management).
+The code lives in the [MiniBank lab](https://github.com/mt-learns/mengty-learns/tree/main/labs/minibank).
 
-## Pages
-- [How a bank's systems fit together](/docs/banking/how-a-bank-system-fits-together)
-- [The double-entry ledger](/docs/banking/double-entry-ledger)
-- [A safe money transfer, step by step](/docs/banking/safe-money-transfer)
-- [Idempotency keys](/docs/banking/idempotency-keys)
-- [Payment states and timeouts](/docs/banking/payment-states-and-timeouts)
-- [Reconciliation](/docs/banking/reconciliation)
-- [The audit trail](/docs/banking/audit-trail)
-- [Maker-checker (four eyes)](/docs/banking/maker-checker)
-- [Step-up authentication for large transfers](/docs/banking/step-up-authentication)
-- [KHQR and Bakong, a backend developer's overview](/docs/banking/khqr-and-bakong-overview)
-- [Change and release in a bank](/docs/banking/change-and-release)
-- [Regulation for backend developers (Cambodia)](/docs/banking/regulation-for-developers)
+## Suggested order
+
+| Step | Page | Why now |
+|---|---|---|
+| 1 | [How a bank's systems fit together](/docs/banking/how-a-bank-system-fits-together) | The map, clearing vs settlement, end of day |
+| 2 | [The double-entry ledger](/docs/banking/double-entry-ledger) | How every movement is recorded |
+| 3 | [A safe money transfer, step by step](/docs/banking/safe-money-transfer) | Locks, limits and one transaction |
+| 4 | [Idempotency keys](/docs/banking/idempotency-keys) | Retries without paying twice |
+| 5 | [Payment states and timeouts](/docs/banking/payment-states-and-timeouts) | When the other side doesn't answer |
+| 6 | [Reconciliation](/docs/banking/reconciliation) | Proving the records agree |
+| 7 | [The audit trail](/docs/banking/audit-trail) | Evidence of who did what |
+| 8 | [Maker-checker (four eyes)](/docs/banking/maker-checker) | Two people for sensitive changes |
+| 9 | [Step-up authentication](/docs/banking/step-up-authentication) | Stronger login for large transfers |
+| 10 | [KHQR and Bakong overview](/docs/banking/khqr-and-bakong-overview) | Cambodia's QR payments |
+| 11 | [Change and release in a bank](/docs/banking/change-and-release) | How code reaches production |
+| 12 | [Regulation for backend developers (Cambodia)](/docs/banking/regulation-for-developers) | NBC guidelines in plain words |
+
+## Read these with it
+- [Money with BigDecimal](/docs/java/money-with-bigdecimal): scale, rounding, USD and KHR minor units.
+- [Lost updates and row locks](/docs/sql/lost-update-and-locks): why a transfer locks rows.
+- [@Transactional](/docs/spring/transactional): one transaction, and no remote calls inside it.
+- [Event-driven outbox](/docs/architecture/event-driven-outbox): sending events only after commit, at least once.
+- [HTTP API design](/docs/architecture/api-design): idempotency keys under races.
+- [Passwords, hashing and MFA](/docs/security/passwords) and [compliance engineering](/docs/security/compliance-pci-gdpr-soc2): PCI DSS v4.0.1 for card data.
 
 <LearningMap section="banking" />

@@ -1,22 +1,22 @@
 ---
 title: Caching That Actually Works in CI/CD
-description: Speed up GitHub Actions with pnpm store caching and Docker layer caching (cache-from/to gha), design stable cache keys, and know when caching hurts.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Speed up GitHub Actions with Maven and pnpm caches and Docker layer caching (type=gha), design stable cache keys, and know when caching hurts.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: intermediate
-tags: [ci-cd, github-actions, caching, pnpm, docker]
+tags: [ci-cd, github-actions, caching, pnpm, maven, docker, interview]
 tested_with:
   pnpm: "11.6.0"
-  github_actions: "2026-11 (docs)"
+  github-actions: "docs (checked 2026-12-17)"
 cards:
-  - q: "Why should you cache the pnpm store rather than node_modules in GitHub Actions?"
-    a: "The pnpm content-addressable store is OS/node-clean and safe to share across runs, whereas node_modules contains symlinks/native binaries that break on Node or runner updates."
   - q: "How do you enable BuildKit layer caching in GitHub Actions without a separate registry?"
     a: "Use docker/build-push-action with cache-from: type=gha and cache-to: type=gha,mode=max."
   - q: "What happens if a GitHub Actions cache key is too broad (missing lockfile hash)?"
     a: "CI restores stale dependencies or stale layers even after pnpm-lock.yaml changes, causing phantom passes or hard-to-debug build errors."
+  - q: "Should a CI cache ever hold secrets or release artifacts?"
+    a: "No. Caches can be restored by other runs and branches; artifacts to deploy are built and published once, by digest."
   - q: "When does caching in CI actually make builds slower?"
     a: "When downloading and extracting a huge cache archive over the network takes longer than running the step fresh (e.g., tiny installs or unlayered build outputs)."
 related:
@@ -33,7 +33,20 @@ sources:
 ---
 
 ## TL;DR
-Cache **inputs that are slow to fetch and deterministic to key**: the **pnpm store** (via `actions/setup-node` with `cache: 'pnpm'`) and **Docker BuildKit layers** (`type=gha,mode=max`). Never cache `node_modules` directly, always hash your lockfile in the key, and skip caching if restore/save takes longer than recomputing.
+Cache what is **slow to fetch and easy to key**: the Maven `~/.m2` repository, the pnpm store, and Docker layers (`type=gha,mode=max`).
+Key on the lockfile or `pom.xml` hash, never cache `node_modules`, and drop a cache that costs more time than it saves.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Cache key** | The exact name a cache entry is saved and looked up under, usually including a file hash, so that changed inputs get a new entry | GitHub docs, Caching dependencies |
+| **Restore key** | A prefix used when the exact key misses, so that the newest close match can be restored | GitHub docs, Caching dependencies |
+| **Cache hit / miss** | Whether a lookup found an entry, so that the job either skips work or does it and saves the result | GitHub docs |
+| **BuildKit cache export** | Saving build-step results outside the builder (`--cache-to`), so that a fresh runner can reuse layers | Docker docs, Cache backends |
+
+## Example: MiniBank builds before and after caching
+Without a cache, every MiniBank CI run downloads all Spring Boot, Hibernate and Testcontainers jars into an empty `~/.m2`. With `actions/setup-java` and `cache: maven`, the key includes the hash of every `pom.xml`: a code-only PR restores `~/.m2` and goes straight to compiling; a PR that bumps a dependency misses once, downloads, and saves a new entry. Measure both cases in the job timings before and after; keep the cache only if it pays.
 
 ## Why it exists
 Fresh GitHub Actions runners start with an empty disk on every job. Re-downloading 750+ npm packages or rebuilding a multi-stage Docker image from `apt-get` on every pull request wastes minutes of runner time and feedback loops.
@@ -62,32 +75,37 @@ A CI cache is a **key-value archive** (`tar.zst`) stored next to your repo:
 
 ## Do it
 
-### 1. pnpm store cache in GitHub Actions
-Pin actions to full commit SHAs (supply-chain best practice) and let `setup-node` handle the pnpm store key automatically:
+### 1. Maven and pnpm caches
+Let the setup actions build the key. SHAs below are copied from this repo's workflows:
 
 ```yaml
-# .github/workflows/ci.yml (example; not run directly)
-steps:
-  - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-  - uses: pnpm/action-setup@a7487c7e89a18df2991f7f222e4898a00d66ddda # v4.1.0
-  - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-    with:
-      node-version: "22"
-      cache: "pnpm"
-  - run: pnpm install --frozen-lockfile
+# Maven (as in labs.yml; not run here)
+- uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+  with:
+    distribution: temurin
+    java-version: 25
+    cache: maven
+
+# pnpm (as in ci.yml; not run here)
+- uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+- uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+  with:
+    node-version: 22
+    cache: pnpm
+- run: pnpm install --frozen-lockfile
 ```
 
 ### 2. Docker BuildKit layer cache (`type=gha`)
 Use `docker/setup-buildx-action` and `docker/build-push-action` with `mode=max` so intermediate multi-stage layers (`deps`, `builder`) are cached too—not just the final `runner` stage:
 
 ```yaml
-# Docker BuildKit GHA cache (not run directly)
-- uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2e # v3.10.0
-- uses: docker/build-push-action@14487ce63c7a62a4a324672d2e86b94230dd13d3 # v6.15.0
+# Docker BuildKit GHA cache (not run). Replace <sha> with the full commit SHA of the release you use.
+- uses: docker/setup-buildx-action@<sha> # v3
+- uses: docker/build-push-action@<sha> # v6
   with:
-    context: .
+    context: labs/minibank
     push: false
-    tags: web:ci
+    tags: minibank:ci
     cache-from: type=gha
     cache-to: type=gha,mode=max
 ```
@@ -95,6 +113,11 @@ Use `docker/setup-buildx-action` and `docker/build-push-action` with `mode=max` 
 <Tip>
 Notice `mode=max`: the default `mode=min` only exports layers from the final image stage, which means a multi-stage `builder` stage misses the cache on every run.
 </Tip>
+
+## When you DON'T need this
+- **Tiny installs:** if a fresh install takes 10 seconds, a cache that takes 10 seconds to restore buys nothing.
+- **Release builds that must be clean:** some teams build release artifacts without restore keys, so nothing stale can enter. Exact-key caches are still fine.
+- **Secrets or deployable outputs:** never put them in a cache; other branches' runs can restore it.
 
 ## Gotchas
 - **Caching `node_modules`:** breaks native addons across Node versions and leaves orphan packages when dependencies are removed. Cache the pnpm store instead.
@@ -107,6 +130,38 @@ Notice `mode=max`: the default `mode=min` only exports layers from the final ima
 - [ ] Use `--frozen-lockfile` so CI never silently mutates the lockfile
 - [ ] Set `cache-to: type=gha,mode=max` for multi-stage Dockerfiles
 - [ ] Measure job duration with and without cache—remove caches that don't save at least 20–30 seconds
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A CI cache saves slow, repeatable work between runs under a key, usually a hash of the lockfile or `pom.xml`. Fresh runners start empty, so without it every run downloads every dependency. For MiniBank, `setup-java` with `cache: maven` restores `~/.m2`, and Docker builds use the GitHub Actions cache backend with `mode=max` so the dependency layer is reused. The trade-off: a wrong key gives stale results, and a huge cache can be slower than no cache, so I measure it."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Cache everything to be fast." | "Cache inputs keyed by their hash; never outputs I deploy, never secrets. Measure the gain." |
+| "Cache `node_modules`." | "Cache the package store; `node_modules` breaks on Node or OS changes." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Can a feature branch read another branch's cache? | No: only its own and the default branch's. |
+| Cache vs artifact? | Cache: optional speed-up across runs. Artifact: required output of this run. |
+| Why `mode=max` for Docker? | It also exports intermediate stages, so the build stage is reused. |
+
+## Practice: solve it, then explain it
+
+**Problem.** MiniBank CI uses `actions/cache` with the fixed key `m2` for `~/.m2`. It was fast in January. By June, after many dependency upgrades, every run downloads dozens of jars again, though the log says "Cache restored from key: m2".
+
+<details>
+<summary>Show a model answer</summary>
+
+A cache entry is immutable: once key `m2` exists, later runs restore it but never save over it. So the cache still holds January's jars, and every newer version is downloaded on every run. Fix: use `setup-java` with `cache: maven` (its key includes the hash of the `pom.xml` files), or key on `hashFiles('**/pom.xml')`, so a dependency change creates a new entry. Then delete the old entry.
+
+**Say it:** "The key didn't include the inputs, so the cache froze at its first version. The key must change when the dependencies change."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
@@ -125,10 +180,19 @@ Notice `mode=max`: the default `mode=min` only exports layers from the final ima
       { label: "GitHub Actions refuses to run without a hash", description: "Static keys are valid syntax, just bad practice." },
       { label: "pnpm deletes the lockfile on cache hit", description: "pnpm never deletes pnpm-lock.yaml on a cache hit." }
     ]
+  },
+  {
+    question: "Earlier topic: why does the Docker cache only help MiniBank if pom.xml is copied before src?",
+    options: [
+      { label: "Otherwise every code change invalidates the dependency layer, so there is nothing stable to reuse", description: "Cache hits depend on step order in the Dockerfile.", correct: true },
+      { label: "type=gha only caches files named pom.xml", description: "It caches build layers, whatever they contain." },
+      { label: "Maven refuses to run without a cache", description: "Maven runs fine; it just downloads everything." }
+    ]
   }
 ]} />
 
 ## Sources
+- [GitHub Docs: Building and testing Java with Maven (caching)](https://docs.github.com/en/actions/tutorials/build-and-test-code/java-with-maven)
 - [GitHub Docs: Caching dependencies to speed up workflows](https://docs.github.com/en/actions/writing-workflows/choosing-what-to-cache/caching-dependencies-to-speed-up-workflows)
 - [pnpm Docs: Continuous Integration (GitHub Actions)](https://pnpm.io/continuous-integration#github-actions)
 - [Docker Docs: GitHub Actions cache backend (gha)](https://docs.docker.com/build/cache/backends/gha/)

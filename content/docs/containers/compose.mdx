@@ -1,12 +1,12 @@
 ---
 title: Docker Compose
-description: Run multi-container stacks locally or on a single host with automatic service DNS, health-gated depends_on, isolated networks, env files, secrets, and profiles.
-updated: "2026-11-26"
-verified: "2026-11-26"
+description: Run a multi-container stack on one host with service DNS, health-gated depends_on, isolated networks, secrets and profiles, using the MiniBank stack.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: concept
 type: explanation
 level: beginner
-tags: [docker, compose, dns, healthcheck, networking]
+tags: [docker, compose, dns, healthcheck, networking, java, interview]
 tested_with:
   docker: "29.4.3"
   docker-compose: "5.1.3"
@@ -23,6 +23,8 @@ related:
   - containers/docker-basics
   - containers/dockerfile-best-practices
   - foundations/networking-basics
+  - spring/testing-with-testcontainers
+  - kubernetes/pods-deployments
 sources:
   - title: "Docker Docs: Networking in Compose"
     url: https://docs.docker.com/compose/how-tos/networking/
@@ -35,7 +37,38 @@ sources:
 ---
 
 ## TL;DR
-Docker Compose wires multi-container apps together on one host using a single `compose.yaml`. Every service gets an entry in Compose's embedded **DNS**, explicit **networks** isolate traffic, **`depends_on` with `condition: service_healthy`** prevents race conditions at startup, and **profiles** keep optional tools out of your default stack.
+Compose starts a multi-container app on **one host** from one `compose.yaml`. Services find each other **by name** through Docker's DNS.
+`depends_on` with `condition: service_healthy` waits for real readiness; **secrets** are files, and **profiles** keep optional tools off by default.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Compose project** | A set of services, networks and volumes defined in one Compose file and managed together, so that one command starts or stops the whole app | Compose Specification |
+| **Service** | A named container definition (image, settings, replicas) inside a Compose project, so that other services can reach it by that name | Compose Specification |
+| **Embedded DNS** | A DNS server Docker runs for user-defined networks (at `127.0.0.11` in each container), so that service names resolve to current container IPs | Docker docs, Networking in Compose |
+| **Healthcheck** | A command the engine runs inside a container at an interval, so that it can mark the container `healthy` or `unhealthy` | Dockerfile and Compose reference |
+| **Profile** | A label on a service that keeps it off unless that profile is enabled, so that debug tools don't start by default | Docker docs, Profiles |
+
+## Example: the MiniBank stack
+`labs/minibank/compose.yaml` starts PostgreSQL, Keycloak, the Spring Boot app and Nginx. The app waits for a healthy database, and Nginx waits for a healthy app:
+
+```yaml title="labs/minibank/compose.yaml (excerpt, not run in this review)"
+  app:
+    build: .
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/minibank   # "db" is the service name
+      DB_PASSWORD: ${DB_APP_PASSWORD}
+    depends_on:
+      db: { condition: service_healthy }
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/actuator/health/readiness"]
+```
+
+The JDBC URL uses `db`, not an IP. The app's health check calls Spring Boot's **readiness** endpoint, the same one a [Kubernetes readiness probe](/docs/kubernetes/probes) uses. The lab passes passwords from a generated `.env` file; the general example below shows the safer `secrets:` form.
 
 ## Intent
 <Intent>
@@ -134,7 +167,7 @@ secrets:
 ```
 
 ## When you DON'T need this
-- **Single-container apps or static sites:** If your app is one stateless binary or static assets (like this site), `docker run` or a static host is simpler than maintaining a `compose.yaml`.
+- **Single-container apps:** one stateless container needs only `docker run`. This site runs on Cloudflare Workers and uses no Compose at all.
 - **Multi-node scheduling or auto-scaling:** Compose targets a single Docker Engine host. Once you need rolling updates across multiple machines, bin-packing, or self-healing across node failures, move to Kubernetes or a managed container platform.
 - **Cost / complexity trade-off:** Compose is free and ships with Docker Desktop / Docker Engine, so its operational overhead is near zero—but single-host simplicity means zero built-in high availability if that host goes down.
 
@@ -195,6 +228,39 @@ secrets:
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Docker Compose defines a multi-container app in one YAML file and runs it on a single Docker host. Services reach each other by name through Docker's embedded DNS, and `depends_on` with `service_healthy` waits until a dependency's health check passes. For MiniBank, one `docker compose up` starts PostgreSQL, Keycloak, the Spring Boot API and Nginx, and the API waits for a healthy database. The trade-off: one host, no self-healing across machines, so production goes to Kubernetes or a managed platform."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "`depends_on` makes the app wait for the DB." | "Only for the container to start, unless I add `condition: service_healthy` and a real health check. The app should still retry on connect." |
+| "I put the password in `environment`." | "Env vars show in `docker inspect`. I use `secrets:`, mounted under `/run/secrets`." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Compose vs Kubernetes? | Compose: one host, simple. Kubernetes: many nodes, scheduling, self-healing, rolling updates. |
+| How do two services on different networks talk? | They can't, unless one joins both networks. |
+| How do you run integration tests against Postgres in Java? | Testcontainers starts a throwaway container per test run. See [Testcontainers](/docs/spring/testing-with-testcontainers). |
+
+## Practice: solve it, then explain it
+
+**Problem.** After `docker compose up`, the MiniBank app logs `Connection to localhost:5432 refused` and exits. Someone adds `depends_on: [db]`; it still fails sometimes. Find two causes.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. `localhost` inside the app container is the app container itself. Use the service name: `jdbc:postgresql://db:5432/minibank`.
+2. Plain `depends_on` waits for the container to start, not for Postgres to accept connections. Add a `pg_isready` health check on `db` and `condition: service_healthy` on the app.
+
+**Say it:** "Each container has its own localhost, so I connect by service name. And I gate start-up on a health check, because a started container isn't a ready database."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
@@ -211,6 +277,14 @@ secrets:
       { label: "/run/secrets/db_password", description: "Compose mounts secrets as files under /run/secrets/<secret_name>.", correct: true },
       { label: "As an environment variable $DB_PASSWORD", description: "Environment variables leak via docker inspect and child processes; secrets are files." },
       { label: "/etc/docker/secrets/db_password", description: "The standard in-container path is /run/secrets/<name>." }
+    ]
+  },
+  {
+    question: "Inside the app container, the JDBC URL is jdbc:postgresql://localhost:5432/minibank. What happens?",
+    options: [
+      { label: "Connection refused: localhost is the app container itself", description: "Each container has its own network namespace; use the service name db.", correct: true },
+      { label: "It works, because Compose maps localhost to the database", description: "Compose resolves service names, not localhost." },
+      { label: "It works only if the db port is published on the host", description: "Publishing exposes it on the host, not inside the app container's localhost." }
     ]
   }
 ]} />

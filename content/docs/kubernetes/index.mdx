@@ -1,12 +1,27 @@
 ---
 title: Kubernetes
-description: Pods, Services and how a request finds its way in.
+description: How Kubernetes runs, routes, sizes and configures a Spring Boot bank service, from kubectl apply to probes, OOMKilled and Gateway API.
 type: explanation
 level: beginner
 status: stable
-updated: 2026-11-27
+updated: "2026-12-17"
 ---
 
-Pods, Services and how a request finds its way in.
+## TL;DR
+Kubernetes keeps your containers in the state you declare: the right number, on the right nodes, reachable by name, restarted when broken.
+These pages follow the MiniBank Spring Boot API from `kubectl apply` to a safe rollout, each with a 30-second interview answer. Current minor version: 1.37 (checked on kubernetes.io/releases, 2026-12-17).
+
+## Suggested order
+
+| Step | Pages | You will be able to say |
+|---|---|---|
+| 1. How it works | [What happens on kubectl apply](/docs/kubernetes/kubectl-apply) | Why "configured" doesn't mean "running" |
+| 2. Running the app | [Pods and Deployments](/docs/kubernetes/pods-deployments), [Probes](/docs/kubernetes/probes) | How a rollout stays zero-downtime |
+| 3. Sizing it | [Requests, limits and OOMKilled](/docs/kubernetes/requests-limits-oom) | Why a JVM gets killed, and the flags that fix it |
+| 4. Reaching it | [Service routing](/docs/kubernetes/service-routing) | Gateway API, Services, EndpointSlices |
+| 5. Configuring it | [ConfigMaps and Secrets](/docs/kubernetes/configmaps-secrets), [Helm basics](/docs/kubernetes/helm-basics) | Where config and passwords live per environment |
+| 6. Quick reference | [kubectl cheatsheet](/docs/kubernetes/kubectl-cheatsheet) | The first command for each Pod problem |
+
+Before this: [Containers](/docs/containers). After this: [CI/CD](/docs/ci-cd) and [GitOps](/docs/gitops). Interview practice: [DevOps and SRE interview](/docs/career/devops-sre-interview).
 
 <LearningMap section="kubernetes" />

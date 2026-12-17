@@ -5,7 +5,7 @@ kind: note
 type: how-to
 level: beginner
 tags: [career, resume, writing, job-search]
-updated: "2026-11-28"
+updated: "2026-12-17"
 status: stable
 cards:
   - q: "What makes an engineering resume bullet strong?"
@@ -102,6 +102,8 @@ Three rules keep bullets honest:
 | Skills | Languages and tools you can discuss | Skill bars and percentage ratings |
 | Education | Degree, school, year | Coursework from a decade ago |
 
+**Local norms differ.** Some employers ask for a photo, date of birth or references on a CV; others don't. Follow what the job post or recruiter asks for. *(No official source checked for Cambodian CV norms.)*
+
 Order the sections so the strongest evidence appears first. A new graduate leads with projects and education. An experienced engineer leads with impact.
 
 ## 5. Templates
@@ -113,15 +115,44 @@ Order the sections so the strongest evidence appears first. A new graduate leads
 
 <Template
   title="One-page resume skeleton"
-  text={"Name\nCity, time zone | email | GitHub | linkedin.com/in/you\n\nSUMMARY\nSenior backend engineer focused on payments and reliability. TypeScript, Go, PostgreSQL, Kubernetes.\n\nEXPERIENCE\nCompany, Role, Dates\n- Impact bullet with mechanism and result\n- Impact bullet with mechanism and result\n- Impact bullet with mechanism and result\n\nPROJECTS\nProject, stack, one line on the problem, one line on the result\n\nSKILLS\nLanguages: TypeScript, Go, SQL\nTools: PostgreSQL, Redis, Docker, Kubernetes\n\nEDUCATION\nDegree, School, Year"}
+  text={"Name\nCity, time zone | email | GitHub | linkedin.com/in/you\n\nSUMMARY\nFull-stack developer (3 years) moving to Java backend; focused on correct, tested services that handle money. Java, Spring Boot, PostgreSQL, React.\n\nEXPERIENCE\nCompany, Role, Dates\n- Impact bullet with mechanism and result\n- Impact bullet with mechanism and result\n- Impact bullet with mechanism and result\n\nPROJECTS\nProject, stack, one line on the problem, one line on the result\n\nSKILLS\nLanguages: Java, SQL, TypeScript\nTools: Spring Boot, PostgreSQL, JUnit, Testcontainers, Docker, Git\n\nEDUCATION\nDegree, School, Year"}
 />
 
-## 6. Gotchas
+## 6. Worked example: one bullet, three drafts
+
+Your real work: you maintained an internal loan-application tool (React + Spring Boot) and fixed slow report exports.
+
+| Draft | Bullet | Problem |
+|---|---|---|
+| 1 | "Responsible for the loan tool frontend and backend." | A duty, no change |
+| 2 | "Improved report export performance." | No mechanism, no number |
+| 3 | "Cut the monthly loan report export from about 4 minutes to 20 seconds by replacing per-row queries with one paged SQL query (Spring Boot, PostgreSQL)." | Action, mechanism, measured result |
+
+Only write numbers you measured and can explain. "About" is fine; invented precision is not.
+
+## 7. Gotchas
 
 - **Duties instead of outcomes.** "Responsible for the API" tells the reader nothing about whether the API worked.
 - **Keyword stuffing.** A wall of tools invites questions you cannot answer. List what you can discuss.
 - **A second page with no new evidence.** If page two repeats older roles, cut it.
 - **Unreadable formatting.** Use a single column, a standard font, and a PDF. Fancy layouts break parsers and skimmers.
+
+## Practice: solve it, then explain it
+
+**Problem.** Rewrite these two bullets for a mid-level Java backend role at a bank. Invent nothing: where a number is missing, write how you would measure it.
+
+1. "Worked on REST APIs for the mobile app."
+2. "Helped with testing."
+
+<details>
+<summary>Show a model answer</summary>
+
+1. "Built 6 REST endpoints in Spring Boot for the mobile app's account screens, with request validation and problem-details errors; [measure: p95 latency from the API gateway logs]."
+2. "Added Testcontainers integration tests for the payment module against real PostgreSQL, raising its line coverage from [X]% to [Y]% and catching [N] bugs before release; [measure: coverage report before and after, bug tickets linked to failing tests]."
+
+**Why:** each bullet now has a verb you can defend, the mechanism a bank interviewer will ask about (validation, real-database tests), and a result you can show. Brackets stay until you have the real number.
+
+</details>
 
 ## Key takeaways
 
@@ -138,7 +169,7 @@ Order the sections so the strongest evidence appears first. A new graduate leads
 
 <Quiz questions={[
   {
-    question: "Which bullet is stronger for a senior backend role?",
+    question: "Which bullet is stronger for a mid-level backend role?",
     options: [
       { label: "Reduced checkout p95 latency from 800 ms to 320 ms by caching currency rates", description: "Shows action, mechanism, and a measured result.", correct: true },
       { label: "Responsible for the checkout service", description: "Describes a duty without evidence of impact." },
@@ -151,6 +182,14 @@ Order the sections so the strongest evidence appears first. A new graduate leads
       { label: "Only if you can discuss it in an interview", description: "A skills list is a promise that you can go deeper when asked.", correct: true },
       { label: "Yes, because more keywords help pass filters", description: "Keywords you cannot defend create a bad interview." },
       { label: "Yes, but in a separate section for old tools", description: "The reader still treats every listed skill as current." }
+    ]
+  },
+  {
+    question: "You don't know the exact speed-up from a change you made. What should the bullet say?",
+    options: [
+      { label: "Describe the mechanism and give a number only after you measure it, or a rounded honest one", description: "Interviewers ask how you measured; you must be able to answer.", correct: true },
+      { label: "Pick a believable number like 73%", description: "Invented precision fails the first follow-up question." },
+      { label: "Leave the bullet out completely", description: "The work still counts; describe the mechanism honestly." }
     ]
   }
 ]} />

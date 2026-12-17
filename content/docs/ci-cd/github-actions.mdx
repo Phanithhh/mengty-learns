@@ -1,28 +1,30 @@
 ---
 title: GitHub Actions Workflow
-description: How to write a minimal, supply-chain-safe GitHub Actions CI workflow with SHA-pinned actions and deterministic installs.
+description: Write a small, supply-chain-safe GitHub Actions workflow for a Maven project, with SHA-pinned actions, a read-only token and repeatable installs.
 type: how-to
 kind: note
 level: intermediate
-tags: [ci-cd, github-actions, supply-chain]
+tags: [ci-cd, github-actions, supply-chain, java, interview]
 status: stable
-updated: "2026-11-26"
-verified: "2026-11-26"
+updated: "2026-12-17"
+verified: "2026-12-17"
 tested_with:
-  node: "22.22.3"
+  github-actions: "docs (checked 2026-12-17); SHAs copied from this repo's workflows"
 cards:
   - q: "What triggers a GitHub Actions workflow?"
     a: "Events listed under on:, such as push, pull_request, schedule, or workflow_dispatch."
   - q: "Why should you pin action versions to a full 40-character commit SHA?"
     a: "Git tags like @v4 are mutable; pinning the full commit SHA prevents supply-chain attacks if a tag is moved or overwritten."
-  - q: "Why use npm ci instead of npm install in CI?"
-    a: "npm ci installs exact versions from package-lock.json and fails on lockfile drift, making CI builds reproducible."
-  - q: "How do you cache dependencies in GitHub Actions?"
-    a: "Use actions/setup-node with cache: npm (or pnpm/yarn) or actions/cache keyed on the lockfile hash."
+  - q: "What should the top-level permissions of a CI workflow be?"
+    a: "contents: read. Grant more (id-token: write, contents: write) only to the job that needs it."
+  - q: "How do you cache Maven dependencies in GitHub Actions?"
+    a: "actions/setup-java with cache: maven, which keys ~/.m2/repository on the hash of pom.xml files."
 related:
   - ci-cd/this-site-pipeline
   - containers/docker-basics
-  - kubernetes/kubectl-cheatsheet
+  - ci-cd/pipeline-anatomy
+  - ci-cd/oidc-not-keys
+  - security/supply-chain
 sources:
   - title: GitHub Actions Documentation
     url: https://docs.github.com/en/actions
@@ -31,7 +33,46 @@ sources:
 ---
 
 ## TL;DR
-A GitHub Actions workflow lives in `.github/workflows/*.yml`, runs jobs on GitHub-hosted runners in response to events like `push` or `pull_request`, and should pin third-party actions to full 40-character commit SHAs, declare minimal `permissions`, and use `npm ci` for deterministic installs.
+A workflow in `.github/workflows/*.yml` runs jobs on fresh runners when events like `push` or `pull_request` happen.
+Pin every action to a full commit SHA, set `permissions: contents: read`, and install from a lockfile or fixed versions.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Workflow** | A configurable automated process defined in a YAML file in `.github/workflows`, so that repository events run jobs | GitHub docs, Understanding GitHub Actions |
+| **Job** | A set of steps that run on the same runner, in parallel with other jobs unless `needs:` orders them, so that independent checks finish sooner | GitHub docs |
+| **Action** | A reusable step published in a repository and called with `uses:`, so that common tasks aren't rewritten | GitHub docs |
+| **Runner** | A machine that runs one job at a time, fresh for each job on GitHub-hosted runners, so that jobs don't leak state into each other | GitHub docs |
+| **`GITHUB_TOKEN`** | A short-lived token created for each run with the permissions you declare, so that steps can call the GitHub API with least privilege | GitHub docs, Automatic token authentication |
+
+## Example: MiniBank on every pull request
+Every PR must compile, run unit and Testcontainers tests on Java 25, and never get write access:
+
+```yaml title=".github/workflows/minibank.yml (not run)"
+name: MiniBank CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: maven
+      - run: mvn -B verify
+```
+
+Both SHAs are copied from this repo's `labs.yml`, whose `java` job runs the real MiniBank tests this way. Testcontainers uses the runner's Docker, so no database service is needed.
 
 ## Why it exists
 Manual "works on my machine" checks break as soon as multiple commits or contributors land on a repo. CI automates lint, tests, and builds on every change in a clean environment—provided the workflow itself doesn't introduce mutable dependencies or overly broad token permissions.
@@ -47,7 +88,7 @@ Think of a workflow YAML file as four nested layers:
 
 ## Do it
 
-Create `.github/workflows/ci.yml` with SHA-pinned actions, `permissions: contents: read`, and `npm ci`:
+The same shape for a Node project, with `npm ci`:
 
 ```yaml
 name: CI
@@ -86,12 +127,49 @@ git ls-remote https://github.com/actions/checkout.git refs/tags/v4.2.2
 
 - **`npm install` in CI:** `npm install` can silently update `package-lock.json` or install newer semver matches. Always use `npm ci` (or `pnpm install --frozen-lockfile`) so CI fails loudly when the lockfile is out of sync.
 - **Default `GITHUB_TOKEN` scope:** Always set explicit `permissions:` at the workflow or job level so a compromised step cannot write to the repository.
+- **Pins can still pull tags:** in March 2026, `aquasecurity/trivy-action` tags were hijacked; old SHA-pinned versions still called `setup-trivy` by tag. Check what a pinned action pulls in. Full story in [supply chain](/docs/security/supply-chain).
+- **`pull_request_target`:** it runs with the base repo's secrets and write token. Never check out and run fork code in it.
 
 ## Production checklist
 - [ ] Pin all `uses:` references to 40-char commit SHAs with `# vX.Y.Z` comments.
 - [ ] Declare explicit least-privilege `permissions:` (usually `contents: read`).
 - [ ] Use `npm ci` / `pnpm install --frozen-lockfile` and enable dependency caching.
 - [ ] Validate workflow syntax with `actionlint` before merging.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"GitHub Actions runs workflows, YAML files of jobs and steps, on fresh runners when repo events happen. A CI workflow is code that runs with access to your repo, so I treat it as part of the attack surface: every action pinned to a full commit SHA, the token read-only by default, and installs from a lockfile. For MiniBank, PRs run `mvn verify` on Temurin 25 with a Maven cache, and only the deploy job gets `id-token: write` for OIDC. The trade-off of SHA pinning: you must update pins on purpose, so Renovate opens those PRs."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "`@v4` is pinned." | "A tag can move. Only a full SHA is immutable, and I check what the pinned code pulls in." |
+| "The token can do whatever the job needs." | "Read-only at the top; extra permissions per job only." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do jobs share files? | Artifacts within a run; caches across runs. Jobs don't share disks. |
+| How do you run tests on Java 21 and 25? | A `strategy.matrix` with `java-version: [21, 25]`. |
+| How do you stop two prod deploys at once? | A `concurrency` group without cancel-in-progress. |
+
+## Practice: solve it, then explain it
+
+**Problem.** Review this workflow for a payments repo: it uses `actions/checkout@v4`, `some-org/setup-maven@main`, has no `permissions:` block, and on `pull_request_target` checks out the PR head and runs `mvn verify` with `secrets.NEXUS_TOKEN` in the environment. List the risks and fixes.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. `@v4` and especially `@main` are mutable: pin to full SHAs with a version comment.
+2. No `permissions:`: the token may get the repo's default (possibly write). Add `permissions: contents: read`.
+3. `pull_request_target` + checkout of PR code + a secret: any fork PR can run code that steals `NEXUS_TOKEN` and the write token. Use `pull_request` (no secrets for forks) for building PR code.
+4. Prefer `actions/setup-java` with `cache: maven` over an unknown third-party action.
+
+**Say it:** "Mutable refs, a default-scope token, and running untrusted fork code with secrets. Pin by SHA, read-only token, and use `pull_request` for untrusted code."
+
+</details>
 
 ## Check yourself
 
@@ -111,9 +189,18 @@ git ls-remote https://github.com/actions/checkout.git refs/tags/v4.2.2
       { label: "It automatically upgrades outdated dependencies before running tests", description: "Upgrading dependencies during CI would break reproducibility." },
       { label: "It skips running package.json scripts by default", description: "npm ci still runs lifecycle scripts unless --ignore-scripts is passed." }
     ]
+  },
+  {
+    question: "Only the deploy job needs to request an OIDC token. Where do you grant id-token: write?",
+    options: [
+      { label: "On the deploy job only; keep contents: read at the top", description: "Least privilege per job.", correct: true },
+      { label: "At the workflow top level, so every job has it", description: "Test jobs that run PR code would then be able to request cloud tokens." },
+      { label: "Nowhere: OIDC tokens are always available", description: "Without id-token: write, GitHub refuses to mint the token." }
+    ]
   }
 ]} />
 
 ## Sources
+- [GitHub Docs: Building and testing Java with Maven](https://docs.github.com/en/actions/tutorials/build-and-test-code/java-with-maven)
 - [GitHub Actions Documentation](https://docs.github.com/en/actions)
 - [Security hardening for GitHub Actions](https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions)

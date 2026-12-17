@@ -1,15 +1,15 @@
 ---
 title: "Helm Basics: Charts, Values, Releases, and Kustomize"
-description: Package parameterized Kubernetes manifests with Helm charts, manage releases and rollbacks, and know when Kustomize is simpler.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Package Kubernetes manifests as Helm charts, install a Spring Boot service per environment, roll back a release, and know when Kustomize is simpler.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: tutorial
 level: beginner
-tags: [kubernetes, helm, kustomize, packaging, releases]
+tags: [kubernetes, helm, kustomize, packaging, releases, interview]
 tested_with:
-  helm: "4.3 (docs)"
-  kubernetes: "1.36 (docs)"
+  helm: "4 (docs)"
+  kubernetes: "1.37 (docs)"
 cards:
   - q: "In Helm, what is the difference between a Chart and a Release?"
     a: "A Chart is the reusable template package (Chart.yaml, templates/, values.yaml); a Release is one installed instance of that chart in a cluster."
@@ -23,6 +23,7 @@ related:
   - kubernetes/kubectl-apply
   - kubernetes/pods-deployments
   - gitops/what-is-gitops
+  - kubernetes/configmaps-secrets
 sources:
   - title: "Helm Docs: Charts"
     url: https://helm.sh/docs/topics/charts/
@@ -30,13 +31,46 @@ sources:
     url: https://helm.sh/docs/intro/using_helm/
   - title: "Kubernetes Docs: Declarative Management using Kustomize"
     url: https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/
+  - title: "Helm Docs: Helm 4 overview (changes from Helm 3)"
+    url: https://helm.sh/docs/overview
 ---
 
 ## TL;DR
-**Helm** packages Kubernetes YAML into reusable **charts** (`Chart.yaml`, `templates/`, `values.yaml`), tracks each deployment as a versioned **release**, and supports `helm upgrade` and `helm rollback`. If you only patch your own manifests per environment, **Kustomize** (built into `kubectl -k`) is simpler and template-free.
+**Helm** turns templated YAML into a **chart**, fills it with **values** per environment, and tracks each install as a **release** you can upgrade and roll back.
+If you only patch your own YAML per environment, **Kustomize** (`kubectl apply -k`) is simpler.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Chart** | A package of templated Kubernetes manifests with metadata and default values, so that one app can be installed many times in different ways | Helm docs, Charts |
+| **Values** | Settings merged over a chart's `values.yaml` at render time, so that the same chart fits dev, test and prod | Helm docs, Values files |
+| **Release** | One installed instance of a chart in a cluster, with numbered revisions, so that you can upgrade and roll it back | Helm docs, Using Helm |
+| **Kustomize** | A tool built into `kubectl` that patches plain YAML through a base and overlays, so that environments differ without templates | Kubernetes docs, Kustomize |
+
+## Example: MiniBank in test and prod
+One chart, two values files. Prod gets more replicas and a bigger memory limit; the image tag is the one CI built:
+
+```yaml title="values-prod.yaml (not run)"
+replicaCount: 3
+image:
+  repository: registry.example.com/minibank
+  tag: "1.4.0"
+resources:
+  requests: { cpu: 500m, memory: 768Mi }
+  limits: { memory: 768Mi }
+javaOpts: "-XX:MaxRAMPercentage=75"
+```
+
+```bash
+# not run (helm is not installed here)
+helm upgrade --install minibank ./charts/minibank -n prod -f values-prod.yaml --wait
+helm history minibank -n prod
+helm rollback minibank 4 -n prod     # creates revision N+1 with revision 4's manifests
+```
 
 ## Why it exists
-Copy-pasting `Deployment` and `Service` YAML across 10 microservices or 3 environments drifts fast. Helm solves two problems: **distributing third-party software** (like `ingress-nginx` or `cert-manager`) as versioned packages, and **parameterizing** manifests with typed/merged `values.yaml` overrides.
+Copy-pasting `Deployment` and `Service` YAML across many services or environments drifts fast. Helm solves two problems: **distributing third-party software** (for example `cert-manager` or a Gateway API controller) as versioned packages, and **parameterizing** manifests with values files.
 
 ## Mental model
 Think of Helm as a **template renderer + release tracker**:
@@ -84,12 +118,46 @@ Kustomize is built directly into `kubectl apply -k` and avoids Go templates (`{{
 - **`--set` vs `-f`:** `--set` silently breaks on commas, dots, and types (e.g., `123456` parsed as float); always prefer `-f values.yaml` files.
 - **Blindly upgrading:** always run `helm template` or the `helm diff` plugin in CI before `helm upgrade` in production.
 - **Release secrets bloat:** set `--history-max 10` on `helm upgrade` so old revision Secrets don't pile up in `etcd`.
+- **Helm 4 changes:** new installs use server-side apply, `--atomic` is now `--rollback-on-failure`, and `--force` is `--force-replace` (old names still work with a warning).
+- **Secrets in values files:** values are stored in the release Secret and often in Git. Keep passwords out; reference a Kubernetes Secret instead (see [ConfigMaps and Secrets](/docs/kubernetes/configmaps-secrets)).
 
 ## Production checklist
 - [ ] Pin chart versions (`--version 1.2.3`) in CI and GitOps manifests
 - [ ] Store environment overrides in Git-tracked `values-<env>.yaml` files, not ad-hoc `--set` flags
 - [ ] Run `helm lint` and `helm template ... | kubeconform -strict` in CI
-- [ ] Set `--history-max 10` and `--atomic` (or GitOps reconciliation) for safe failed-upgrade recovery
+- [ ] Set `--history-max 10` and `--rollback-on-failure` (Helm 3: `--atomic`), or let GitOps reconcile
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Helm is a package manager for Kubernetes: a chart holds templated manifests, values fill them per environment, and each install is a release with revisions. It removes copy-paste YAML and gives me `helm rollback`. For MiniBank one chart serves test and prod, and only `values-prod.yaml` changes replicas, resources and the image tag CI built. The trade-off is Go-template complexity; if I only own a few YAML files with small per-environment changes, Kustomize is simpler."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "`helm rollback` restores the old version." | "It creates a new revision with the old manifests. It doesn't undo database migrations or CRD changes." |
+| "I pass settings with `--set`." | "Values files in Git, reviewed like code; `--set` only for one-off overrides." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Where does Helm store release state? | In Secrets in the release namespace (`sh.helm.release.v1.<name>.v<rev>`). |
+| Helm with GitOps? | Argo CD or Flux render the chart from Git and reconcile; you stop running `helm upgrade` by hand. |
+| How do you test a chart? | `helm lint`, `helm template | kubeconform`, and `helm diff` in CI. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A release of MiniBank 1.5.0 via Helm fails readiness: half the Pods never become Ready, and `helm upgrade --wait` times out. The previous revision was 7. What do you do, and what does rollback not fix?
+
+<details>
+<summary>Show a model answer</summary>
+
+Run `helm rollback minibank 7 -n prod` (or let `--rollback-on-failure` do it). Helm creates revision 9 with revision 7's manifests, and the old Pods come back. Rollback does **not** undo a Flyway migration that 1.5.0 already ran, so migrations must be backward compatible (expand first, contract in a later release). Then check why readiness failed (`kubectl describe pod`, Actuator health) before trying again.
+
+**Say it:** "Roll back the release first to restore service, then investigate. Helm rolls back manifests, not data, so schema changes must work with both versions."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
@@ -107,6 +175,14 @@ Kustomize is built directly into `kubectl apply -k` and avoids Go templates (`{{
       { label: "Kustomize (kubectl apply -k)", description: "Kustomize patches plain YAML via base + overlays without maintaining Go templates.", correct: true },
       { label: "A custom Helm chart with nested Go templates", description: "Go templates add complexity when you don't distribute packages to external users." },
       { label: "Manually editing YAML before each kubectl apply", description: "Manual edits drift and break repeatability." }
+    ]
+  },
+  {
+    question: "You run helm rollback minibank 7 after revision 8 failed. What happens?",
+    options: [
+      { label: "Helm creates revision 9 with revision 7's manifests", description: "History is kept; rollback is a new revision.", correct: true },
+      { label: "Helm deletes revision 8 and its database changes", description: "Helm never touches data such as Flyway migrations." },
+      { label: "Helm reinstalls the chart from scratch", description: "It applies the old manifests as an upgrade." }
     ]
   }
 ]} />

@@ -1,15 +1,15 @@
 ---
 title: Deploy & Rollback Strategies
-description: Compare rolling, blue-green, canary, feature flags, expand/contract DB migrations, and rollback vs roll-forward, using this site's planned Workers flow.
-updated: "2026-11-26"
-verified: "2026-11-26"
+description: Rolling, blue-green and canary deploys, feature flags, expand/contract migrations with Flyway, and rollback vs roll-forward, with this site's live Workers flow.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: concept
 type: explanation
 level: intermediate
-tags: [ci-cd, deployment, canary, rollback, migrations]
+tags: [ci-cd, deployment, canary, rollback, migrations, interview]
 tested_with:
   kubernetes: "1.37 (docs)"
-  wrangler: "3.99+ (planned)"
+  wrangler: "4.168.0 (package.json; rollback not run)"
 cards:
   - q: "How does a canary deployment limit the blast radius of a bad release?"
     a: "It routes only a small percentage of live traffic (for example 5%) to the new version while monitoring error rates and latency before promoting to 100%."
@@ -25,6 +25,8 @@ related:
   - ci-cd/pipeline-anatomy
   - ci-cd/this-site-pipeline
   - kubernetes/pods-deployments
+  - spring/flyway-migrations
+  - banking/change-and-release
 sources:
   - title: "Cloudflare Workers Docs: Versions and Deployments"
     url: https://developers.cloudflare.com/workers/configuration/versions-and-deployments/
@@ -37,7 +39,29 @@ sources:
 ---
 
 ## TL;DR
-Choose your rollout strategy by blast radius: **rolling updates** replace instances gradually, **blue-green** swaps two full environments for instant cutover, and **canary** sends a small traffic slice (e.g., 5%) to the new version first. Keep DB migrations **expand/contract** so rollbacks don't break schemas.
+Pick a rollout by blast radius: **rolling** replaces Pods step by step, **blue-green** flips all traffic between two copies, **canary** sends a small slice to the new version first.
+Keep database migrations **expand/contract**, or rollback breaks; roll back first, debug second.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Rolling update** | A deploy that replaces old instances with new ones a few at a time, so that the service stays up with little extra capacity | Kubernetes docs, Deployments |
+| **Blue-green deployment** | A deploy that runs the new version beside the old and switches the router at once, so that rollback is one switch back | Fowler, BlueGreenDeployment |
+| **Canary release** | A deploy that sends a small share of real traffic to the new version and watches it, so that a bad release hurts few users | Fowler, CanaryRelease |
+| **Feature flag** | A runtime switch that turns a code path on or off without a deploy, so that releasing a feature is separate from deploying code | Fowler, Feature Toggles |
+| **Expand/contract** | A schema change done in steps (add, migrate, then remove), so that old and new app versions both work during the change | Fowler, ParallelChange |
+
+## Example: renaming a column in MiniBank
+The team wants `account.holder_name` to become `account.owner_name`. A single release that renames the column breaks the old Pods still running during the rollout, and makes rollback impossible.
+
+| Release | Flyway migration | App code |
+|---|---|---|
+| 1.5.0 (expand) | `V12__add_owner_name.sql`: add nullable `owner_name`, backfill | Writes both columns, reads `holder_name` |
+| 1.6.0 (switch) | none | Reads and writes `owner_name` only |
+| 1.7.0 (contract) | `V13__drop_holder_name.sql` | No change |
+
+At every step, the previous release still works against the database, so `kubectl rollout undo` (or `helm rollback`) is always safe. Details of Flyway versioning are in [Flyway migrations](/docs/spring/flyway-migrations).
 
 ## Intent
 <Intent>
@@ -67,8 +91,8 @@ Deploying a new version to 100% of users at once turns every missed edge case in
 - **Roll back** immediately when a new deploy causes a user-facing 5xx spike or latency regression—stop the bleeding first, debug second.
 - **Roll forward** only when the fix is trivial and faster/safer than reverting, or when an irreversible data migration prevents running the old binary.
 
-### 4. Real example: this site's planned Cloudflare Workers flow
-In `docs/deploy/CLOUDFLARE-WORKERS-PLAN.md` (this workflow is **planned and not live yet**—the site currently builds as a static export and has not been deployed to `learn.limmengty.com` yet), PRs will upload an immutable preview version with `wrangler versions upload` while `main` deploys with `wrangler deploy`. If a production Worker deploy ever misbehaves, `wrangler rollback` (or gradual version splitting in the dashboard) reverts to the previous uploaded version in seconds.
+### 4. Real example: this site on Cloudflare Workers
+This site is live on Cloudflare Workers. In `deploy.yml`, a same-repo PR uploads an immutable **preview version** (`opennextjs-cloudflare upload --preview-alias pr-<n>`), and only a `vX.Y.Z` tag deploys to production (`opennextjs-cloudflare deploy`). If a release misbehaves, `wrangler rollback` returns to the previous version (RUNBOOK section 3), and the fix ships as the next PATCH release. See [this site's pipeline](/docs/ci-cd/this-site-pipeline).
 
 ## Real-world analogy
 <Analogy>
@@ -94,19 +118,19 @@ A **canary** deployment is like opening a new highway lane for 5% of cars while 
 />
 
 ## Code
-Planned Cloudflare Workers rollback and Kubernetes Deployment rollback commands:
+Rollback commands for this site's Worker and for a Kubernetes Deployment:
 
 ```bash
-# Planned Cloudflare Workers rollback (not run; site deploy is not live yet)
-npx wrangler versions upload
-npx wrangler rollback
+# Cloudflare Workers: back to the previous version (not run here)
+pnpm exec wrangler rollback
 
-# Kubernetes Deployment rollback to previous ReplicaSet (not run)
-kubectl rollout undo deployment/web
+# Kubernetes: back to the previous ReplicaSet (not run)
+kubectl rollout undo deployment/minibank
+kubectl rollout status deployment/minibank --timeout=5m
 ```
 
 ## When you DON'T need this
-- **Low-traffic personal projects or static docs:** A single `main`-branch atomic deploy (like Cloudflare Pages/Workers static assets) is enough—running blue-green clusters or weighted canary traffic for 10 visitors/day adds complexity without statistical signal.
+- **Low-traffic personal projects:** one atomic deploy per release (like this site's tag deploy to Workers) is enough. A canary with 10 visitors a day gives no statistical signal.
 - **No observability:** Canary deployments are pointless if you don't have metrics/error alerts comparing v1 vs v2; without telemetry, a 5% canary just breaks 5% of users silently.
 - **Cost / complexity trade-off:** Rolling updates are built into Kubernetes and cheap. Blue-green doubles peak compute cost during deploys, and automated canary controllers (Argo Rollouts/Flagger) add CRDs, Prometheus queries, and traffic-mesh complexity.
 
@@ -166,6 +190,39 @@ kubectl rollout undo deployment/web
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A deployment strategy decides how traffic moves to a new version and how fast I can undo it. Rolling is the Kubernetes default; blue-green gives an instant switch back at double capacity; canary limits a bad release to a few percent of users, if I have metrics to judge it. For MiniBank, every schema change is expand/contract with Flyway, so the previous version always works and rollback is safe. The trade-off is time: a column rename takes three releases instead of one."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "If it breaks, we roll back." | "Rollback only works if the old version still runs against the new schema. Expand/contract keeps that true." |
+| "Canary is safer, so always use it." | "Only with enough traffic and metrics to compare versions; otherwise it just breaks 5% quietly." |
+| "Feature flags are for A/B tests." | "They separate deploy from release, so a bad feature is switched off in seconds without a deploy." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Rollback or roll forward? | Roll back to stop the damage; roll forward only if the fix is tiny or data changes block going back. |
+| How do you automate canary analysis? | A controller (Argo Rollouts, Flagger) compares error rate and latency at each step and aborts on breach. |
+| What about money-moving jobs during a deploy? | Make them idempotent and let them finish (graceful shutdown); never kill a batch mid-transfer. |
+
+## Practice: solve it, then explain it
+
+**Problem.** MiniBank 2.0 drops the column `transfer.reference` and adds `transfer.end_to_end_id` in one Flyway migration. Ten minutes after deploy, the error rate rises. The on-call engineer runs `helm rollback`, and now **every** request fails. Why, and how should it have been done?
+
+<details>
+<summary>Show a model answer</summary>
+
+Rollback restored the 1.x code, but Flyway does not undo `V20`: the database no longer has `reference`, which 1.x reads, so every request fails. Fix now: roll forward (deploy a fix on 2.0), or restore the column with a new migration. Next time, expand/contract: 2.0 adds `end_to_end_id` and writes both; a later release stops using `reference`; the drop comes last, once rollback past that point is no longer needed.
+
+**Say it:** "App rollback doesn't roll back the schema. Destructive changes go last, in their own release, so the previous version always works."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
@@ -182,6 +239,14 @@ kubectl rollout undo deployment/web
       { label: "It limits the blast radius of a bad release to a small percentage of traffic while telemetry is checked", description: "If errors or latency spike on the 5% slice, traffic shifts back to v1 before 100% of users are impacted.", correct: true },
       { label: "It eliminates the need for automated tests in CI", description: "Canaries complement CI tests; they never replace them." },
       { label: "It requires zero monitoring or error metrics", description: "A canary only works if you actively compare its error rate and latency against baseline." }
+    ]
+  },
+  {
+    question: "Earlier topic: a rolling update of MiniBank runs old and new Pods together. Which migration is safe in that release?",
+    options: [
+      { label: "Adding a nullable column", description: "Old code ignores it; new code can use it. That is the expand step.", correct: true },
+      { label: "Renaming a column the old code reads", description: "Old Pods still running would fail at once." },
+      { label: "Dropping a column the old code writes", description: "Old Pods fail, and rollback is impossible." }
     ]
   }
 ]} />

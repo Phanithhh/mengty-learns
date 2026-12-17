@@ -1,45 +1,58 @@
 ---
 title: How a bank's systems fit together
-description: Channels, API layer, core banking, payment rails, ledger and back office - a map of where a backend developer's code sits and what it touches.
+description: Channels, API layer, core banking, payment rails, ledger and back office, plus clearing vs settlement and end of day. Where a backend developer's code sits.
 updated: "2026-12-16"
 verified: "2026-12-16"
 kind: concept
 type: explanation
 level: beginner
-tags: [banking, architecture, overview]
+tags: [banking, architecture, overview, interview]
 cards:
   - q: "What is the core banking system?"
     a: "The system of record for customers, accounts, balances and products. Other systems ask it, or post to it."
+  - q: "Clearing vs settlement in one line each?"
+    a: "Clearing exchanges and checks payment instructions (and may net them). Settlement is the final transfer of funds that discharges the obligation."
   - q: "Why do mobile apps rarely call the core banking system directly?"
     a: "An API layer in between adds security, limits, idempotency and a stable contract, and protects the core from load."
-  - q: "What is a payment rail?"
-    a: "The network that moves money between institutions, such as a national real-time system or card networks."
-  - q: "Which records must agree at the end of the day?"
-    a: "The bank's ledger, the payment rail's settlement report, and the stored balances. Reconciliation checks them."
+  - q: "What happens at end of day (EOD) in a bank?"
+    a: "A cut-off, then batch jobs: interest accrual, fees, statements, settlement files and reconciliation, before the next business date opens."
+  - q: "Which ISO 20022 messages would you meet in payments and reconciliation?"
+    a: "pacs.008 (bank-to-bank customer credit transfer) and camt.053 (bank-to-customer end-of-day statement)."
 related:
   - banking/double-entry-ledger
   - banking/safe-money-transfer
+  - banking/reconciliation
   - architecture/monolith-vs-microservices
 sources:
+  - title: "BIS CPMI glossary (clearing, settlement)"
+    url: https://www.bis.org/cpmi/publ/d00b.htm
+  - title: "ISO 20022 (official site)"
+    url: https://www.iso20022.org/
+  - title: "Bakong, National Bank of Cambodia (retrieved 2026-12-16)"
+    url: https://bakong.nbc.gov.kh/
   - title: "National Bank of Cambodia"
     url: https://www.nbc.gov.kh/
-  - title: "Martin Fowler: Accounting narrative"
-    url: https://martinfowler.com/eaaDev/AccountingNarrative.html
 ---
 
 ## TL;DR
-Customers use **channels** (app, web, branch). Requests pass an **API layer** to **core banking**, the system of record. Money leaving the bank goes over a **payment rail**.
-Every movement is a **ledger** entry, and back-office jobs **reconcile** the records.
+Customers use **channels**. Requests pass an **API layer** to **core banking**, the system of record. Money to other banks goes over a **payment rail**, which **clears** and then **settles** it.
+Every movement is a **ledger** posting; **end-of-day** jobs and **reconciliation** prove the records agree.
 
-## Intent
-<Intent>
-Know where your service sits, what it may call, and which record is the truth.
-</Intent>
+## Key terms
 
-## Problem
-A new developer sees dozens of systems with three-letter names. Without a map, it is hard to see why a "simple" transfer needs limits, audit, an outbox and a reconciliation job.
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Core banking system** | A system of record that owns customers, accounts, balances and products, so that every other system has one source of truth | Common industry usage |
+| **Payment rail** | A payment system that moves funds between institutions under shared rules, so that banks can pay each other (Bakong, card networks) | CPMI glossary ("payment system") |
+| **Clearing** | The process of transmitting, reconciling and sometimes confirming payment orders before settlement, possibly with netting | CPMI glossary |
+| **Settlement** | The transfer of funds that discharges the obligation between the institutions, so that the payment is final | CPMI glossary |
+| **End of day (EOD)** | A batch run after a cut-off time that closes one business date, so that interest, fees, statements and reconciliation use a fixed snapshot | Common industry usage |
+| **ISO 20022** | An international standard for building financial messages from a shared data dictionary, so that systems exchange structured, comparable data | iso20022.org |
 
-## Solution
+## Example first: Dara pays a friend at another bank
+Dara taps "Send 25.00" to a friend at another bank. The app gets a token from the identity provider and calls the transfer API. The API debits Dara in core banking and writes the ledger. The payment hub sends the instruction to the rail. The rail **clears** it (checks and exchanges it), then **settles** it (moves funds between the two banks). At **end of day**, the bank matches the rail's report with its own records.
+
+## Solution: the parts
 A generic picture; every bank names and splits these differently:
 
 | Part | Owns | Examples of your work there |
@@ -50,9 +63,30 @@ A generic picture; every bank names and splits these differently:
 | Core banking | Accounts, balances, products | Integrations, batch jobs |
 | Payment hub / rails | Outgoing and incoming payments | Status checks, retries, settlement files |
 | Ledger | Double-entry postings | Posting rules, reports |
-| Back office | Reconciliation, audit, reports | Nightly jobs, dashboards |
+| Back office | Reconciliation, audit, reports | EOD jobs, dashboards |
 
 [MiniBank](https://github.com/mt-learns/mengty-learns/tree/main/labs/minibank) squeezes the API layer, a small core and the ledger into one Spring Boot app.
+
+### Clearing vs settlement
+
+| | Clearing | Settlement |
+|---|---|---|
+| What moves | Instructions and information | Funds |
+| Result | Agreed positions (maybe netted) | Obligation discharged, payment final |
+| Your code sees | Acknowledgements, rejects, status | Settlement report or statement (for example ISO 20022 `camt.053`) |
+
+In **real-time gross settlement** each payment settles on its own, at once. In **deferred net settlement** payments are netted and settled later in batches. Ask which model a rail uses: it decides when a payment is truly final.
+
+### End of day
+1. **Cut-off**: transactions after it get the next business date (their *value date* may differ from the *booking date*).
+2. **Batch jobs**: interest accrual, fees, standing orders, statements, regulatory reports.
+3. **Reconciliation**: ledger vs balances, our payments vs rail reports ([reconciliation](/docs/banking/reconciliation)).
+4. **Date roll**: open the next business date.
+
+Each job must be **idempotent and restartable**: a rerun after a crash must not charge interest twice.
+
+### ISO 20022 in one minute
+Messages are named `area.number`. You will likely meet `pain.001` (customer asks its bank to pay), `pacs.008` (bank-to-bank customer credit transfer) and `camt.053` (bank-to-customer end-of-day statement, used for reconciliation). Which messages a Cambodian rail uses: check the rail's current documents.
 
 ## Real-world analogy
 <Analogy>
@@ -69,7 +103,7 @@ An airport: check-in desks (channels), security (API layer), the airline system 
     { id: 'api', label: 'Transfer API', subtitle: 'Limits, idempotency', icon: 'service', category: 'service', rank: 1, order: 0 },
     { id: 'core', label: 'Core banking', subtitle: 'Accounts, ledger', icon: 'db', category: 'data', rank: 2, order: 0 },
     { id: 'hub', label: 'Payment hub', subtitle: 'Outgoing payments', icon: 'queue', category: 'service', rank: 3, order: 0 },
-    { id: 'rail', label: 'Payment rail', subtitle: 'Other banks', icon: 'service', category: 'external', rank: 4, order: 0 },
+    { id: 'rail', label: 'Payment rail', subtitle: 'Clears, settles', icon: 'service', category: 'external', rank: 4, order: 0 },
   ]}
   steps={[
     { edge: 'app->idp', title: 'Log in', text: 'The app gets a short-lived token, after MFA if required.', label: 'token' },
@@ -77,7 +111,7 @@ An airport: check-in desks (channels), security (API layer), the airline system 
     { edge: 'api->core', title: 'Debit and record', text: 'Check limits, lock, debit, write the ledger in one transaction.', label: 'post' },
     { edge: 'core->hub', title: 'Queue the payment', text: 'An outbox event hands the payment to the hub after commit.', label: 'event' },
     { edge: 'hub->rail', title: 'Send to the rail', text: 'The answer may be success, failure, or no answer yet.', label: 'send' },
-    { edge: 'rail->hub', title: 'Status comes back', text: 'Later, by callback or a status check. Reconciliation confirms it.', kind: 'response', label: 'status' },
+    { edge: 'rail->hub', title: 'Status comes back', text: 'Later, by callback or a status check. End-of-day reconciliation confirms it.', kind: 'response', label: 'status' },
   ]}
 />
 
@@ -101,8 +135,45 @@ For a single internal feature you need only your part of the map. The map matter
   items={[
     { name: 'Double-entry ledger', href: '/docs/banking/double-entry-ledger', summary: 'How every movement is recorded.' },
     { name: 'Payment states and timeouts', href: '/docs/banking/payment-states-and-timeouts', summary: 'What happens after the payment leaves the bank.' },
+    { name: 'Transactional outbox', href: '/docs/architecture/event-driven-outbox', summary: 'How core banking hands a payment to the hub safely.' },
   ]}
 />
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A bank splits into channels, an API layer, core banking as the system of record, a payment hub that talks to rails, the ledger, and back office. The split gives each fact one owner and protects the core. For an interbank transfer, we debit and post in one transaction, hand the payment to the hub through an outbox, and the rail clears it and then settles it; end-of-day reconciliation proves both sides agree. The cost is many hops and many records, so every hop needs timeouts, idempotency and reconciliation."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "The app calls the bank's database." | "The app calls an API layer; core banking owns accounts, and the ledger is the truth." |
+| "Clearing and settlement are the same." | "Clearing exchanges and checks instructions; settlement moves the funds and makes the payment final." |
+| "We run a nightly job." | "EOD has a cut-off, idempotent restartable jobs, then reconciliation and a date roll." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| What is a value date? | The date funds count for interest; it can differ from the booking date after a cut-off. |
+| Why must EOD jobs be idempotent? | A crash mid-batch means a rerun; it must not post interest or fees twice. |
+| Which record wins if core and rail disagree? | Neither automatically. It is a reconciliation break, investigated and fixed with a reviewed posting. |
+
+## Practice: solve it, then explain it
+
+**Problem.** The interest job crashed after posting interest for 40,000 of 100,000 accounts. The on-call engineer wants to rerun it.
+1. What goes wrong with a naive rerun?
+2. How should the job be designed?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. The first 40,000 accounts get interest twice.
+2. Give each posting a natural key, such as `(account_id, business_date, 'INTEREST')`, with a UNIQUE constraint, and process in chunks that each commit. A rerun skips accounts that already have the key. After the run, reconciliation checks that every posting balances.
+
+**Say it:** "EOD jobs must be restartable. I key each interest posting by account and business date, so a rerun only does the missing accounts."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
@@ -110,7 +181,24 @@ For a single internal feature you need only your part of the map. The map matter
     question: "The payment rail doesn't answer within the timeout. What do you know about the payment?",
     options: [
       { label: "Nothing yet: it may have succeeded. Mark it unknown and check its status", description: "A timeout is not a failure.", correct: true },
-      { label: "It failed, so refund the customer", description: "If it actually succeeded, the customer is paid twice." }
+      { label: "It failed, so refund the customer", description: "If it actually succeeded, the customer is paid twice." },
+      { label: "It succeeded, because rails are reliable", description: "You can't assume either result; only a status check or the report decides." }
+    ]
+  },
+  {
+    question: "Which step makes an interbank payment final?",
+    options: [
+      { label: "Settlement: the transfer of funds that discharges the obligation", description: "Clearing only exchanges and checks instructions.", correct: true },
+      { label: "Clearing", description: "Clearing comes before settlement and may net payments, but moves no funds." },
+      { label: "The API returning 201", description: "That only means your bank accepted the request." }
+    ]
+  },
+  {
+    question: "Which ISO 20022 message would a reconciliation job read for the end-of-day statement?",
+    options: [
+      { label: "camt.053", description: "Bank-to-customer statement.", correct: true },
+      { label: "pacs.008", description: "That is the bank-to-bank credit transfer itself." },
+      { label: "pain.001", description: "That is the customer's payment initiation." }
     ]
   }
 ]} />

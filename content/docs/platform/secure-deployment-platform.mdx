@@ -1,16 +1,12 @@
 ---
 title: "Secure Deployment Platform: VM & Kubernetes Tracks"
 description: How a regulated deployment platform separates environments, builds immutable artifacts once, and delivers them across parallel VM and Kubernetes tracks.
-updated: "2026-11-27"
-verified: "2026-11-27"
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: concept
 type: explanation
 level: intermediate
-tags: [platform, architecture, devsecops, gitops, ansible, kubernetes]
-tested_with:
-  kubernetes: "1.35.10 (docs)"
-  ansible-core: "2.22 (docs)"
-  argocd: "3.x (docs)"
+tags: [platform, architecture, devsecops, gitops, ansible, kubernetes, interview]
 cards:
   - q: "Why should application source code and GitOps deployment state live in separate repositories?"
     a: "Separate repositories enforce segregation of duties and separate audit trails: merging app code cannot directly alter production manifests without platform/ops approval."
@@ -24,6 +20,8 @@ related:
   - gitops/what-is-gitops
   - ci-cd/pipeline-anatomy
   - security/supply-chain
+  - banking/change-and-release
+  - career/devops-sre-interview
 sources:
   - title: "Kubernetes Docs: Pod Security Standards"
     url: https://kubernetes.io/docs/concepts/security/pod-security-standards/
@@ -34,6 +32,23 @@ sources:
   - title: "learn-devops: Master Plan & Architecture (author's notes)"
     url: https://github.com/limme-learning/learn-devops/blob/main/docs/01-architecture.md
 ---
+
+## TL;DR
+Build each artifact **once**, sign it, and promote the same **digest** from dev to prod; never rebuild per environment.
+Keep code, infrastructure and deploy state in **separate repos** with separate approvers, and run production in its **own** cluster or network.
+Delivery then splits in two tracks: Ansible pushes to VMs, Argo CD pulls into Kubernetes.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Platform** | A set of shared tools and services that product teams use through self-service, so that each team does not rebuild delivery and operations | CNCF Platforms white paper |
+| **Immutable artifact** | A build output that is never changed after creation, identified by a content digest, so that what was tested is what runs | NIST SP 800-204D |
+| **Image digest** | The SHA-256 hash of an image manifest, so that a reference always means the same bytes (unlike a tag) | OCI image spec |
+| **Segregation of duties** | A control in which no single person can both make and approve a change, so that errors and fraud need two people | NIST SP 800-53 Rev. 5, AC-5 |
+
+## Example first: one MiniBank release
+The transfer API v1.8 is built once in CI as `sha256:4f2c…`, scanned and signed. Staging runs that digest for two days. Production gets the **same** digest through a PR in `apps-gitops` that a platform engineer approves; the VM-based fraud scorer gets its package through an Ansible run with the same approval. An auditor can trace prod back to the commit, the scan and both approvers.
 
 ## Intent
 
@@ -112,6 +127,40 @@ A clean multi-repo boundary keeps change control auditable:
 - Pull-based Kubernetes delivery builds directly on [What GitOps Is](/docs/gitops/what-is-gitops).
 - Artifact scanning and signing extend [Supply-Chain Security](/docs/security/supply-chain) and [Pipeline Anatomy](/docs/ci-cd/pipeline-anatomy).
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A secure deployment platform builds each artifact once, signs it and promotes the same digest through every environment, so production runs exactly what was tested. Code, infrastructure and deploy state live in separate repos with separate approvers, which gives segregation of duties. In MiniBank, a prod release is a PR that changes one digest in the GitOps repo, approved by platform, and Kyverno rejects anything unsigned. The cost is more repos and promotion automation; for a small team one repo and a managed platform is often enough."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "We deploy with CI." | "CI builds and signs once; promotion is a reviewed digest change; admission control verifies the signature at the cluster." |
+| "Prod is a namespace." | "Prod is its own cluster: CRDs, webhooks, nodes and etcd are cluster-wide, so namespaces can't isolate them." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Why not use the `:prod` tag? | Tags move; a digest is the content hash, so it can't silently change. |
+| How do you prove to an auditor what ran in prod? | Git history of the digest, the signature and SBOM, and the approver on the PR. |
+| What if a hotfix is urgent? | Same path, faster: an expedited PR with a second approver, never a manual build. |
+
+## Practice: solve it, then explain it
+
+**Problem.** MiniBank rebuilds the Docker image in each environment from `main` with tags `:dev`, `:staging`, `:prod`. A prod incident is caused by a library version that never ran in staging. Redesign the flow in 4 steps.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Build once per commit; push by digest; scan and generate an SBOM; sign with Cosign.
+2. Deploy to dev and staging by digest (GitOps PRs update the digest).
+3. Promote to prod by copying the **same** digest in a PR approved by someone other than the author.
+4. Kyverno in prod only admits images signed by the CI identity and referenced by digest.
+
+**Say it:** "The bug came from rebuilding; promoting one signed digest makes staging evidence valid for prod."
+</details>
+
 ## Check yourself
 
 <Quiz questions={[
@@ -129,6 +178,14 @@ A clean multi-repo boundary keeps change control auditable:
       { label: "Promote the exact immutable SHA-256 artifact digest built and scanned in CI", description: "Digest promotion guarantees production runs the exact bytes tested in staging.", correct: true },
       { label: "Rebuild the Docker image from main with a :prod tag", description: "Rebuilding introduces dependency drift and mutable tags can be overwritten." },
       { label: "SSH into production hosts and run git pull", description: "Direct host mutation bypasses CI gates, signing, and audit trails." }
+    ]
+  },
+  {
+    question: "Why does a bank put production in its own cluster instead of a prod namespace in a shared cluster?",
+    options: [
+      { label: "CRDs, admission webhooks, nodes and etcd are cluster-wide, so a namespace cannot isolate them", description: "A dev operator or a broken webhook could affect prod in a shared cluster.", correct: true },
+      { label: "Kubernetes allows only one namespace per cluster", description: "Clusters hold many namespaces." },
+      { label: "Namespaces cannot have NetworkPolicies", description: "They can; the issue is cluster-scoped resources." }
     ]
   }
 ]} />

@@ -1,12 +1,26 @@
 ---
 title: CI/CD
-description: Pipelines that build, test and ship on every push.
+description: Pipelines that test, build once and ship a Spring Boot bank service safely, with SHA-pinned actions, OIDC, caching, rollbacks and DORA metrics.
 type: explanation
 level: beginner
 status: stable
-updated: 2026-11-27
+updated: "2026-12-17"
 ---
 
-Pipelines that build, test and ship on every push.
+## TL;DR
+CI checks every merge automatically; continuous delivery keeps main always releasable; continuous deployment releases each passing change. Build the artifact once and promote it.
+Each page uses the MiniBank Java pipeline or this site's real workflows, and ends with a 30-second interview answer.
+
+## Suggested order
+
+| Step | Pages | You will be able to say |
+|---|---|---|
+| 1. The words and the shape | [Pipeline anatomy](/docs/ci-cd/pipeline-anatomy) | CI vs delivery vs deployment, build once, DORA's 5 metrics |
+| 2. Writing a workflow | [GitHub Actions](/docs/ci-cd/github-actions), [Caching](/docs/ci-cd/caching) | Why SHA pins, read-only tokens and good cache keys |
+| 3. Credentials | [OIDC, not keys](/docs/ci-cd/oidc-not-keys) | How a job gets short-lived cloud access |
+| 4. Releasing | [Deploy and rollback](/docs/ci-cd/deploy-and-rollback) | Rolling, blue-green, canary, expand/contract |
+| 5. A real example | [This site's pipeline](/docs/ci-cd/this-site-pipeline) | Five workflows and tag-only releases |
+
+Related: [supply chain](/docs/security/supply-chain) (SBOM, signing, pinning incidents), [GitOps](/docs/gitops), and the [DevOps and SRE interview](/docs/career/devops-sre-interview).
 
 <LearningMap section="ci-cd" />

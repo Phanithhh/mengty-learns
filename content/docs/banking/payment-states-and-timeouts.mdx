@@ -18,10 +18,13 @@ cards:
     a: "FAILED and REVERSED. SUCCEEDED can still move to REVERSED."
   - q: "How does a state machine help in code?"
     a: "Every change goes through one method that refuses illegal moves, such as FAILED to SUCCEEDED."
+  - q: "Why can an outbox relay send the same payment twice, and what protects you?"
+    a: "It is at-least-once: a crash after sending but before marking sent resends it. A stable reference that the partner deduplicates, or a status check before resending."
 related:
   - banking/idempotency-keys
   - banking/reconciliation
   - banking/khqr-and-bakong-overview
+  - architecture/event-driven-outbox
 sources:
   - title: "microservices.io: Transactional outbox"
     url: https://microservices.io/patterns/data/transactional-outbox.html
@@ -33,12 +36,22 @@ sources:
 A payment that leaves the bank moves through **CREATED → SENT → SUCCEEDED / FAILED**, with **UNKNOWN** when there is no answer.
 UNKNOWN is a real state: **never resend blindly**. Check the status, and let reconciliation catch the rest.
 
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **State machine** | A model that lists a fixed set of states and the allowed moves between them, so that illegal changes are refused in one place | Common CS usage |
+| **UNKNOWN state** | A payment state that records "we sent it, but have no answer", so that nobody refunds or resends before the truth is known | MiniBank `PaymentStatus` |
+| **Status check** | A query to the partner by our stable reference, so that an UNKNOWN payment is settled from facts | Partner API docs (for example Bakong's check by MD5) |
+| **At-least-once delivery** | A delivery guarantee in which a message is never lost but may arrive more than once, so that the receiver must deduplicate | [Event-driven outbox](/docs/architecture/event-driven-outbox) |
+| **Final state** | A state with no allowed next move, so that a finished payment can't change again | MiniBank `PaymentStatus` |
+
 ## Intent
 <Intent>
 Never pay twice and never lose a payment when another system is slow or silent.
 </Intent>
 
-## Problem
+## Example first: a 10-second silence
 The bank sends a payment to a network and waits 10 seconds. Nothing comes back. Two tempting mistakes:
 - Mark it **failed** and refund the customer → if it actually went through, the money is gone twice.
 - **Resend** it → the recipient may be paid twice.
@@ -53,11 +66,15 @@ The bank sends a payment to a network and waits 10 seconds. Nothing comes back. 
 | SUCCEEDED | REVERSED |
 | FAILED, REVERSED | none: final |
 
-1. Write the payment as CREATED and hand it to an [outbox](/docs/spring/transactional) in the same transaction.
-2. Send with the partner's own idempotency or reference id, if it has one.
+1. Write the payment as CREATED and hand it to an [outbox](/docs/architecture/event-driven-outbox) in the same transaction.
+2. Send with a **stable payment reference** that the partner deduplicates (its idempotency key or end-to-end id).
 3. On timeout → UNKNOWN. Schedule status checks with backoff.
 4. Reconcile with the partner's report daily; anything still UNKNOWN goes to operations.
 5. Tell the customer "processing", not "failed".
+
+<Callout type="warn" title="The outbox can send twice">
+An outbox relay is **at-least-once**. If it crashes after the partner received the payment but before it marked the row SENT, it sends again after restart. So the reference in step 2 must be the same on every send, and the partner must deduplicate it. If the partner can't deduplicate, **check status before any resend**.
+</Callout>
 
 ## Real-world analogy
 <Analogy>
@@ -86,7 +103,7 @@ You post a letter and hear nothing. You do not assume it was lost and post a sec
 ## Code
 MiniBank's state machine (`PaymentStatus`):
 
-```java
+```java title="PaymentStatus.java (excerpt)"
 public enum PaymentStatus {
     CREATED, SENT, UNKNOWN, SUCCEEDED, FAILED, REVERSED;
 
@@ -132,13 +149,66 @@ Internal transfers inside one database commit or roll back at once; there is no 
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A payment to another system is a state machine: CREATED, SENT, then SUCCEEDED or FAILED, plus UNKNOWN when we get no answer. A timeout isn't a failure: refunding or resending could pay twice. In MiniBank, UNKNOWN can only move to SUCCEEDED or FAILED, after a status check by our stable reference or after reconciliation, and a test proves UNKNOWN is never sent again. The cost is status-check jobs, an operations queue, and customers who see 'processing' for a while."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "On timeout I retry." | "On timeout the payment is UNKNOWN. I check status by reference; I resend only if the partner deduplicates that reference." |
+| "The outbox sends exactly once." | "It is at-least-once, so the partner must deduplicate a stable reference." |
+| "Failed payments are refunded." | "Only a confirmed FAILED is refunded, through a balanced reversal posting." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How often do you check status? | With backoff (for example 5 s, 30 s, 2 min) and a cap; then hand over to reconciliation and operations. |
+| What does the customer see? | "Processing", with the reference, never a wrong "failed". |
+| Why one `moveTo` method? | All changes pass one guard, so illegal moves like FAILED → SUCCEEDED fail loudly and are tested. |
+
+## Practice: solve it, then explain it
+
+**Problem.** The outbox relay sends payment `P-77` to the partner, then the pod is killed before it marks the outbox row as sent. After restart, the relay sends `P-77` again. The partner API has no deduplication.
+1. What can happen?
+2. Fix it in two ways: one if the partner can deduplicate, one if it can't.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. The partner may process both sends, so the recipient is paid twice.
+2. If the partner deduplicates: send the same stable reference (`P-77`) every time; a second send returns the first result. If it can't: before every resend, check the partner's status for `P-77`, and send only if it says "not found". Reconciliation catches anything that slips through.
+
+**Say it:** "The outbox guarantees at-least-once, not exactly-once. Exactly-once *effect* needs a stable reference that the receiver deduplicates, or a status check before resending."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
     question: "A payment is UNKNOWN and the customer asks for their money back. What do you do first?",
     options: [
       { label: "Check its status with the partner, or wait for reconciliation", description: "Refund only once it is known to have failed.", correct: true },
-      { label: "Refund now and fix it later", description: "If it succeeded, the bank has paid twice." }
+      { label: "Refund now and fix it later", description: "If it succeeded, the bank has paid twice." },
+      { label: "Resend the payment to be sure", description: "If the first send succeeded, the recipient is paid twice." }
+    ]
+  },
+  {
+    question: "Which change should PaymentStatus.moveTo refuse?",
+    options: [
+      { label: "FAILED → SUCCEEDED", description: "FAILED is final; a late success is a reconciliation break for a person to handle.", correct: true },
+      { label: "UNKNOWN → SUCCEEDED", description: "This is allowed after a status check." },
+      { label: "SUCCEEDED → REVERSED", description: "This is allowed: a reversal after success." }
+    ]
+  },
+  {
+    question: "Earlier topic: why is the payment written with an outbox row and not sent inside the @Transactional method?",
+    options: [
+      { label: "So it is sent only if the transaction commits, and no remote call holds the connection", description: "See the transactional outbox.", correct: true },
+      { label: "Because Spring forbids HTTP calls in transactions", description: "It doesn't forbid them; it is just a bad idea." },
+      { label: "To make delivery exactly-once", description: "The outbox is at-least-once; the receiver must deduplicate." }
     ]
   }
 ]} />

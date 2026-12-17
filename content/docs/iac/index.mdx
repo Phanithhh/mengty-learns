@@ -1,12 +1,28 @@
 ---
 title: Infrastructure as Code
-description: OpenTofu projects you can plan, apply and destroy.
+description: OpenTofu projects you can plan, apply and destroy, plus state, locking, modules and the Terraform licence story.
 type: explanation
 level: beginner
 status: stable
-updated: 2026-11-27
+updated: "2026-12-16"
 ---
 
-OpenTofu projects you can plan, apply and destroy.
+## TL;DR
+Infrastructure as Code (IaC) describes servers, networks and databases in versioned files, so a tool can **plan** a change before it **applies** it.
+These pages use **OpenTofu** (MPL 2.0, CNCF sandbox); the same ideas work in Terraform (BSL 1.1, owned by IBM since February 2025).
+Commands were run with OpenTofu 1.13.11 on the [`tofu-local-file` lab](https://github.com/mt-learns/mengty-learns/tree/main/labs/tofu-local-file).
+
+## Suggested order
+
+| Step | Page | You will be able to say |
+|---|---|---|
+| 1 | [First project](/docs/iac/first-project) | The `init → plan → apply → destroy` loop |
+| 2 | [How plan and apply work](/docs/iac/plan-apply) | Why state exists and what refresh does |
+| 3 | [Remote state and locking](/docs/iac/remote-state-locking) | How a team avoids two applies at once |
+| 4 | [Modules](/docs/iac/modules) | When to extract a module, and when not to |
+| 5 | [Terraform vs OpenTofu](/docs/iac/terraform-vs-opentofu) | The licence facts and how to choose |
+| 6 | [OpenTofu cheatsheet](/docs/iac/tofu-cheatsheet) | Daily commands, tested |
+
+Interview practice: [DevOps and SRE interview](/docs/career/devops-sre-interview).
 
 <LearningMap section="iac" />

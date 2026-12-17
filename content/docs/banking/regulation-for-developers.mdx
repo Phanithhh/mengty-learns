@@ -1,62 +1,113 @@
 ---
 title: Regulation for backend developers (Cambodia)
-description: The NBC Technology Risk Management Guidelines clauses that shape everyday backend work - access, logging, secure development, authentication and APIs - in plain words.
+description: The NBC Technology and Cyber Risk Management Guidelines clauses that shape backend work (access, logs, SDLC, MFA, APIs), in plain words. Not legal advice.
 updated: "2026-12-16"
 verified: "2026-12-16"
 kind: cheatsheet
 type: reference
 level: beginner
-tags: [banking, regulation, compliance, cambodia, security]
+tags: [banking, regulation, compliance, cambodia, security, interview]
 cards:
-  - q: "How long does NBC's TCRMG expect logs to be kept?"
+  - q: "How long does NBC's TCRMG expect user-activity audit logs for critical systems to be kept?"
     a: "At least three years (clause 4.10.10)."
   - q: "What does TCRMG 4.3.7 ask for?"
-    a: "The person who starts a critical action and the person who verifies it must be different."
-  - q: "What does TCRMG say about two-factor authentication for internet banking?"
-    a: "2FA for each internet-banking login (5.1.1), and MFA for high-value transfers whenever possible (5.2.1)."
-  - q: "Is Cambodia's personal data protection law in force?"
-    a: "At the time of writing it is still a draft. Check its current status before relying on it."
+    a: "For critical systems, the person who initiates a transaction and the person who verifies it must be different, so no single employee can enter, authorize and complete it."
+  - q: "Which TCRMG clause asks for MFA on high-value transfers in mobile banking?"
+    a: "5.2.3, 'whenever possible'. 5.1.1 asks for at least 2FA at each internet-banking login."
+  - q: "Is Cambodia's Law on Personal Data Protection in force?"
+    a: "As of August 2026 it was still a draft (MPTC validation workshop). Check the current status with the bank's compliance team."
 related:
   - banking/change-and-release
   - banking/audit-trail
   - banking/step-up-authentication
+  - security/compliance-pci-gdpr-soc2
 sources:
-  - title: "NBC Technology Risk Management Guidelines 2026 (mirror)"
+  - title: "NBC Technology and Cyber Risk Management Guidelines, January 2026 (copy on Open Development Cambodia; no nbc.gov.kh link found, retrieved 2026-12-16)"
     url: https://data.opendevelopmentcambodia.net/en/dataset/27b09d99-2577-49e7-a47e-ce2298c0c445/resource/befeafa2-8e1a-4eab-8ff3-b2c56237d8e0/download/national_bank_of_cambodia_tcrmg_2026.pdf
   - title: "National Bank of Cambodia"
     url: https://www.nbc.gov.kh/
+  - title: "MPTC: Validation workshop on the draft Law on Personal Data Protection (August 2026)"
+    url: https://mptc.gov.kh/en/2026/08/ministry-of-post-and-telecommunications-holds-validation-workshop-on-the-draft-law-on-personal-data-protection/
+  - title: "PCI DSS v4.0.1 (PCI Security Standards Council)"
+    url: https://www.pcisecuritystandards.org/document_library/
 ---
 
 ## TL;DR
-The **National Bank of Cambodia**'s Technology Risk Management Guidelines (**TCRMG**, January 2026) turn into everyday rules: least-privilege access, two people for critical actions, protected logs kept 3+ years, secure SDLC, MFA and API controls.
-This page **paraphrases** clauses for learning. It is **not legal advice**; your bank's policies decide.
+The **National Bank of Cambodia**'s *Technology and Cyber Risk Management Guidelines* (**TCRMG**, January 2026) turn into everyday rules: least privilege, two people for critical transactions, protected logs kept 3+ years, secure SDLC, MFA and API controls.
+This page **paraphrases** clauses for learning. It is **not legal advice**; your bank's compliance team decides.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **NBC** | Cambodia's central bank, which licenses and supervises banks and financial institutions (BFIs) | nbc.gov.kh |
+| **TCRMG** | NBC guidelines that set technology and cyber controls for BFIs, so that their systems are secure and resilient | TCRMG, January 2026 |
+| **BFI** | A bank or financial institution licensed by NBC, to which the TCRMG applies | TCRMG, Abbreviation |
+| **Compliance requirement** | A "shall" statement in the TCRMG that a BFI must meet, so that the supervisor can check it | TCRMG, each section |
+
+**Source note.** The copy used here is hosted by Open Development Cambodia; I couldn't find it on nbc.gov.kh. Its cover says "National Bank of Cambodia, Technology and Cyber Risk Management Guidelines, January 2026", and its introduction says it supersedes the 2019 *Technology Risk Management Guidelines*. The exact legal instrument (for example a Prakas) that makes it binding: **check with the bank's compliance team**.
+
+## Example first
+In an interview: "Your bank's mobile app lets a customer raise their own daily limit. What do the NBC guidelines say?" You answer: mobile banking needs MFA for high-value transfers whenever possible and, where possible, a customer-set per-transaction limit (5.2.3); e-wallets need daily limits (5.3.2); and the change is audited and kept 3+ years (4.10.10).
 
 ## What it means for your code
 
-| Clause | Paraphrase | In your work | Where in this site |
+| Clause | Paraphrase | In your work | Page |
 |---|---|---|---|
-| 3.6.3–3.6.6 | Impact analysis, documented tests with sign-off, approval, rollback plan | Change tickets, test evidence, rollback written | [Change and release](/docs/banking/change-and-release) |
-| 3.7.1–3.7.3 | Separate environments, segregation of duties, traceable code | Dev/test/prod apart; no self-approval; image ↔ commit | [Change and release](/docs/banking/change-and-release) |
-| 4.3.4 | An access control matrix | Role × endpoint table, tested | [Security filter chain](/docs/spring/security-filter-chain) |
+| 3.6.3–3.6.6 | Impact analysis, tests with sign-off, approval, backup and rollback plan | Change ticket, CI evidence, rollback | [Change and release](/docs/banking/change-and-release) |
+| 3.7.1–3.7.3 | Separate dev, test, staging, prod; no one person develops and moves code; traceable code | Protected pipeline, image ↔ commit | [Change and release](/docs/banking/change-and-release) |
+| 4.3.4 | Access control matrix for critical systems | Role × endpoint table, tested | [Security filter chain](/docs/spring/security-filter-chain) |
 | 4.3.7 | Initiator and verifier are different people | Maker-checker | [Maker-checker](/docs/banking/maker-checker) |
-| 4.10.5 | Clocks synced (NTP) | Use UTC timestamps; synced hosts | [Audit trail](/docs/banking/audit-trail) |
-| 4.10.6–4.10.8 | Logs protected, with defined contents, sent to a central server | Append-only audit, structured logs | [Audit trail](/docs/banking/audit-trail) |
-| 4.10.10 | Logs kept at least three years | Retention settings | [Audit trail](/docs/banking/audit-trail) |
-| 4.11.x | Secure SDLC and testing | Reviews, scans, security tests in CI | [Testcontainers](/docs/spring/testing-with-testcontainers) |
+| 4.10.5–4.10.8 | Central NTP, protected logs, defined contents, central log server | Append-only audit, UTC, log shipping | [Audit trail](/docs/banking/audit-trail) |
+| 4.10.10 | User-activity audit logs for critical systems kept at least 3 years | Retention settings | [Audit trail](/docs/banking/audit-trail) |
+| 4.11.1–4.11.10 | Secure SDLC, source code review for critical apps, documented testing | Reviews, scans, test reports in CI | [Testcontainers](/docs/spring/testing-with-testcontainers) |
 | 4.13.5 | Penetration test at least yearly | Fix findings; retest | — |
-| 5.1.1, 5.1.2 | 2FA for each internet-banking login; OTPs valid for a short time | Identity provider setup | [Step-up](/docs/banking/step-up-authentication) |
-| 5.1.4 | No sensitive data stored on the client | Tokens short-lived; no secrets in the app | — |
-| 5.2.1, 5.2.3 | MFA for high-value transfers whenever possible; customer-set limits | Step-up, daily limits | [Step-up](/docs/banking/step-up-authentication) |
-| 5.3.2 | Daily limits for e-wallets | Limit checks in the transfer | [Safe transfer](/docs/banking/safe-money-transfer) |
-| 6.2.x | API controls (authentication, authorization, monitoring) | Token checks, BOLA tests, rate limits | [Object-level authorization](/docs/spring/object-level-authorization) |
+| 5.1.1, 5.1.2 | Internet banking: at least 2FA at each login; OTPs valid for a short time | Identity provider setup | [Step-up](/docs/banking/step-up-authentication) |
+| 5.1.4 | No sensitive data in hidden fields, cookies or client storage | Short-lived tokens; no secrets in the app | — |
+| 5.2.3, 5.3.3 | MFA for high-value transfers whenever possible; customer-set per-transaction limit (mobile) | Step-up, limits | [Step-up](/docs/banking/step-up-authentication) |
+| 5.3.2 | E-wallets: daily transaction or amount limit per customer account | Limit checks in the transfer | [Safe transfer](/docs/banking/safe-money-transfer) |
+| 6.2.1–6.2.5 | APIs: security controls, regular assessment, strong authentication, monitoring, prompt key or token revocation | Token checks, BOLA tests, rate limits | [Object-level authorization](/docs/spring/object-level-authorization) |
 
 ## Other things to know
-- **Personal data**: Cambodia's personal data protection law is a **draft** at the time of writing. Treat customer data as confidential anyway, and follow the bank's policy.
-- **Payments**: KHQR and Bakong have their own NBC documents ([overview](/docs/banking/khqr-and-bakong-overview)).
-- **Support windows**: pick runtimes with support through your release plan (Spring Boot 4.2 open-source support runs to 2027-12-31).
+- **Personal data.** Cambodia's Law on Personal Data Protection was still a **draft** in August 2026: the Ministry of Post and Telecommunications held a validation workshop on it then. I found no sign it was passed after that; **check its current status with the bank's compliance team**. Treat customer data as confidential anyway.
+- **Card data.** If you touch card numbers, PCI DSS v4.0.1 applies: never log a full PAN. See [compliance engineering](/docs/security/compliance-pci-gdpr-soc2).
+- **Payments.** KHQR and Bakong have their own NBC documents ([overview](/docs/banking/khqr-and-bakong-overview)).
+- **Other laws** (anti-money laundering, e-commerce, the exact Prakas numbers): not checked for this page. Check with the bank's compliance team.
 
-## How to talk about it in an interview
-"I build with the controls in mind: maker-checker for limits, an append-only audit trail with refusals, step-up above a threshold, and test evidence from CI. I'd check the bank's own policy for exact retention and approval rules."
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"In Cambodia the main technology rulebook for banks is NBC's Technology and Cyber Risk Management Guidelines, the January 2026 version. They matter because they turn into code: least-privilege roles, maker-checker for critical transactions, protected audit logs kept at least three years, a secure SDLC, MFA for logins and high-value transfers, and API controls. In MiniBank I map each one to a control and a test, for example a CHECK constraint for maker-checker. I'm not a lawyer, so for exact retention or approval rules I'd confirm with the bank's compliance team."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Compliance is the auditors' job." | "Many clauses are design decisions: I can point to the control and the test for each." |
+| "MFA on every action." | "2FA at login (5.1.1), MFA for high-value transfers whenever possible (5.2.3), backed by limits." |
+| "The PDP law applies." | "It was still a draft in August 2026; I'd check the current status and follow the bank's policy meanwhile." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Where would you keep logs for three years cheaply? | Hot storage for recent months, then compressed, write-once archive storage with the same access controls. |
+| How do you show an auditor segregation of duties? | Protected branches and deploy jobs, approval records, and the access matrix. |
+| What if a guideline is unclear? | Ask compliance and write the decision down (an ADR), instead of guessing. |
+
+## Practice: solve it, then explain it
+
+**Problem.** Your team wants to (a) keep audit logs for 90 days to save cost, (b) let senior developers deploy their own hotfixes at night, and (c) store the customer's access token in `localStorage` in the internet-banking web app. Which TCRMG clauses does each touch, and what do you suggest?
+
+<details>
+<summary>Show a model answer</summary>
+
+- (a) 4.10.10: user-activity audit logs for critical systems need at least three years. Move old logs to cheaper archive storage instead of deleting them.
+- (b) 3.6.5 and 3.7.2: changes need approval by delegated personnel, and no one person may develop and move code alone. Use an emergency change path with a second approver on call and an after-the-fact review (3.6.9 asks for controls on emergency changes).
+- (c) 5.1.4: no sensitive information in client-side storage. Use short-lived tokens held in memory, or a backend-for-frontend with a secure cookie session.
+
+**Say it:** "Each idea saves time but breaks a clause. I'd keep the goal and change the design: archive logs, an emergency path with approval, and no tokens in browser storage."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
@@ -64,7 +115,24 @@ This page **paraphrases** clauses for learning. It is **not legal advice**; your
     question: "Which design choice answers TCRMG 4.3.7 for a limit change?",
     options: [
       { label: "Maker-checker: a different person must approve", description: "Initiator and verifier are separate.", correct: true },
-      { label: "Logging the change", description: "Logging is needed too, but doesn't stop one person acting alone." }
+      { label: "Logging the change", description: "Logging is needed too, but doesn't stop one person acting alone." },
+      { label: "MFA for the person making the change", description: "MFA proves identity; it doesn't add a second person." }
+    ]
+  },
+  {
+    question: "Which clause covers MFA for high-value transfers in mobile banking?",
+    options: [
+      { label: "5.2.3", description: "'Whenever possible', with a customer-set per-transaction limit where possible.", correct: true },
+      { label: "5.2.1", description: "That is 2FA for mobile app registration." },
+      { label: "4.10.10", description: "That is audit log retention." }
+    ]
+  },
+  {
+    question: "How should a page like this describe Cambodia's personal data protection law today?",
+    options: [
+      { label: "Draft as of August 2026 (MPTC source); check the current status with compliance", description: "A dated, sourced status, not a guess.", correct: true },
+      { label: "In force since 2025", description: "No source found for that; it was still a draft in August 2026." },
+      { label: "Not relevant to banks", description: "When passed, it will cover customer data held by banks." }
     ]
   }
 ]} />

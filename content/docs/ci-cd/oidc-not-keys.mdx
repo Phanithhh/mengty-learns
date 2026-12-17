@@ -1,14 +1,14 @@
 ---
 title: OIDC in CI Instead of Long-Lived Keys
-description: Use GitHub Actions OpenID Connect (OIDC) to mint short-lived cloud credentials on AWS, GCP, and Azure instead of storing static IAM keys in secrets.
-updated: "2026-11-26"
-verified: "2026-11-26"
+description: Use GitHub Actions OIDC to get short-lived cloud credentials on AWS, GCP and Azure instead of stored keys, and lock the trust to one repo and environment.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: intermediate
-tags: [ci-cd, oidc, github-actions, aws, security]
+tags: [ci-cd, oidc, github-actions, aws, security, interview]
 tested_with:
-  github-actions: "docs (2026-11)"
+  github-actions: "docs (checked 2026-12-17)"
 cards:
   - q: "Which workflow permission is required for a GitHub Actions job to request an OIDC JWT?"
     a: "permissions: id-token: write (usually paired with contents: read)."
@@ -18,13 +18,19 @@ cards:
     a: "Any branch or pull request workflow in that repository (or even a fork if triggered via pull_request_target) could assume the production role."
   - q: "What is the GitHub OIDC issuer URL?"
     a: "https://token.actions.githubusercontent.com"
+  - q: "How does the default sub claim differ for repositories created after 15 July 2026?"
+    a: "It includes owner and repository IDs, for example repo:octo-org@123456/octo-repo@456789:ref:refs/heads/main, so a renamed or re-created repo can't match the old trust."
 related:
   - ci-cd/github-actions
   - ci-cd/this-site-pipeline
   - ci-cd/pipeline-anatomy
+  - security/secrets-management
+  - security/oauth21-oidc-pkce
 sources:
-  - title: "GitHub Docs: Security hardening with OpenID Connect"
-    url: https://docs.github.com/en/actions/security-for-github-actions/security-hardening-your-deployments/about-security-hardening-with-openid-connect
+  - title: "GitHub Docs: OpenID Connect (concepts)"
+    url: https://docs.github.com/en/actions/concepts/security/openid-connect
+  - title: "GitHub Docs: OIDC reference (claims and subject formats)"
+    url: https://docs.github.com/en/actions/reference/security/oidc
   - title: "GitHub Docs: Configuring OIDC in Amazon Web Services"
     url: https://docs.github.com/en/actions/security-for-github-actions/security-hardening-your-deployments/configuring-openid-connect-in-amazon-web-services
   - title: "GitHub Docs: Configuring OIDC in Google Cloud Platform"
@@ -34,7 +40,27 @@ sources:
 ---
 
 ## TL;DR
-Stop pasting static cloud access keys into GitHub Secrets. Grant your workflow `permissions: id-token: write`, configure your cloud provider (AWS IAM, GCP Workload Identity, or Azure Entra) to trust `https://token.actions.githubusercontent.com`, and **lock the `sub` claim** to an exact repo, branch, or environment.
+Don't store cloud keys in GitHub Secrets. Give the deploy job `id-token: write`, make the cloud trust `https://token.actions.githubusercontent.com`, and **lock the `sub` claim** to one repo and environment.
+Each run then gets credentials that expire within the hour, and there is nothing long-lived to leak.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **OpenID Connect (OIDC)** | An identity layer on top of OAuth 2.0 that issues signed ID tokens about a subject, so that another party can verify who is calling | OpenID Connect Core 1.0 |
+| **Workload identity federation** | A cloud feature that trusts tokens from an outside identity provider and swaps them for short-lived cloud credentials, so that no stored key is needed | AWS, Google Cloud and Azure docs |
+| **`sub` claim** | The token field that names what the token is about (repo plus branch, tag or environment), so that the cloud can allow only that workflow | GitHub OIDC reference |
+| **`aud` claim** | The token field naming the intended receiver, so that a token for one cloud can't be replayed at another | GitHub OIDC reference |
+
+## Example: MiniBank deploys to a bank's AWS account
+The pipeline must push the MiniBank image to ECR and update the EKS cluster. With keys, an `AWS_SECRET_ACCESS_KEY` would sit in GitHub for months. With OIDC:
+
+1. The `deploy-prod` job runs in the protected `production` environment (an approver clicks "approve").
+2. It asks GitHub for a token whose `sub` is `repo:bank-org/minibank:environment:production`.
+3. AWS checks the role's trust policy: that exact `sub`, `aud` = `sts.amazonaws.com`. It returns credentials valid for one hour at most.
+4. A pull request branch asking for the same role gets `sub` = `repo:bank-org/minibank:pull_request` and is refused.
+
+For auditors this is easy to explain: no human holds the deploy key, every assume-role call is logged in CloudTrail with the repo and environment, and access ends when the job ends.
 
 ## Why it exists
 Static IAM keys (`AWS_SECRET_ACCESS_KEY`, GCP JSON service-account keys) never expire on their own. If a secret leaks via a compromised dependency or misconfigured PR workflow, attackers can use it months later—and rotating keys across dozens of repos is painful.
@@ -65,7 +91,7 @@ With **OIDC**, GitHub acts as an Identity Provider (IdP) and signs a short-lived
 Declare `id-token: write` and pin the auth action to a full commit SHA:
 
 ```yaml
-# .github/workflows/deploy.yml (not run)
+# deploy job excerpt (not run). The SHA is an example: copy the commit of the release you choose.
 permissions:
   id-token: write
   contents: read
@@ -115,8 +141,16 @@ Audience: api://AzureADTokenExchange
   </Tab>
 </Tabs>
 
+## Subject formats: old and new
+| Repository created | Default `sub` for a push to `main` |
+|---|---|
+| Before 15 July 2026 | `repo:octo-org/octo-repo:ref:refs/heads/main` |
+| After 15 July 2026 | `repo:octo-org@123456/octo-repo@456789:ref:refs/heads/main` (owner and repo IDs) |
+
+Older repositories keep the old format unless they opt in. The IDs mean a deleted and re-created repo with the same name can't match an old trust policy. Check which format your repo uses before writing the condition (GitHub OIDC reference, checked 2026-12-17; not available on GitHub Enterprise Server).
+
 ## When you DON'T need this
-- **Providers without OIDC support:** Not every host supports GitHub OIDC yet. For example, this site's planned Cloudflare Workers deploy (`docs/deploy/CLOUDFLARE-WORKERS-PLAN.md`) still uses a scoped `CLOUDFLARE_API_TOKEN` secret—in that case, narrow the token's permissions to one account/zone and rotate it periodically.
+- **Providers without this kind of federation:** this site's live deploy to Cloudflare Workers (`deploy.yml`) uses a `CLOUDFLARE_API_TOKEN` secret. In that case, scope the token to one account and one Worker, expose it only to the deploy steps, and rotate it.
 - **Public CI with no cloud deploys:** A lint/test-only workflow (like `.github/workflows/ci.yml` in this repo) needs zero cloud credentials at all; keep `permissions: contents: read`.
 - **Cost / complexity trade-off:** OIDC is free on GitHub, AWS, GCP, and Azure, and removes key-rotation toil. The initial setup takes ~15 minutes of Terraform/OpenTofu or console config, and you must test `sub` claim formats carefully so you don't accidentally widen access.
 
@@ -130,6 +164,42 @@ Audience: api://AzureADTokenExchange
 - [ ] Workflow grants `id-token: write` only on the deploy job, not workflow-wide.
 - [ ] Cloud trust policy locks `aud` and `sub` to an exact `repo` + `environment` (or `refs/heads/main`).
 - [ ] GitHub `production` environment requires manual approval or branch protection before the OIDC job runs.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Instead of storing a cloud key in CI, the job asks GitHub for a signed OIDC token, and the cloud swaps it for credentials that expire within the hour. The trust policy checks the issuer, the audience and the `sub` claim, which names the repo and the environment. For MiniBank only the `production` environment job, after approval, can assume the deploy role, and CloudTrail logs each use. The trade-off: setup is fiddly, and a loose `sub` wildcard silently lets any branch deploy to prod."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "We keep the AWS key in GitHub Secrets." | "No long-lived keys: OIDC federation with a role per environment, `sub` locked to `environment:production`." |
+| "`repo:org/repo:*` is fine." | "That trusts every branch and PR. I use exact `StringEquals` on the environment, and I check the repo's `sub` format." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| What stops a fork PR from deploying? | Forks' tokens have a different `sub`, and `pull_request` from forks gets no `id-token: write`; avoid `pull_request_target` for deploys. |
+| How long do the credentials last? | The STS session duration you set on the role (AWS default 1 hour). |
+| Is OIDC here the same as login with OIDC? | Same standard; here the "user" is a workflow run, and the client is the cloud's STS. |
+
+## Practice: solve it, then explain it
+
+**Problem.** An audit finds `AWS_ACCESS_KEY_ID` for an admin IAM user in the secrets of 12 bank repositories, last rotated 14 months ago. Plan the migration.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Create the GitHub OIDC provider in AWS once.
+2. Create one role per repo and environment with least-privilege permissions (push to one ECR repo, deploy to one cluster), not admin.
+3. Trust policy: `aud` = `sts.amazonaws.com`, `sub` = exact `repo:<org>/<repo>:environment:production` (or the new ID-based format for new repos).
+4. Change workflows: `id-token: write` on the deploy job only, protected `production` environment with approvers.
+5. Delete the IAM user's keys, then the secrets. Check CloudTrail for any use of the old key first.
+
+**Say it:** "Replace one shared admin key with per-repo, per-environment roles that only a specific approved workflow can assume, then delete the key."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
@@ -148,11 +218,20 @@ Audience: api://AzureADTokenExchange
       { label: "contents: write", description: "contents: write grants git push/release access, not OIDC token issuance." },
       { label: "actions: read", description: "actions: read only allows reading workflow run metadata." }
     ]
+  },
+  {
+    question: "A repo was created in August 2026. Your trust policy expects sub = repo:org/app:ref:refs/heads/main, and the role is refused. Likely cause?",
+    options: [
+      { label: "New repos use the ID-based sub format (owner@id/repo@id)", description: "Match the format the token really carries; check it in the reference.", correct: true },
+      { label: "OIDC stopped working for new repos", description: "It works; only the default sub format changed." },
+      { label: "The aud claim must be the repo name", description: "aud is the receiver (sts.amazonaws.com for AWS)." }
+    ]
   }
 ]} />
 
 ## Sources
-- [GitHub Docs: Security hardening with OpenID Connect](https://docs.github.com/en/actions/security-for-github-actions/security-hardening-your-deployments/about-security-hardening-with-openid-connect)
+- [GitHub Docs: OpenID Connect (concepts)](https://docs.github.com/en/actions/concepts/security/openid-connect)
+- [GitHub Docs: OIDC reference](https://docs.github.com/en/actions/reference/security/oidc)
 - [GitHub Docs: Configuring OIDC in Amazon Web Services](https://docs.github.com/en/actions/security-for-github-actions/security-hardening-your-deployments/configuring-openid-connect-in-amazon-web-services)
 - [GitHub Docs: Configuring OIDC in Google Cloud Platform](https://docs.github.com/en/actions/security-for-github-actions/security-hardening-your-deployments/configuring-openid-connect-in-google-cloud-platform)
 - [GitHub Docs: Configuring OIDC in Azure](https://docs.github.com/en/actions/security-for-github-actions/security-hardening-your-deployments/configuring-openid-connect-in-azure)

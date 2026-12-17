@@ -1,14 +1,14 @@
 ---
 title: Non-Root Containers & Image Scanning
-description: Harden containers with numeric non-root UIDs, read-only root filesystems, dropped Linux capabilities, minimal base images, and CI vulnerability scanning.
-updated: "2026-11-26"
-verified: "2026-11-26"
+description: Harden containers with a numeric non-root UID, read-only root filesystem, dropped capabilities, a minimal base and CI image scans, on a Spring Boot Pod.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: note
 type: how-to
 level: intermediate
 tags: [docker, security, non-root, trivy, distroless]
 tested_with:
-  docker: "29.4.3"
+  docker: "29.10.1"
   trivy: "0.76.2 (docs)"
 cards:
   - q: "Why should a Dockerfile specify a numeric UID (such as USER 1001:1001) instead of only a username?"
@@ -23,6 +23,8 @@ related:
   - containers/dockerfile-best-practices
   - containers/multi-stage-nextjs
   - ci-cd/this-site-pipeline
+  - security/supply-chain
+  - kubernetes/pods-deployments
 sources:
   - title: "Docker Docs: Building best practices — User"
     url: https://docs.docker.com/build/building/best-practices/#user
@@ -35,7 +37,41 @@ sources:
 ---
 
 ## TL;DR
-Default containers run as `root` with a writable root filesystem and extra Linux capabilities. Run as a **numeric non-root UID**, mount the root filesystem **read-only** (with `--tmpfs` for `/tmp`), **drop `ALL` capabilities**, pick **Alpine or Distroless**, and gate CI with **Trivy** or **Grype**.
+By default a container runs as `root`, with a writable root filesystem and some Linux capabilities.
+Run as a **numeric non-root UID**, make the root filesystem **read-only**, **drop `ALL` capabilities**, use a minimal base, and **scan** the image in CI.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Non-root container** | A container whose main process runs with a user ID other than 0, so that a hacked app does not have root inside it | Kubernetes docs, Security context |
+| **Linux capability** | One piece of root's power (for example `NET_RAW`, `CHOWN`) that can be given or removed alone, so that a process gets only the powers it needs | `capabilities(7)` |
+| **Read-only root filesystem** | A container setting that mounts `/` read-only, so that nobody can change binaries or drop files at runtime | Kubernetes docs, Security context |
+| **`no-new-privileges`** | A kernel flag that stops a process from gaining privileges through setuid files, so that it can't climb back to root | Docker run reference |
+| **Image scanning** | A check that matches an image's OS packages and libraries against known CVEs, so that known flaws are found before deploy | Trivy docs |
+
+## Example: lock down the MiniBank container
+MiniBank already runs as `USER 10001:10001` (`labs/minibank/Dockerfile`). In Kubernetes you add the rest in the Pod spec:
+
+```yaml title="minibank deployment (excerpt, not run)"
+securityContext:              # Pod level
+  runAsNonRoot: true
+  runAsUser: 10001
+  seccompProfile: { type: RuntimeDefault }
+containers:
+  - name: minibank
+    image: registry.example.com/minibank:1.0.0
+    securityContext:          # container level
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities: { drop: ["ALL"] }
+    volumeMounts:
+      - { name: tmp, mountPath: /tmp }   # Tomcat writes temp files here
+volumes:
+  - { name: tmp, emptyDir: {} }
+```
+
+A Spring Boot app with embedded Tomcat writes to `/tmp`, so a read-only root needs a writable `emptyDir` there.
 
 ## Why it exists
 A container shares the host Linux kernel. If a web framework RCE gives an attacker a shell inside a container running as UID `0`, they own every writable path in the container and hold default kernel capabilities—turning a minor app bug into a much easier container escape or lateral-movement pivot.
@@ -68,16 +104,15 @@ Container hardening works in four independent layers:
 />
 
 ### Distroless vs Alpine
-- **Alpine (`node:22-alpine3.21`):** ~5 MB base with `musl` libc, `busybox`, `sh`, and `apk`. Easy to debug (`docker exec -it ... sh`), though `musl` can occasionally differ from `glibc` for native C/C++ addons.
+- **Alpine (for example `eclipse-temurin:25-jre-alpine`):** The Alpine base alone is about 5 MB, with `musl` libc, `busybox`, `sh`, and `apk`. Easy to debug (`docker exec -it ... sh`), though `musl` can occasionally differ from `glibc` for native C/C++ addons.
 - **Distroless (`gcr.io/distroless/nodejs22-debian12`):** `glibc`-based with **no shell and no package manager**. Smaller CVE count and harder for an attacker to run post-exploitation commands, at the cost of needing ephemeral debug containers (`kubectl debug`) for troubleshooting.
 
 ## Do it
 
 ### 1. Numeric non-root `USER` in the Dockerfile
-Look at `labs/docker-multistage-next/Dockerfile` in this repo—it creates `nextjs` at UID `1001` and switches with `USER nextjs` before `CMD`. When deploying to Kubernetes with `runAsNonRoot: true`, adapt that final line to numeric `USER 1001:1001`:
+`labs/docker-multistage-next/Dockerfile` already does this: it creates `nextjs` at UID 1001 and switches with the numeric `USER 1001:1001`, which Kubernetes `runAsNonRoot: true` can verify. MiniBank does the same with UID 10001.
 
-```dockerfile
-# Adapted from labs/docker-multistage-next/Dockerfile (lab uses USER nextjs; numeric UID shown for Kubernetes runAsNonRoot)
+```dockerfile title="labs/docker-multistage-next/Dockerfile (excerpt)"
 RUN addgroup -g 1001 -S nodejs \
   && adduser -S nextjs -u 1001 -G nodejs
 
@@ -107,10 +142,10 @@ docker build -t mt-multistage-next:lab labs/docker-multistage-next
 trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 mt-multistage-next:lab
 ```
 
-In GitHub Actions, fail the build on fixable `HIGH` or `CRITICAL` vulnerabilities, or upload SARIF to the repository Security tab so every CVE is tracked without blocking unrelated PRs during an upstream outage.
+In GitHub Actions, fail the build on fixable `HIGH` or `CRITICAL` vulnerabilities, or upload SARIF to the Security tab. If you use `aquasecurity/trivy-action`, pin it to a full commit SHA: its tags were hijacked in March 2026. That incident, SBOMs and image signing are in [supply chain](/docs/security/supply-chain).
 
 ## When you DON'T need this
-- **Static sites with no container runtime:** This site builds to static assets served on an edge network—there is no Linux container in production to harden.
+- **No container you run:** this site deploys to Cloudflare Workers, so there is no Linux container of ours to harden.
 - **Ephemeral local build/test containers:** During local unit tests or throwaway `docker build` stages, `--read-only` and `--cap-drop=ALL` add friction without meaningful risk reduction.
 - **Cost / complexity trade-off:** Numeric `USER` + `--cap-drop=ALL` are nearly free once set up. Distroless and strict `--read-only` cost debugging convenience (no `sh`, explicit `tmpfs` mounts for Next.js `.next/cache` or `/tmp`), and strict Trivy `--exit-code 1` gates can block urgent deploys when a zero-day CVE has no upstream patch yet (mitigate with `--ignore-unfixed`).
 
@@ -125,6 +160,39 @@ In GitHub Actions, fail the build on fixable `HIGH` or `CRITICAL` vulnerabilitie
 - [ ] Root filesystem is read-only, with explicit `tmpfs`/`emptyDir` mounts for `/tmp` or cache paths.
 - [ ] Base image is minimal (`alpine`, `slim`, or `distroless`) and pinned by tag or digest.
 - [ ] CI scans every built image with Trivy or Grype on push and on a nightly schedule (new CVEs appear after build time).
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Container hardening is least privilege for a process that shares the host kernel. I run as a numeric non-root UID, drop all capabilities, block privilege escalation, and make the root filesystem read-only with an `emptyDir` for `/tmp`. For MiniBank that is `USER 10001:10001` in the image and a matching `securityContext`, plus a Trivy scan in CI that fails on fixable HIGH and CRITICAL CVEs. The trade-off is debugging: no shell in distroless and a read-only disk, so I use `kubectl debug` with an ephemeral container."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I add `USER app`." | "Numeric UID, so `runAsNonRoot` can verify it, plus `allowPrivilegeEscalation: false` and `drop: [ALL]`." |
+| "We scan images." | "Scan on build and nightly, because new CVEs appear after the build. Gate on fixable ones and track the rest." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Does non-root stop container escape? | It makes it much harder, not impossible. Kernel bugs still matter; seccomp and patching help too. |
+| Why scan nightly, not only at build? | CVEs are published after you build; yesterday's clean image can be vulnerable today. |
+| Can a non-root app listen on port 80? | Not without `NET_BIND_SERVICE`. Listen on 8080 and let the Service map port 80. |
+
+## Practice: solve it, then explain it
+
+**Problem.** MiniBank's Pod fails with `CreateContainerConfigError: container has runAsNonRoot and image has non-numeric user (app), cannot verify user is non-root`. After you fix that, it crashes with `java.io.IOException: Read-only file system` under `/tmp/tomcat...`.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. The image says `USER app`. kubelet can't map a name to a UID without reading `/etc/passwd`. Change the Dockerfile to `USER 10001:10001`, or set `runAsUser: 10001` in the Pod.
+2. `readOnlyRootFilesystem: true` blocks Tomcat's work directory. Mount an `emptyDir` at `/tmp` (or set `server.tomcat.basedir` to a mounted path).
+
+**Say it:** "The first error is a name instead of a numeric UID. The second is the read-only root: Tomcat needs a writable temp directory, so I mount an `emptyDir` there."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
@@ -142,6 +210,14 @@ In GitHub Actions, fail the build on fixable `HIGH` or `CRITICAL` vulnerabilitie
       { label: "To avoid failing builds on CVEs that have no upstream patch available yet", description: "Unfixed CVEs cannot be resolved by rebuilding; tracking them in SARIF while gating on fixable HIGH/CRITICAL CVEs keeps deploys moving.", correct: true },
       { label: "To skip scanning node_modules dependencies", description: "--ignore-unfixed applies to all scanners based on fix availability, not just OS packages." },
       { label: "To disable Trivy's secret scanner", description: "Use --scanners vuln to disable secret scanning; --ignore-unfixed filters vulnerabilities without a fixed version." }
+    ]
+  },
+  {
+    question: "A Spring Boot container has readOnlyRootFilesystem: true and crashes writing under /tmp. Best fix?",
+    options: [
+      { label: "Mount an emptyDir volume at /tmp", description: "Root stays read-only; only the temp path is writable.", correct: true },
+      { label: "Turn readOnlyRootFilesystem off", description: "That removes the protection for the whole filesystem." },
+      { label: "Run the container as root", description: "Root can't write to a read-only mount either, and it adds risk." }
     ]
   }
 ]} />

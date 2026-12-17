@@ -9,7 +9,7 @@ level: intermediate
 tags: [banking, transfers, concurrency, spring, interview]
 tested_with:
   spring-boot: "4.2.0"
-  postgresql: "18 (postgres:18-alpine)"
+  postgresql: "18.7 (postgres:18-alpine)"
 cards:
   - q: "Why does MiniBank lock the customer row first?"
     a: "So one customer's requests run one at a time. That protects the idempotency check and the daily limit from parallel requests."
@@ -23,6 +23,7 @@ related:
   - sql/lost-update-and-locks
   - spring/transactional
   - banking/idempotency-keys
+  - architecture/event-driven-outbox
 sources:
   - title: "Spring Data JPA: Locking"
     url: https://docs.spring.io/spring-data/jpa/reference/jpa/locking.html
@@ -30,11 +31,23 @@ sources:
     url: https://www.postgresql.org/docs/current/explicit-locking.html
   - title: "microservices.io: Transactional outbox"
     url: https://microservices.io/patterns/data/transactional-outbox.html
+  - title: "OWASP API Security Top 10 2023: API1 Broken Object Level Authorization"
+    url: https://api-security.owasp.org/editions/2023/en/0xa1-broken-object-level-authorization
 ---
 
 ## TL;DR
 One transaction: **lock the customer**, return an earlier result for a **repeated key**, check **ownership** and **limits**, **lock both accounts in id order**, debit and credit, write **two ledger entries, an audit record and an outbox event**.
 Nothing slow or remote happens inside.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Row lock** (`FOR UPDATE`) | A lock on selected rows that makes other writers wait until commit, so that two transactions can't change the same balance at once | PostgreSQL, Explicit locking |
+| **Lost update** | A race in which two transactions read the same value and the second write overwrites the first, so that one change disappears | [Lost updates and row locks](/docs/sql/lost-update-and-locks) |
+| **Deadlock** | A cycle of transactions each waiting for a lock another one holds, so that the database must abort one | PostgreSQL, Explicit locking |
+| **BOLA** (Broken Object Level Authorization) | An access-control flaw in which an API trusts an object id from the client without checking ownership, so that a user can act on someone else's account | OWASP API Security Top 10, API1:2023 |
+| **Transactional outbox** | A table row written in the business transaction and sent later by a relay, so that a message goes out only if the change committed | [Event-driven outbox](/docs/architecture/event-driven-outbox) |
 
 ## Intent
 <Intent>
@@ -42,7 +55,11 @@ Move money so that parallel requests, retries and crashes can never create, lose
 </Intent>
 
 ## Problem
-Each naive version has a tested failure: read-then-write loses updates ([lost updates](/docs/sql/lost-update-and-locks)), opposite lock order deadlocks ([deadlocks](/docs/sql/deadlocks)), loading before locking reads a stale balance ([persistence context](/docs/spring/jpa-persistence-context)), and a retried request pays twice ([idempotency keys](/docs/banking/idempotency-keys)).
+Each naive version has a tested failure:
+- Read-then-write loses updates ([lost updates](/docs/sql/lost-update-and-locks)).
+- Locking in opposite order deadlocks ([deadlocks](/docs/sql/deadlocks)).
+- Loading before locking reads a stale balance ([persistence context](/docs/spring/jpa-persistence-context)).
+- A retried request pays twice ([idempotency keys](/docs/banking/idempotency-keys)).
 
 ## Solution
 `TransferService.transfer`, in order:
@@ -86,7 +103,7 @@ A teller first takes your ticket so you cannot be served at two counters at once
 ## Code
 The real method, trimmed (`TransferService`):
 
-```java
+```java title="TransferService.java (excerpt)"
 @Transactional
 public TransferReceipt transfer(TransferCommand cmd, Caller caller) {
     UUID customerId = lockCustomer(caller.subject());                          // 1
@@ -108,7 +125,16 @@ public TransferReceipt transfer(TransferCommand cmd, Caller caller) {
 }
 ```
 
-**Tests that pass** (`TransferServiceTest`): 100 parallel transfers of 10.00 from 500.00 → exactly 50 succeed, balance 0.00, reconciliation clean; 60 transfers in opposite directions → all succeed; 40 customers paying one shop; the same key 10 times → one transfer; daily limit across two accounts; riel in whole units; a large amount needs a stronger login; and the whole flow as the restricted database role.
+**Tests that pass** (`TransferServiceTest`):
+
+| Test | Result |
+|---|---|
+| 100 parallel transfers of 10.00 from 500.00 | Exactly 50 succeed, balance 0.00, reconciliation clean |
+| 60 transfers in opposite directions | All succeed, no deadlock |
+| Same idempotency key 10 times | One transfer |
+| Other cases | 40 customers paying one shop; daily limit across two accounts; riel in whole units; step-up for large amounts; the whole flow as the restricted database role |
+
+**Money rules inside the step.** Amounts are `BigDecimal` with the currency's scale, and an amount with too many decimals is refused, never rounded ([Money with BigDecimal](/docs/java/money-with-bigdecimal)). USD uses 2 decimals. ISO 4217 also lists 2 for KHR, but MiniBank's own rule is 0 for KHR because riel cash has no coins in practice. A transfer never mixes currencies.
 
 ## When you DON'T need this
 Moves between two accounts of the same customer can skip some steps (step-up, perhaps limits), but never the locks, the ledger or idempotency.
@@ -133,13 +159,68 @@ Moves between two accounts of the same customer can skip some steps (step-up, pe
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A safe transfer is one database transaction that either moves money and writes all its history, or does nothing. It has to survive parallel requests, retries and crashes. In MiniBank I lock the customer row, return the earlier result for a repeated idempotency key, check ownership and limits, lock both accounts in id order, then write two ledger entries, an audit row and an outbox event. The trade-off is that the customer lock serialises one customer, which is fine for people but a bottleneck for a merchant doing bulk payouts."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I check the balance, then update it." | "Read-then-write loses updates. I lock the rows with `FOR UPDATE` or use a conditional `UPDATE ... WHERE balance >= amount`." |
+| "I lock the source, then the target." | "Always in id order, or two opposite transfers deadlock." |
+| "I send the SMS after saving." | "I write an outbox row in the same transaction; a relay sends it after commit, at least once." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Why not optimistic locking (`@Version`)? | It works, but hot accounts get many retries; pessimistic locks queue instead. Both are valid; measure. |
+| What if the partner call is needed, for an interbank transfer? | Never inside the transaction. Debit, write an outbox row, commit; the hub sends later and tracks [payment states](/docs/banking/payment-states-and-timeouts). |
+| How do you prove it is safe? | Parallel tests against real PostgreSQL (Testcontainers), then reconciliation must come back empty. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A teammate's version does: `SELECT balance` (no lock) → check `balance >= amount` → call the fraud API (300 ms) → `UPDATE account SET balance = ?` with the computed value → insert ledger rows. Under load, a customer with 100.00 sent two 80.00 transfers and both succeeded.
+1. Name the bug and why it happened.
+2. List two more problems in this design.
+3. Rewrite the order of steps.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Lost update.** Both requests read 100.00, both passed the check, and the second `UPDATE` wrote 20.00 over the first. Money was created: 160.00 left an account that had 100.00.
+2. The fraud call inside the transaction holds a connection (and any locks) for 300 ms. There is also no idempotency key, so a retry pays twice.
+3. Call fraud screening **before** the transaction. Then in one short transaction: lock the customer, check the key, lock accounts in id order with `FOR UPDATE`, debit with the fresh balance, credit, write ledger, audit and outbox, commit.
+
+**Say it:** "Read-then-write without a lock loses updates. I lock the rows, keep remote calls outside the transaction, and add an idempotency key."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
     question: "Two requests from the same customer, with different keys, would together exceed the daily limit. What stops both succeeding?",
     options: [
       { label: "The customer row lock: the second waits, then sees the first transfer in its limit sum", description: "Without it, both could read the same 'used today' total.", correct: true },
-      { label: "The account row lock", description: "The two requests could use different source accounts." }
+      { label: "The account row lock", description: "The two requests could use different source accounts." },
+      { label: "The idempotency key", description: "The keys are different, so they are two separate intents." }
+    ]
+  },
+  {
+    question: "Transfer A locks account 1 then 2; transfer B locks 2 then 1, at the same time. What happens?",
+    options: [
+      { label: "A deadlock; PostgreSQL aborts one of them", description: "Locking in id order prevents the cycle.", correct: true },
+      { label: "Both wait forever", description: "PostgreSQL detects the cycle and aborts one after deadlock_timeout." },
+      { label: "Both succeed in parallel", description: "Each needs a row the other holds." }
+    ]
+  },
+  {
+    question: "The API takes fromAccountId from the request body and debits it without checking the owner. What is this flaw called?",
+    options: [
+      { label: "BOLA (Broken Object Level Authorization)", description: "Check that the caller owns the account, and answer 404 if not.", correct: true },
+      { label: "A lost update", description: "That is a concurrency bug, not an access-control bug." },
+      { label: "CSRF", description: "CSRF tricks a logged-in browser; here the API trusts any id." }
     ]
   }
 ]} />

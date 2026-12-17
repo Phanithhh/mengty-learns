@@ -1,111 +1,195 @@
 ---
 title: Image Layers and Build Cache
-description: How Docker caches read-only filesystem layers and why COPY order determines build speed.
-updated: "2026-11-26"
-verified: "2026-11-26"
+description: What an image layer is (an OCI tar diff), why instruction order decides build speed, and how Spring Boot layered jars keep Java rebuilds small.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: note
 type: explanation
 level: beginner
-tags: [docker, containers, caching, dockerfile]
+tags: [docker, containers, caching, dockerfile, java, interview]
 tested_with:
-  docker: "29.4.3"
+  docker: "29.10.1"
 cards:
-  - q: "What happens to downstream Dockerfile layers when an earlier instruction's input changes?"
-    a: "Docker invalidates the cache for that layer and every subsequent layer in the build, forcing them to re-execute."
-  - q: "Why should you copy package.json and run npm install before copying application source code?"
-    a: "Dependencies change far less often than source files, so keeping package.json and npm install earlier preserves the dependency cache across code edits."
-  - q: "Which Dockerfile instructions create filesystem layers that affect image size?"
-    a: "RUN, COPY, and ADD create filesystem layers; metadata instructions like ENV, EXPOSE, and WORKDIR only update image configuration."
-  - q: "How does .dockerignore improve both build speed and cache stability?"
-    a: "It excludes unneeded files (like node_modules, .git, and logs) from the build context sent to the daemon, preventing unrelated file changes from invalidating COPY layers."
+  - q: "What is an image layer?"
+    a: "A tar archive of file changes, named by its SHA-256 digest. Layers are stacked with a union filesystem (overlayfs) to make the image."
+  - q: "An early Dockerfile instruction's input changes. What happens to the cache?"
+    a: "That step and every step after it rebuild."
+  - q: "Why copy pom.xml and download dependencies before copying src/?"
+    a: "Dependencies change less often than code, so a code edit reuses the cached dependency layer."
+  - q: "You delete a 300 MB file in a later RUN. Does the image get smaller?"
+    a: "No. The earlier layer still holds it; the later layer only adds a 'deleted' marker (whiteout)."
+  - q: "Why does a Spring Boot layered jar help?"
+    a: "Dependencies, loader and your classes go in separate layers, so a code change pushes and pulls only the small application layer."
 related:
   - containers/docker-basics
+  - containers/dockerfile-best-practices
   - containers/multi-stage-nextjs
+  - ci-cd/caching
 sources:
-  - title: "Docker Docs: Building best practices — Leverage build cache"
-    url: https://docs.docker.com/build/building/best-practices/#leverage-build-cache
+  - title: "OCI Image Format Specification: Image Layer Filesystem Changeset"
+    url: https://github.com/opencontainers/image-spec/blob/main/layer.md
   - title: "Docker Docs: Build cache"
     url: https://docs.docker.com/build/cache/
+  - title: "Docker Docs: Building best practices"
+    url: https://docs.docker.com/build/building/best-practices/
+  - title: "Spring Boot Docs: Efficient container images"
+    url: https://docs.spring.io/spring-boot/reference/packaging/container-images/efficient-images.html
 ---
 
 ## TL;DR
-Every `RUN`, `COPY`, and `ADD` instruction in a `Dockerfile` creates an immutable layer. Once a layer's inputs change, Docker invalidates that layer and **every instruction after it**—so ordering instructions from least-frequently changed to most-frequently changed keeps builds fast.
+An image is a stack of **layers**; each `RUN`, `COPY` and `ADD` adds one. When a step's input changes, that step and **every step after it** rebuild.
+So put what changes rarely (base, `pom.xml`, dependencies) first and your code last. Deleting a file later never shrinks the image.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Layer** | A tar archive of file changes (added, changed, deleted), named by its SHA-256 digest, so that identical layers are stored and sent only once | OCI image spec, layer.md |
+| **Union filesystem** | A filesystem (overlayfs in Docker) that stacks read-only layers into one view, with a writable layer on top, so that many containers share one image | Docker docs, Storage drivers |
+| **Copy-on-write** | A rule that copies a file up to the writable layer only when a container changes it, so that the shared layers stay untouched | Docker docs, Storage drivers |
+| **Whiteout** | A marker file in a later layer that hides a file from an earlier layer, so that a delete can be recorded without changing that layer | OCI image spec, layer.md |
+| **Build cache** | Stored results of earlier build steps, reused when a step and its inputs are unchanged, so that rebuilds skip work | Docker docs, Build cache |
+| **Layered jar** | A Spring Boot jar whose contents are split into ordered groups (dependencies, loader, application), so that each group can be its own image layer | Spring Boot docs |
+
+## Example: MiniBank rebuilds in seconds
+A developer changes one line in `TransferService.java`. With a bad order, Maven downloads every dependency again. With this order, only the last steps run:
+
+```dockerfile title="labs/minibank/Dockerfile (excerpt, not run)"
+FROM maven:3.9-eclipse-temurin-25 AS build
+WORKDIR /src
+COPY pom.xml .
+RUN --mount=type=cache,target=/root/.m2 mvn -q -B dependency:go-offline
+COPY src ./src
+RUN --mount=type=cache,target=/root/.m2 mvn -q -B package -DskipTests \
+ && java -Djarmode=tools -jar target/minibank.jar extract --layers --launcher --destination /out
+
+FROM eclipse-temurin:25-jre-alpine
+# ...
+COPY --from=build /out/dependencies/ ./
+COPY --from=build /out/spring-boot-loader/ ./
+COPY --from=build /out/snapshot-dependencies/ ./
+COPY --from=build /out/application/ ./
+```
+
+| Step | Changes when | Rebuilt after a code edit? |
+|---|---|---|
+| `COPY pom.xml` + `go-offline` | A dependency changes | No (cached) |
+| `COPY src` + `package` | Any code changes | Yes |
+| `COPY .../dependencies/` | A dependency changes | No: same digest, not pushed again |
+| `COPY .../application/` | Any code changes | Yes, but only your classes (small) |
+
+The `--mount=type=cache` keeps `~/.m2` between builds, even when the step itself must rerun.
 
 ## Why it exists
-Without layer caching, rebuilding a container after editing a single line of application code would re-download the base image, re-install OS packages, and re-run `npm install` from scratch. Layer caching lets Docker reuse unchanged work across builds.
+Without the cache, every build would pull the base image, reinstall packages and download all dependencies. Layers also save disk and network: ten services on the same `eclipse-temurin:25-jre` base share its layers.
 
 ## Mental model
-Think of a `Dockerfile` as a linear stack of checkpoints:
+Think of the `Dockerfile` as a list of checkpoints. Docker checks each step: same instruction, same input files (by checksum), same parent? Then reuse. The first miss rebuilds everything below it.
 
-1. **Base image** (`FROM node:22-alpine3.21`) — changes rarely.
-2. **Dependency manifest** (`COPY package.json ./` + `RUN npm install`) — changes only when dependencies change.
-3. **Application source** (`COPY server.mjs ./`) — changes on almost every commit.
-
-When Docker evaluates `COPY`, it checksums the copied files. If you write `COPY . .` *before* `RUN npm install`, editing `server.mjs` changes the `COPY . .` checksum, which busts the `npm install` layer below it. Splitting `COPY package.json ./` from `COPY server.mjs ./` isolates source edits to the final layer.
+If you write `COPY . .` **before** the dependency step, any edit changes that copy, and the dependency step reruns. The same rule applies to Node: copy `package.json` **and** `package-lock.json`, run `npm ci`, then copy the code.
 
 <LabLink
   name="docker-multistage-next"
-  description="Inspect the COPY order and two-stage Dockerfile in the minimal Node app lab."
+  description="See the COPY order in the small Node lab (it still runs npm install without a lockfile; the snippet below shows the reproducible form)."
   command="docker build -t mt-multistage-next:lab labs/docker-multistage-next"
 />
 
-## Do it
-Compare the slow order versus the cache-friendly order:
-
 ```dockerfile
-# Avoid — cache-busting order: any edit to server.mjs re-runs npm install
-FROM node:22-alpine3.21
-WORKDIR /app
-COPY . .
-RUN npm install --omit=dev
-
-# Good — cache-friendly order: source edits skip npm install
-FROM node:22-alpine3.21
-WORKDIR /app
-COPY package.json ./
-RUN npm install --omit=dev --ignore-scripts
+# not run: cache-friendly and reproducible Node order
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts
 COPY server.mjs ./
 ```
 
-Run two consecutive builds on `labs/docker-multistage-next` to observe `CACHED` layers in BuildKit output:
-
-```bash
-docker build -t mt-multistage-next:lab labs/docker-multistage-next
-# Edit server.mjs, then rebuild:
-docker build -t mt-multistage-next:lab labs/docker-multistage-next
-```
-
 ## Gotchas
-- **Missing `.dockerignore`:** Without `.dockerignore`, `COPY . .` sends local `node_modules`, `.git`, and log files into the build context, slowing context transfer and causing surprise cache misses.
-- **Unpinned base tags (`:latest`):** Even if your `Dockerfile` is unchanged, pulling a moving tag can silently change the base layer and invalidate everything below it.
-- **Deleting files in a later `RUN`:** Removing a large temp file in a *separate* `RUN` instruction does not shrink earlier layers; clean up in the same `RUN` or use multi-stage builds.
+- **No `.dockerignore`:** `COPY . .` also sends `target/`, `.git` and `node_modules`, so unrelated changes miss the cache.
+- **Moving base tags:** a new `:latest` changes the base layer and invalidates everything below.
+- **Deleting in a later `RUN`:** the file stays in the earlier layer (a whiteout only hides it). Clean up in the same `RUN`, or use a [multi-stage build](/docs/containers/multi-stage-nextjs).
+- **No lockfile:** `npm install` without `package-lock.json` can install different versions on two builds of the same commit.
+
+## When you DON'T need this
+A one-off image you build once (a throwaway test) doesn't need careful ordering.
 
 ## Production checklist
-- [ ] Order `COPY` instructions from least-frequently changed (`package.json`, lockfile) to most-frequently changed (source code).
-- [ ] Add a `.dockerignore` excluding `.git`, `node_modules`, `README.md`, and local build artifacts.
-- [ ] Pin base image tags (for example `node:22-alpine3.21`) instead of `:latest`.
-- [ ] Keep `RUN` package installs and cache cleanups in the same layer or drop build tools in a multi-stage build.
+- [ ] Manifests (`pom.xml`, lockfile) and dependency download come before source code.
+- [ ] `.dockerignore` excludes `.git`, `target/`, `node_modules`.
+- [ ] Base tags pinned.
+- [ ] Spring Boot images use the layered jar (`jarmode=tools extract --layers`).
+- [ ] CI reuses the cache (see [CI caching](/docs/ci-cd/caching)).
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"An image is a stack of layers; each layer is a tar of file changes named by its SHA-256, stacked with overlayfs. Docker caches each build step and reuses it until one input changes, then rebuilds that step and everything after. In MiniBank I copy `pom.xml` and download dependencies first, then the code, and split the Spring Boot jar into layers, so a code change rebuilds and pushes only the small application layer. The trade-off is a longer Dockerfile, and the cache can hide a stale `apt-get update`, so I combine update and install in one step."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Docker caches layers." | "It caches each step by instruction and input checksum. The first miss invalidates everything after it." |
+| "I delete temp files to make it smaller." | "Deletes in a later layer add a whiteout; size drops only if I delete in the same `RUN` or use multi-stage." |
+| "The jar is one `COPY`." | "A fat jar changes on every commit. Layered jars keep dependencies in a stable layer that registries and nodes already have." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Which instructions create filesystem layers? | `RUN`, `COPY`, `ADD`. `ENV`, `EXPOSE`, `WORKDIR` only change the config. |
+| How do you see layer sizes? | `docker history <image>`. |
+| How does CI keep the cache? | BuildKit cache export, for example `--cache-to type=gha` or a registry cache. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A payments team's Dockerfile is `FROM maven...`, `COPY . .`, `RUN mvn package`, then a runtime stage that copies the fat jar. Every build takes 6 minutes, and each deploy pulls 90 MB per node. Most commits change only Java code.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Split the copy: `COPY pom.xml`, `RUN mvn dependency:go-offline` with a cache mount, then `COPY src`. Code edits now reuse the dependency layer.
+2. Extract the layered jar and `COPY` each layer separately in the runtime stage. Dependencies keep the same digest, so nodes pull only the small application layer.
+3. Add a `.dockerignore` for `target/` and `.git`.
+
+**Say it:** "`COPY . .` first meant every commit missed the cache. I moved dependency resolution above the code and split the jar into layers, so builds and pulls only touch what changed."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
-    question: "You edit server.mjs in a project whose Dockerfile runs COPY package.json ./, then RUN npm install, then COPY server.mjs ./. Which layers rebuild?",
+    question: "The Dockerfile runs COPY pom.xml, then RUN mvn dependency:go-offline, then COPY src. You edit one Java file. What rebuilds?",
     options: [
-      { label: "Only COPY server.mjs ./ and layers after it", description: "package.json did not change, so the npm install layer stays cached.", correct: true },
-      { label: "All layers starting from FROM", description: "Earlier unchanged layers are reused from the build cache." },
-      { label: "RUN npm install and COPY server.mjs ./", description: "npm install only re-runs if an instruction before it was invalidated." }
+      { label: "COPY src and the steps after it", description: "pom.xml did not change, so the dependency step stays cached.", correct: true },
+      { label: "Everything from FROM", description: "Unchanged earlier steps are reused." },
+      { label: "The dependency step and COPY src", description: "A step reruns only if it or a step before it missed the cache." }
     ]
   },
   {
-    question: "Why is a .dockerignore file important even when you only COPY specific files?",
+    question: "A RUN step downloads a 300 MB archive; the next RUN deletes it. How big is the image?",
     options: [
-      { label: "It keeps large local folders like node_modules and .git out of the build context sent to the Docker daemon", description: "Every build transfers the filtered context before executing instructions.", correct: true },
-      { label: "It automatically runs docker prune after each build", description: ".dockerignore only filters the build context." },
-      { label: "It encrypts environment variables inside the image", description: ".dockerignore does not encrypt anything." }
+      { label: "About 300 MB bigger than without the download", description: "The first layer keeps the file; the delete only adds a whiteout.", correct: true },
+      { label: "The same as without the download", description: "Layers are immutable; later steps can't shrink them." },
+      { label: "Docker removes it at push time", description: "Push sends layers as they are." }
+    ]
+  },
+  {
+    question: "Why does .dockerignore matter even if you only COPY specific files?",
+    options: [
+      { label: "It keeps .git, target/ and node_modules out of the build context", description: "The context is sent before any step runs; a smaller one is faster and steadier.", correct: true },
+      { label: "It prunes old images after the build", description: "It only filters the build context." },
+      { label: "It encrypts files in the image", description: ".dockerignore does not encrypt anything." }
+    ]
+  },
+  {
+    question: "Earlier topic: a JVM in a 512 MiB container has no heap flags. What is its max heap, about?",
+    options: [
+      { label: "About 128 MiB (25% of the limit)", description: "MaxRAMPercentage defaults to 25%; a test showed 123 MiB.", correct: true },
+      { label: "512 MiB", description: "The JVM never takes the whole limit by default." },
+      { label: "A quarter of the host's RAM", description: "Modern JVMs read the cgroup limit, not the host RAM." }
     ]
   }
 ]} />
 
 ## Sources
-- [Docker Docs: Building best practices — Leverage build cache](https://docs.docker.com/build/building/best-practices/#leverage-build-cache)
+- [OCI Image Format Specification: layers](https://github.com/opencontainers/image-spec/blob/main/layer.md)
 - [Docker Docs: Build cache](https://docs.docker.com/build/cache/)
+- [Docker Docs: Building best practices](https://docs.docker.com/build/building/best-practices/)
+- [Spring Boot Docs: Efficient container images](https://docs.spring.io/spring-boot/reference/packaging/container-images/efficient-images.html)

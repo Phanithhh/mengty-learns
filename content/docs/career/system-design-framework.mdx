@@ -7,6 +7,8 @@ level: advanced
 tags: [career, interviews, system-design, architecture]
 updated: "2026-12-16"
 status: stable
+tested_with:
+  java: "25 (javac only, snippets not run)"
 cards:
   - q: "What should you do in the first five minutes of a system design interview?"
     a: "Clarify the functional requirements, the non-functional requirements, and the scope you will not cover."
@@ -23,6 +25,7 @@ related:
   - career/system-design-url-shortener
   - architecture/caching-redis
   - architecture/queues-async
+  - banking/safe-money-transfer
 sources:
   - title: "The System Design Primer"
     url: https://github.com/donnemartin/system-design-primer
@@ -89,70 +92,90 @@ A simple design that meets the requirements beats a complex design you cannot ex
 
 ## 3. Clarify before you draw
 
+The running example on this page is a bank prompt: **"Design a service that moves money between customer accounts."**
+
 Write the requirements down and repeat them back. Separate the two kinds:
 
 | Functional | Non-functional |
 |---|---|
-| What the system does | How well it must do it |
-| Create a short link | Low latency for redirects |
-| Redirect a short link | High availability |
-| Show click counts | Durable storage |
-| Expire old links | Predictable cost |
+| Transfer between two accounts in this bank | Money is never created, lost or moved twice |
+| Show the transfer status | A retry never pays twice (idempotent) |
+| Daily limit per customer | Every change is auditable |
+| Send to other banks through a payment hub | Latency the mobile app can wait for |
 
-Then set the scope. Say what you will not cover, such as billing or analytics, so the interviewer can correct you early.
+Then set the scope. Say what you will not cover, such as foreign exchange or card payments, so the interviewer can correct you early. Good questions: "Internal only, or other banks too? One currency? Is there step-up authentication above a limit?"
 
 ## 4. Estimate the scale
 
-The estimate does not need to be exact. It needs to be the right order of magnitude, and it needs to change your design.
+The estimate does not need to be exact. It needs to be the right order of magnitude, and it needs to change your design. Say your assumptions out loud; the interviewer may give you different ones.
 
-- How many users and requests per day?
-- What is the read-to-write ratio?
-- How much data per item, and how long do you keep it?
-- What is the peak factor over the average?
+**Assumptions (interview inputs, not real bank data):**
 
-If the numbers say "a few requests per second", do not add a distributed cache. If they say "tens of thousands of reads per second", a cache and read replicas become part of the conversation. See [back-of-envelope estimates](/docs/career/back-of-envelope) for the arithmetic.
+- 1,000,000 active mobile users, 2 transfers each per day.
+- The busiest hour carries 10 times the average rate (payday, evenings).
+- About 1 KB stored per transfer: the transfer row, two ledger rows, an outbox row and an audit row.
+- Keep records for 10 years. Ask which record-keeping rule applies; don't guess it.
+
+**Calculations:**
+
+| Quantity | Calculation | Result |
+|---|---|---|
+| Transfers per day | 1,000,000 × 2 | 2,000,000 |
+| Average rate | 2,000,000 ÷ 86,400 s | ≈ 23 per second |
+| Peak rate | 23 × 10 | ≈ 230 per second |
+| Row writes at peak | 230 × 7 (5 inserts + 2 balance updates) | ≈ 1,600 per second |
+| Storage per year | 2,000,000 × 1 KB × 365 | ≈ 730 GB |
+| Storage for 10 years | 730 GB × 10 | ≈ 7.3 TB, before indexes and replicas |
+
+**Hot account check.** Say one merchant receives 5% of transfers at peak, and each credit holds the merchant's row lock for about 20 ms:
+
+- Arrivals: 230 × 0.05 ≈ 11.5 per second.
+- Lock busy time: 11.5 × 0.020 s ≈ 0.23, so the row is locked about 23% of the time.
+- If that merchant grows to 50 per second: 50 × 0.020 = 1.0, so the row is busy 100% of the time and requests queue.
+
+**What the numbers decide:** the total rate doesn't force sharding or a distributed cache at this stage; a load test on your own hardware decides that. The hot account does need a plan, and 10 years of history needs partitioning or archiving by date. See [back-of-envelope estimates](/docs/career/back-of-envelope) for the method.
 
 ## 5. Sketch the high-level design
 
 Draw the request path first, then the data path. A useful order:
 
-1. Client and API entry point.
-2. Application service and its main responsibilities.
-3. Data store and any cache.
-4. Async work through a queue, if the request can be decoupled.
-5. External dependencies and their failure behaviour.
+1. Mobile app and API gateway (authentication, rate limits).
+2. Transfer service: validate, check limits, idempotency, one database transaction.
+3. Database: accounts, ledger, idempotency keys, outbox, audit.
+4. Outbox relay and a queue for notifications and the payment hub.
+5. Payment hub for other banks, and what happens when it doesn't answer.
 
-Then write the API contract. A small TypeScript sketch is enough to make the design concrete:
+Then write the API contract. A small Java sketch is enough to make the design concrete:
 
-```ts
-interface CreateLinkRequest {
-  url: string;
-  expiresAt?: string;
-}
+```java title="TransferApi.java"
+import java.math.BigDecimal;
+import java.util.UUID;
 
-interface CreateLinkResponse {
-  code: string;
-  shortUrl: string;
-}
+public interface TransferApi {
+    record TransferRequest(String fromAccount, String toAccount, BigDecimal amount, String currency) {}
 
-interface LinkService {
-  create(input: CreateLinkRequest): Promise<CreateLinkResponse>;
-  resolve(code: string): Promise<string | null>;
+    enum Status { PENDING, COMPLETED, FAILED, UNKNOWN }
+
+    record TransferResult(UUID transferId, Status status) {}
+
+    TransferResult transfer(String idempotencyKey, TransferRequest request);
+
+    TransferResult status(UUID transferId);
 }
 ```
 
-The contract forces you to decide what is synchronous, what can fail, and what the caller must handle.
+The contract forces decisions: the caller sends an idempotency key, money is `BigDecimal` with a currency, and `UNKNOWN` is a real status, because a partner timeout is not a failure.
 
 ## 6. Deep dive one hard part
 
 Pick the part where the design could break. Common choices:
 
-- **Hot keys:** one short code gets most of the traffic.
+- **Concurrency:** two requests on one account at the same time.
+- **Hot keys:** one account or one cache key gets most of the traffic.
 - **Write amplification:** one user action writes to several systems.
-- **Consistency:** two readers see different values.
-- **Backpressure:** a queue grows faster than workers drain it.
+- **Unknown outcomes:** a partner call times out after it may have succeeded.
 
-For the chosen part, discuss the data flow, the failure mode, and the mitigation. For example: "A hot key would overload one cache shard. I would add a short-lived local cache and a request coalescing layer, then monitor the miss rate per shard."
+For the transfer, a good deep dive is the write path: lock both accounts in id order, debit with a conditional update (`balance >= amount`), insert two ledger rows and an outbox row, all in one transaction. A `UNIQUE` constraint on the idempotency key makes a retry return the first result. For the hot merchant, credit it from a queue in small batches, or split it into sub-accounts that are summed for the balance. Then name the cost: batching makes the merchant's balance a few seconds late.
 
 ## 7. Close with risks
 
@@ -162,19 +185,9 @@ Reserve the last few minutes. Summarize:
 - The metrics that would tell you the system is unhealthy.
 - The next step you would take with another hour.
 
-### A second worked example: fund transfer
+For the transfer: risks are hot accounts, payments stuck in `UNKNOWN`, and reconciliation differences. Metrics: lock wait time, count and age of `UNKNOWN` payments, daily reconciliation breaks. Next step: a load test at 2× the estimated peak.
 
-A bank-style prompt: "Design a service that moves money between customer accounts."
-
-| Step | What to say |
-|---|---|
-| Clarify | Internal transfers only, or other banks too? Currencies? Limits and step-up? |
-| Estimate | Peak transfers per second; a few hot merchant accounts receive most payments |
-| Sketch | API with an `Idempotency-Key`, one database transaction, a ledger, an outbox, a payment hub for other banks |
-| Deep dive | Two requests on one account: row locks in id order, a conditional update, a UNIQUE key; a partner timeout becomes UNKNOWN, never a resend |
-| Risks | Hot accounts as lock queues; unknown payments; reconciliation differences |
-
-Each row links to a tested page: [safe money transfer](/docs/banking/safe-money-transfer), [idempotency keys](/docs/banking/idempotency-keys), [payment states](/docs/banking/payment-states-and-timeouts) and [reconciliation](/docs/banking/reconciliation).
+Each step links to a tested page: [safe money transfer](/docs/banking/safe-money-transfer), [idempotency keys](/docs/banking/idempotency-keys), [payment states](/docs/banking/payment-states-and-timeouts), [reconciliation](/docs/banking/reconciliation) and [deadlocks](/docs/sql/deadlocks).
 
 ## 8. A sample opening
 
@@ -182,14 +195,29 @@ Each row links to a tested page: [safe money transfer](/docs/banking/safe-money-
   title="First three minutes"
   speakers={["Interviewer", "Candidate"]}
   lines={[
-    { speaker: "Interviewer", text: "Design a service that shortens URLs." },
-    { speaker: "Candidate", text: "Before I draw, is the main use case public links, or internal links with access control?", note: "Clarifies a requirement that changes the auth design." },
-    { speaker: "Interviewer", text: "Public links, mostly read-heavy." },
-    { speaker: "Candidate", text: "Then I will focus on fast redirects and durable storage. I will assume we do not need analytics in this session." },
+    { speaker: "Interviewer", text: "Design a service that moves money between customer accounts." },
+    { speaker: "Candidate", text: "Before I draw: transfers inside our bank only, or to other banks too? And one currency?", note: "Clarifies two requirements that change the design: a partner and FX." },
+    { speaker: "Interviewer", text: "Both inside and to other banks. One currency for now." },
+    { speaker: "Candidate", text: "Then the key requirements are: no money lost or doubled, safe retries, and an audit trail. I will leave out foreign exchange and fraud scoring." },
     { speaker: "Interviewer", text: "That is a reasonable scope." },
-    { speaker: "Candidate", text: "I will estimate reads and writes, then sketch the redirect path before the write path.", note: "Announces the order so the interviewer can steer." },
+    { speaker: "Candidate", text: "I will estimate the peak rate, sketch the internal transfer first, then add the partner path and its timeouts.", note: "Announces the order so the interviewer can steer." },
   ]}
 />
+
+## Practice: solve it, then explain it
+
+**Problem.** The interviewer changes one assumption: "The bank runs a salary-day promotion. For one hour, 300,000 customers each receive a cashback credit from one promotion account." Redo the estimate for that hour and say what changes in the design.
+
+<details>
+<summary>Show a model answer</summary>
+
+**Calculation:** 300,000 credits ÷ 3,600 s ≈ 83 per second, all debiting **one** account. At about 20 ms of row lock per debit: 83 × 0.020 ≈ 1.7, so the promotion account would need to be locked 170% of the time. It cannot keep up; requests queue and time out.
+
+**Design change:** don't debit the promotion account once per customer in the request path. Run the promotion as a batch job: reserve the total once (one debit of the full budget into a clearing account), then post the credits in chunks from a queue, each chunk in its own transaction. The job is restartable because each credit has a unique key (promotion id + customer id).
+
+**Say it:** "One account at 83 debits a second is a lock queue, not a throughput problem. I'd reserve the budget once and post credits from a restartable batch, with a unique key per customer so a rerun can't pay twice."
+
+</details>
 
 ## Gotchas
 
@@ -226,6 +254,14 @@ Each row links to a tested page: [safe money transfer](/docs/banking/safe-money-
       { label: "No, the scale does not justify it yet", description: "Complexity should follow a requirement, not a habit.", correct: true },
       { label: "Yes, every production system needs one", description: "Adds operational cost without a demonstrated need." },
       { label: "Yes, because the interviewer expects it", description: "Guessing at expectations is not a design reason." }
+    ]
+  },
+  {
+    question: "A call to another bank times out during a transfer. Which status do you record?",
+    options: [
+      { label: "UNKNOWN, then check the status with the partner before doing anything else", description: "The partner may have booked it; a resend could pay twice.", correct: true },
+      { label: "FAILED, and refund the customer at once", description: "If the partner did book it, the money has now left twice from the bank's books." },
+      { label: "Retry the same call until it succeeds", description: "Without the partner supporting idempotent requests, each retry can create a new payment." }
     ]
   }
 ]} />

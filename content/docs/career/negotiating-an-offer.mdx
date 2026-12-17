@@ -1,114 +1,161 @@
 ---
 title: "Negotiating an offer"
-description: "A structured approach to evaluating and negotiating a software engineering offer, from base salary to equity and benefits."
+description: "Answer 'What is your expected salary?', compare the whole package, and counter once, politely, with evidence. Written for bank roles in Cambodia."
 kind: note
 type: how-to
 level: intermediate
 tags: [career, negotiations, compensation]
-updated: "2026-11-28"
+updated: "2026-12-16"
 status: stable
 cards:
-  - q: "What is the most important rule when negotiating an offer?"
-    a: "Anchor high with data, keep the tone collaborative, and negotiate all components at once."
-  - q: "Why should you ask for a written offer before negotiating?"
-    a: "Written offers provide exact figures for base salary, equity, and benefits, preventing misunderstandings."
-  - q: "What constitutes total compensation?"
-    a: "Base salary, annual bonus, equity (RSUs or options), sign‑on bonus, and benefits."
-  - q: "How do you handle a competing offer during negotiation?"
-    a: "Share the timeline honestly; a competing offer is your strongest leverage for timeline and compensation adjustment."
+  - q: "What are three honest ways to answer 'What is your expected salary?'"
+    a: "Give a researched range, ask for the role's band first, or defer until you know the scope. Never invent a competing offer."
+  - q: "Why ask for the offer in writing before you negotiate?"
+    a: "You need exact figures: currency, gross or net, bonus conditions, probation and benefits, so you compare like with like."
+  - q: "Where do you find a salary range when public data is thin?"
+    a: "Job posts that show a range, recruiters, and people in similar roles you trust. Treat each as one data point, not the truth."
+  - q: "Why ask for all changes in one counter-offer?"
+    a: "One clear list is easier to approve than a new request every few days, and it keeps trust."
 related:
-  - career/take-home-assignments
+  - career/interview-loop
   - career/first-90-days
   - career/growing-mid-to-senior
 sources:
   - title: "Tech Interview Handbook: Negotiation"
     url: https://www.techinterviewhandbook.org/negotiation/
-  - title: "Levels.fyi: compensation data"
-    url: https://www.levels.fyi/
-  - title: "Kalzumeus: Salary Negotiation"
+  - title: "Kalzumeus: Salary Negotiation (2012, US context)"
     url: https://www.kalzumeus.com/2012/01/23/salary-negotiation/
 ---
 
 ## TL;DR
 
-Negotiating an offer is a business conversation, not a personal confrontation. Anchor high using market data, evaluate total compensation, and negotiate all components (base, equity, sign‑on, bonus) at the same time.
+Negotiation is a short, polite business talk. Prepare a range from evidence, compare the **whole** package in writing, and make **one** counter-offer.
+This page has no salary numbers on purpose: research current ranges yourself.
 
 ## You will learn
 
 <YouWillLearn
   items={[
-    "Evaluate total compensation instead of focusing only on base salary",
-    "Anchor high using market data from reliable sources",
-    "Keep the negotiation collaborative and transparent",
+    "Answer the expected-salary question in three honest ways",
+    "Compare offers on the whole package, not base pay alone",
+    "Make one clear, polite counter-offer",
   ]}
 />
 
-## 1. The OnePicture overview
+## 1. A worked example first
 
-<OnePicture
-  id="career-negotiation-flow"
-  title="Offer negotiation workflow"
-  caption="Four phases from review to signed agreement."
-  nodes={[
-    { id: 'review', label: 'Review', subtitle: 'Total comp check', category: 'client', rank: 0, order: 0 },
-    { id: 'data', label: 'Market data', subtitle: 'Levels.fyi, peers', category: 'service', rank: 1, order: 0 },
-    { id: 'counter', label: 'Counter', subtitle: 'Collaborative ask', category: 'abstraction', rank: 2, order: 0 },
-    { id: 'close', label: 'Sign', subtitle: 'Final agreement', category: 'concrete', rank: 3, order: 0 },
-  ]}
-  edges={[
-    { from: 'review', to: 'data', kind: 'request' },
-    { from: 'data', to: 'counter', kind: 'request' },
-    { from: 'counter', to: 'close', kind: 'request' },
+Dara has about three years of full-stack experience and is applying for a mid-level Java backend role at a bank. In the first call, the recruiter asks: "What is your expected salary?"
+
+<Dialogue
+  title="Recruiter screen: the salary question"
+  speakers={["Recruiter", "Dara"]}
+  lines={[
+    { speaker: "Recruiter", text: "What is your expected salary?" },
+    { speaker: "Dara", text: "Could you share the budgeted range for this role first? Then I can tell you if we are aligned.", note: "Asks for the band. Polite and common." },
+    { speaker: "Recruiter", text: "We prefer to hear your number first." },
+    { speaker: "Dara", text: "Based on job posts for similar mid-level backend roles and talks with people in the field, I am looking at a range of X to Y per month, gross. It depends on the full package and the scope of the role.", note: "Gives a researched range, says gross, and keeps room for the package." },
   ]}
 />
 
-| Phase | Focus |
+X and Y are Dara's own researched numbers. The useful parts are the shape: ask for the band, then give a range with a reason, say gross or net, and link it to the package.
+
+## 2. Three scripts for "What is your expected salary?"
+
+| Script | Say this | Use when |
+|---|---|---|
+| Ask for the band | "Could you share the range budgeted for this role?" | First call; you have little data |
+| Give a range | "From my research for similar roles, I'm looking at X to Y per month, gross, depending on the package." | You have a range you can explain |
+| Defer | "I'd like to understand the scope and level first. Can we come back to it after the technical round?" | The role or level is still unclear |
+
+Rules for all three: a range, not one number; the bottom of your range is a number you would really accept; never claim a competing offer you don't have.
+
+## 3. Compare the whole package
+
+Ask for the offer in writing. Then compare these items for each offer. Every item is a **question to ask**, not a claim about what banks offer.
+
+| Item | Question to ask |
 |---|---|
-| Review | Check base, equity, bonus, benefits in the written offer |
-| Market data | Compare against levels.fyi, peers, and location |
-| Counter | Make a single collaborative counter‑offer |
-| Close | Review the revised written offer and sign |
+| Currency and tax | Is the salary in USD or KHR? Is the figure gross or net of tax on salary? |
+| Bonus | Is there an annual bonus or extra month's pay? On what conditions, and is it guaranteed? |
+| Probation | How long? Does pay or leave change after it? |
+| Insurance and social security | What health insurance is included? Will I be registered for social security? (Ask HR for the details; this page doesn't state the rules.) |
+| Leave and hours | Annual leave days, on-call duty, and how overtime or on-call is paid |
+| Growth | Training budget, certifications, review cycle and when the first salary review is |
 
-## 2. Review total compensation
+## 4. Cambodia context (check each point yourself)
 
-Never look at base salary alone. Total compensation includes:
+- **Public salary data is thin.** Global salary sites mostly show US and European companies. Treat any single source as one data point. *(Unverified: check current sources.)*
+- **Where to find a range:** job posts that publish a range, recruiters who place backend developers, and peers in similar roles you trust.
+- **Currency:** many offers may be quoted in USD, some in KHR. Always confirm which, and gross or net. *(Needs source; confirm in the written offer.)*
+- **Bank roles** may include extra steps such as background checks. Ask the recruiter what the steps and timeline are.
 
-- **Base salary**: cash received every pay period.
-- **Bonus**: annual or performance‑based cash.
-- **Equity**: RSUs or stock options vesting over time.
-- **Sign‑on bonus**: cash paid on day one to cover lost bonuses or relocation.
-- **Benefits**: health insurance, 401(k) match, wellness stipend, learning budget.
+## 5. The counter-offer
 
-## 3. Market data
+- Thank them and show real interest in the role.
+- Ask for all changes at once, with a reason: "Thank you, I'm keen to join. Based on my research and the scope we discussed, could you move the base to Z? If base is fixed, a training budget or an earlier salary review would also help."
+- Give a clear date for your answer, and keep it.
+- If they say no, decide calmly. A fair "no" is not an insult.
 
-- Use platforms like **Levels.fyi** to find real compensation bands for your level and location.
-- Factor in company size, industry, and funding stage (startup vs. public company).
-- Know your bottom line (the minimum you will accept) before you start the conversation.
+## Gotchas
 
-## 4. The negotiation conversation
+- **One number too early.** It can anchor the talk low. Ask for the band or give a range.
+- **Base pay only.** Bonus conditions, insurance, leave and the review cycle can matter as much.
+- **Bluffing.** An invented offer is easy to check and costs trust.
+- **Copying US advice.** Much online advice is about stock grants and US retirement plans. Negotiate the items that are actually in your offer.
 
-- Express genuine enthusiasm for the role and team.
-- Frame the counter‑offer around data, not personal needs: "Based on my market research for this level and my experience in [skill], I am looking for a total compensation of $X."
-- Negotiate **all components at once**. Do not ask for more base salary on Monday and more equity on Wednesday.
-- Give the recruiter a clear, realistic timeframe for their response.
+## Practice: solve it, then explain it
+
+**Problem.** You receive two written offers for mid-level backend roles. Offer A has a higher base. Offer B has a lower base but a guaranteed extra month's pay, health insurance for you and your family, and a salary review after six months. Write the three questions you'd ask before deciding, and one sentence for a counter-offer to the company you prefer. Say it aloud, then reveal the model.
+
+<details>
+<summary>Show a model answer</summary>
+
+**Questions:**
+1. "Are both figures gross, and in the same currency?" (Compare like with like.)
+2. "Is Offer A's bonus guaranteed, and what does its insurance cover?" (The gap may close.)
+3. "In Offer B, what decides the result of the six-month review?" (A review is only worth something if the criteria are clear.)
+
+**Then compare on one sheet:** base × 12 + guaranteed extra pay + the value of insurance you'd otherwise buy yourself. Leave out anything not in writing.
+
+**Counter-offer to B:** "Thank you, I'd like to join. Could you raise the base by Z, or put the six-month review and its criteria in the offer letter? I can confirm by Friday."
+
+</details>
+
+## Key takeaways
+
+<KeyTakeaways
+  items={[
+    "Ask for the band, give a researched range, or defer: never a bluff.",
+    "Compare whole packages in writing: currency, gross or net, bonus conditions, benefits.",
+    "Make one polite counter-offer with a reason and a deadline.",
+  ]}
+/>
 
 ## Check yourself
 
 <Quiz questions={[
   {
-    question: "Why should you negotiate all components of an offer at the same time?",
+    question: "Why should you ask for all changes in one counter-offer?",
     options: [
-      { label: "It gives the company a single, clear counter‑offer to evaluate", description: "Serial negotiation feels drawn out and erodes trust.", correct: true },
-      { label: "It guarantees the highest possible base salary", description: "Not guaranteed; companies trade off base for equity.", correct: false },
-      { label: "Recruiters prefer receiving multiple emails", description: "Recruiters prefer a single, consolidated list.", correct: false }
+      { label: "It gives the company one clear request to approve", description: "A new ask every few days feels drawn out and hurts trust.", correct: true },
+      { label: "It guarantees a higher base salary", description: "Nothing guarantees that; the company may trade one item for another." },
+      { label: "Recruiters prefer many short emails", description: "One consolidated message is easier to take to the hiring manager." }
     ]
   },
   {
-    question: "What is the best source of truth for tech salary bands?",
+    question: "Public salary data for your role and city is thin. What is the best way to build a range?",
     options: [
-      { label: "Aggregated peer data like Levels.fyi", description: "Crowdsourced, verified offers by level and company.", correct: true },
-      { label: "Guessing based on your current salary", description: "Keeps you underpaid relative to market.", correct: false },
-      { label: "The company's initial opening number", description: "Usually the lower end of the band.", correct: false }
+      { label: "Combine job posts with ranges, recruiters and trusted peers, and treat each as one data point", description: "Several weak sources together beat one source you can't check.", correct: true },
+      { label: "Use a global salary site's number for the role", description: "Those sites mostly show other markets, so the number may not fit." },
+      { label: "Ask for your current salary plus a fixed percentage", description: "That anchors on your past pay, not on the new role." }
+    ]
+  },
+  {
+    question: "The recruiter says 'Give me one number.' What is the best reply?",
+    options: [
+      { label: "A researched range, gross, linked to the full package", description: "Honest, explainable and leaves room to discuss benefits.", correct: true },
+      { label: "The lowest number you'd accept", description: "That becomes the ceiling of the talk." },
+      { label: "Say you have another offer that pays more, even if you don't", description: "A bluff that is easy to check and costs trust." }
     ]
   }
 ]} />
@@ -116,5 +163,4 @@ Never look at base salary alone. Total compensation includes:
 ## Sources
 
 - [Tech Interview Handbook: Negotiation](https://www.techinterviewhandbook.org/negotiation/)
-- [Levels.fyi: compensation data](https://www.levels.fyi/)
-- [Kalzumeus: Salary Negotiation](https://www.kalzumeus.com/2012/01/23/salary-negotiation/)
+- [Kalzumeus: Salary Negotiation (2012, US context)](https://www.kalzumeus.com/2012/01/23/salary-negotiation/)

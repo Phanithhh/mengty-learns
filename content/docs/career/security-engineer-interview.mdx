@@ -1,25 +1,26 @@
 ---
 title: "Security engineer interview: threat modelling"
-description: "A 45‑minute walkthrough of a threat‑modelling question, from assets to mitigations."
+description: "A 45-minute walkthrough of a threat-modelling question, from assets to mitigations."
 kind: note
 type: how-to
 level: intermediate
 tags: [career, interviews, security, threat-model]
-updated: "2026-11-28"
+updated: "2026-12-17"
 status: stable
 cards:
-  - q: "What is the first thing you ask when given a threat‑modelling prompt?"
+  - q: "What is the first thing you ask when given a threat-modelling prompt?"
     a: "What are the assets we need to protect and what adversary model are we assuming?"
   - q: "Why is STRIDE a useful framework?"
-    a: "It structures threats into five categories: Spoofing, Tampering, Repudiation, Information disclosure, Denial of service, and Elevation of privilege."
+    a: "It structures threats into six categories: Spoofing, Tampering, Repudiation, Information disclosure, Denial of service, and Elevation of privilege."
   - q: "What makes a mitigation 'good'?"
     a: "It reduces the likelihood or impact of the threat, it is feasible to implement, and it does not introduce a new, worse risk."
   - q: "How do you prioritise when you have many threats?"
-    a: "Rank by likelihood × impact, then address the highest‑risk items first; document the rest for future work."
+    a: "Rank by likelihood × impact, then address the highest-risk items first; document the rest for future work."
 related:
   - career/devops-sre-interview
+  - security/threat-modeling
   - security/owasp-top-10
-  - security/internal-vs-external-apis
+  - security/authn-vs-authz
 sources:
   - title: "OWASP Threat Modeling"
     url: https://owasp.org/www-community/Threat_Modeling
@@ -47,7 +48,7 @@ Threat modelling is a structured way to answer "what can go wrong?" and "what do
 
 <DecisionTree
   id="career-threat-tree"
-  title="Threat‑modelling decision tree"
+  title="Threat-modelling decision tree"
   caption="Start with assets, then walk through STRIDE categories."
   start="assets"
   nodes={[
@@ -93,22 +94,22 @@ Threat modelling is a structured way to answer "what can go wrong?" and "what do
 
 List the assets the system touches:
 
-- User passwords (hashed, but still a high‑value target).
+- User passwords (hashed, but still a high-value target).
 - Session tokens (issued on login, sent on every request).
 - Personal data (PII: email, name, address).
 - Financial data (if the service processes payments).
 - Infrastructure metadata (service endpoints, DNS entries).
 
-## 3. STRIDE walk‑through
+## 3. STRIDE walk-through
 
 | Threat type | Example in a URL shortener |
 |---|---|
 | **Spoofing** | An attacker uses a stolen API key to create links under another user's account. |
-| **Tampering** | A malicious user modifies a short code to redirect to a phishing site. |
-| **Repudiation** | A user claims they never clicked a link, but logs show the click. |
+| **Tampering** | A user edits another user's link so it redirects to a phishing site. |
+| **Repudiation** | An admin changes where a link points, then denies it, and no log shows who did it. |
 | **Information disclosure** | A cached page reveals the original URL to an unintended viewer. |
-| **Denial of service** | An attacker mass‑creates links to exhaust storage quota. |
-| **Elevation of privilege** | A regular user gains admin‑level access to the link‑creation API. |
+| **Denial of service** | An attacker mass-creates links to exhaust storage quota. |
+| **Elevation of privilege** | A regular user gains admin-level access to the link-creation API. |
 
 ## 4. Risk scoring
 
@@ -116,18 +117,40 @@ For each threat, estimate:
 
 - **Likelihood**: how often we expect it (rare, possible, likely).
 - **Impact**: how bad it would be (low, medium, high).
-- **Score**: likelihood × impact (1‑9 scale). Address the items with score ≥ 6 first.
+- **Score**: likelihood × impact (1-9 scale). Address the items with score ≥ 6 first.
 
 ## 5. Mitigation examples
 
 | Threat | Mitigation |
 |---|---|
 | Spoofing | API keys signed with HMAC; require OAuth for privileged operations. |
-| Tampering | Integrity checks (hash) on the short code before lookup; store the original URL read‑only. |
-| Repudiation | Append‑only immutable logs with tamper‑evidence. |
+| Tampering | Check ownership on every edit (object-level authorization); allow only approved target domains; keep a change history. |
+| Repudiation | Audit log of who changed what and when, append-only and stored apart from the app database. |
 | Information disclosure | Encrypt URLs at rest; serve redirects via HTTPS only. |
-| Denial of service | Rate‑limit link creation; set a quota per API key. |
-| Elevation of privilege | Principle‑of‑least‑privilege IAM roles; audit all admin actions. |
+| Denial of service | Rate-limit link creation; set a quota per API key. |
+| Elevation of privilege | Principle-of-least-privilege IAM roles; audit all admin actions. |
+
+## Practice: solve it, then explain it
+
+**Problem.** Apply STRIDE to one endpoint of a bank: `POST /transfers` (mobile app, JWT login, moves money between accounts). Give one threat and one mitigation per letter, then pick the one you would fix first and say why.
+
+<details>
+<summary>Show a model answer</summary>
+
+| Letter | Threat | Mitigation |
+|---|---|---|
+| S | Stolen session token used from another device | Short-lived tokens, device binding, step-up authentication above a limit |
+| T | Client changes `fromAccount` to someone else's account | Server checks the account belongs to the caller (BOLA check) |
+| R | Customer says "I never sent that" | Audit record with user, device, time and authentication method |
+| I | Error message reveals another account's name or balance | Generic errors; problem details without internal data |
+| D | Bot floods transfers to lock accounts or exhaust the pool | Rate limits per user and per IP; timeouts; queue limits |
+| E | Normal user calls an admin "reverse transfer" endpoint | Role checks on every admin endpoint; separate admin API |
+
+**Fix first: T (the ownership check).** It is likely (just change one field in the request), and the impact is direct money loss. It is also cheap to fix and easy to test.
+
+Pages: [object-level authorization](/docs/spring/object-level-authorization), [step-up authentication](/docs/banking/step-up-authentication), [audit trail](/docs/banking/audit-trail).
+
+</details>
 
 ## Check yourself
 
@@ -143,9 +166,17 @@ For each threat, estimate:
   {
     question: "How should you prioritise mitigations when you have many threats?",
     options: [
-      { label: "Rank by likelihood × impact, then address the highest‑risk items first", description: "A 1‑9 score makes the trade‑off explicit.", correct: true },
+      { label: "Rank by likelihood × impact, then address the highest-risk items first", description: "A 1-9 score makes the trade-off explicit.", correct: true },
       { label: "Address the easiest mitigations first, then the hard ones", description: "Easiest does not mean highest risk.", correct: false },
       { label: "Only fix the threats that the interviewer mentions", description: "You must show you can find them yourself.", correct: false }
+    ]
+  },
+  {
+    question: "A user changes the fromAccount id in a transfer request to someone else's account, and it works. Which STRIDE letter and fix?",
+    options: [
+      { label: "Tampering / elevation: check on the server that the account belongs to the caller", description: "This is broken object-level authorization; only a server-side check fixes it.", correct: true },
+      { label: "Denial of service: add a rate limit", description: "A rate limit slows the attack but still lets it succeed." },
+      { label: "Information disclosure: encrypt the request body", description: "The attacker is the sender; encryption doesn't stop them editing their own request." }
     ]
   }
 ]} />

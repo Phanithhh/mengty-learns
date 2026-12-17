@@ -26,6 +26,8 @@ sources:
     url: https://docs.spring.io/spring-security/reference/servlet/authorization/method-security.html
   - title: "OWASP Transaction Authorization Cheat Sheet"
     url: https://cheatsheetseries.owasp.org/cheatsheets/Transaction_Authorization_Cheat_Sheet.html
+  - title: "NBC Technology and Cyber Risk Management Guidelines, January 2026 (copy on Open Development Cambodia; no nbc.gov.kh link found, retrieved 2026-12-16)"
+    url: https://data.opendevelopmentcambodia.net/en/dataset/27b09d99-2577-49e7-a47e-ce2298c0c445/resource/befeafa2-8e1a-4eab-8ff3-b2c56237d8e0/download/national_bank_of_cambodia_tcrmg_2026.pdf
 ---
 
 ## TL;DR
@@ -38,8 +40,20 @@ Enforce it three times: **roles**, the **service rule**, and a **database constr
   "Test each layer on its own",
 ]} />
 
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Maker-checker** (four eyes) | A control in which one person enters a sensitive change and a different person verifies it before it takes effect, so that no single person can act alone | NBC TCRMG 4.3.7 |
+| **Maker** | The person who requests or enters the change | NBC TCRMG 4.3.7 ("initiating") |
+| **Checker** | A different person who verifies and approves or rejects it | NBC TCRMG 4.3.7 ("verifying") |
+| **Segregation of duties** | A rule that splits a task between people, so that one person can't both do and approve it | NBC TCRMG 3.7.2, 4.3.7 |
+
+## Example first
+Sokha, a branch officer, requests a daily limit of 20,000.00 for a customer. Vanna, her supervisor, sees the current limit (2,000.00) next to the new one, and approves. If Sokha clicked "approve" herself, the system would refuse, even though she also holds the checker role.
+
 ## Why it matters
-One person alone shouldn't be able to raise a customer's limit and then move the money. NBC's TCRMG expects initiator and verifier to be different people for critical actions (clause 4.3.7).
+One person alone shouldn't be able to raise a customer's limit and then move the money. NBC's Technology and Cyber Risk Management Guidelines (TCRMG, January 2026), clause 4.3.7, ask that for critical systems those who initiate a transaction are separate from those who verify it, so that no single employee can enter, authorize and complete it.
 
 ## Mental model
 A request is a row with a status: `PENDING → APPROVED` (or `REJECTED`). Only a different person with the checker role moves it, once.
@@ -47,7 +61,7 @@ A request is a row with a status: `PENDING → APPROVED` (or `REJECTED`). Only a
 ## Do it
 From `LimitChangeService`:
 
-```java
+```java title="LimitChangeService.java (excerpt)"
 @PreAuthorize("hasRole('LIMIT_MAKER')")
 @Transactional
 public UUID request(UUID customerId, Money newLimit, String maker) {
@@ -94,13 +108,66 @@ And in the schema: `CHECK (decided_by <> requested_by)`.
   "Lock on approve; audit both steps.",
 ]} />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Maker-checker means one person requests a sensitive change and a different person approves it, so no single person can act alone; NBC's guidelines ask for this on critical systems. In MiniBank a limit change is a PENDING row: `@PreAuthorize` limits who may approve, the service refuses when approver equals requester, and a `CHECK (decided_by <> requested_by)` constraint backs it up. Approval locks the row, so two checkers can't both apply it. The cost is slower changes and the risk of rubber-stamping, so I keep it for limits, fees, reversals and config, not every action."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Only checkers can approve." | "Roles say what kind of action; the service must also compare the people, because one user can hold both roles." |
+| "We check it in the service." | "Service rule, role check and a database constraint, each tested on its own." |
+| "Approve sets the status." | "Approve locks the row and checks it is still PENDING, so a double approval gets 409." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| What about emergencies? | A break-glass path with its own audit and a review after the fact. |
+| Should the checker see anything special? | The current value next to the requested one, and who asked. |
+| Where else does this apply? | Production deploys (author ≠ approver), reversals, fee changes, user-rights changes. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A reversal-approval endpoint does: `SELECT` the request (no lock) → check `status = 'PENDING'` → post the reversal → set `APPROVED`. Two checkers click "approve" within 100 ms of each other.
+1. What happens?
+2. Fix it in two ways.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Both read PENDING, so both post the reversal: the customer is refunded twice.
+2. Lock the row: `SELECT ... FOR UPDATE`, so the second checker waits and then sees APPROVED (409 "already decided"). Or use a conditional update: `UPDATE ... SET status = 'APPROVED' WHERE id = ? AND status = 'PENDING'` and post the reversal only if one row changed.
+
+**Say it:** "Check-then-act races, like a lost update. Lock the request or make the status change conditional, and only the winner posts money."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
-    question: "A user holds both LIMIT_MAKER and LIMIT_CHECKER and requests a change. Can they approve it?",
+    question: "Sokha holds both LIMIT_MAKER and LIMIT_CHECKER and requests a change. Can she approve it?",
     options: [
       { label: "No: the service compares requester and approver, and the database refuses too", description: "Roles alone would allow it.", correct: true },
-      { label: "Yes: Chan has the checker role", description: "The role says what kind of action, not whose request." }
+      { label: "Yes: she has the checker role", description: "The role says what kind of action, not whose request." },
+      { label: "Yes, if she logs in again with MFA", description: "Stronger login proves who she is, not that a second person checked." }
+    ]
+  },
+  {
+    question: "Why does approve() use SELECT ... FOR UPDATE on the request row?",
+    options: [
+      { label: "So two checkers approving at once can't both apply it", description: "The second waits, then sees 'already decided'.", correct: true },
+      { label: "To make approve() faster", description: "A lock adds waiting; it is for correctness." },
+      { label: "Because @PreAuthorize needs it", description: "Method security is unrelated to row locks." }
+    ]
+  },
+  {
+    question: "A direct SQL insert sets requested_by and decided_by to the same person. What stops it?",
+    options: [
+      { label: "The CHECK (decided_by <> requested_by) constraint", description: "The database is the last layer, even for code that skips the service.", correct: true },
+      { label: "@PreAuthorize", description: "It only runs when the Java method is called." },
+      { label: "Nothing", description: "MiniBank's schema has the constraint, and a test proves it." }
     ]
   }
 ]} />

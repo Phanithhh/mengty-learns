@@ -97,13 +97,22 @@ Three habits make your evidence easy to score:
   speakers={["Recruiter", "Candidate"]}
   lines={[
     { speaker: "Recruiter", text: "What are you looking for in your next role?" },
-    { speaker: "Candidate", text: "I want to own a service end to end. At my last job I led the migration from cron jobs to a queue, and I want more of that scope.", note: "A concrete example plus a clear goal." },
-    { speaker: "Recruiter", text: "What compensation range are you considering?" },
-    { speaker: "Candidate", text: "I am targeting the range for a senior engineer in this market. I would rather align on level and scope first, then discuss the package." },
-    { speaker: "Recruiter", text: "That works. The loop has a coding stage, a design stage, and a behavioural stage. Does that match your experience?" },
-    { speaker: "Candidate", text: "Yes. I have run design reviews and mentored two juniors, so the behavioural stage should give me room to show that." },
+    { speaker: "Candidate", text: "A mid-level Java backend role where I own services that handle money. At my last job I moved our nightly report jobs into a queue, and I want more work like that.", note: "A concrete example plus a clear goal." },
+    { speaker: "Recruiter", text: "What salary are you expecting?" },
+    { speaker: "Candidate", text: "Could you share the range budgeted for this role? I'd like to align on level and scope first, then discuss the package.", note: "Asks for the band. Other scripts are on the negotiation page." },
+    { speaker: "Recruiter", text: "That works. Next are a written test, a technical panel and a behavioural round. Does that suit you?" },
+    { speaker: "Candidate", text: "Yes. Could you tell me if the written test is SQL, Java or both, and how long it is?", note: "A practical question that helps preparation." },
   ]}
 />
+
+**"Tell me about yourself" in 60 seconds.** Use present, past, future:
+
+<Template
+  title="60-second pitch"
+  text={"Present: I'm a full-stack developer with about three years of experience, mostly Java and Spring on the backend, with React on the front.\nPast: At my current company I built ___, which ___ (one result with a number).\nAlso: I've been studying bank backend topics: transactions, idempotency and SQL locking, and I built a small transfer service with tests.\nFuture: Now I want a backend role where correctness with money is the main challenge, which is why this role interests me."}
+/>
+
+Replace the blanks with true facts. More salary scripts are in [negotiating an offer](/docs/career/negotiating-an-offer).
 
 ## 5. A two-week preparation plan
 
@@ -116,10 +125,30 @@ Two weeks is enough if the plan is specific. The goal is not to memorize answers
 
 ## Gotchas
 
-- **Preparing only for coding.** Senior loops fail more often on design and behavioural evidence than on code.
+- **Preparing only for coding.** Each stage is scored on its own, so a gap in design or behavioural evidence is not covered by strong code.
 - **Rehearsing word for word.** A memorized answer breaks when the interviewer asks a follow-up. Rehearse the structure, not the script.
 - **Ignoring the level.** The same story can read as mid-level or senior depending on the scope you claim. Know what the role expects.
 - **Skipping your questions.** The questions you ask are part of the signal. Ask about on-call, ownership, and how decisions get made.
+
+## Practice: solve it, then explain it
+
+**Problem.** A bank's job post lists: "Java, Spring Boot, Oracle or PostgreSQL, REST APIs, understanding of transactions; written test and panel interview." You have two weeks. Map each item to a loop stage and pick the one page or activity you'd use to prepare it.
+
+<details>
+<summary>Show a model answer</summary>
+
+| Job post item | Stage that checks it | Prepare with |
+|---|---|---|
+| Java | Written test, panel | [Java interview cheatsheet](/docs/java/java-interview-cheatsheet), timed without help |
+| Spring Boot | Panel | [@Transactional](/docs/spring/transactional) and the Spring rows of the [question bank](/docs/career/java-backend-interview) |
+| Oracle or PostgreSQL | Written test | [Ten banking queries](/docs/sql/ten-banking-queries), [Oracle for PostgreSQL users](/docs/sql/oracle-for-postgres-users) |
+| REST APIs | Panel, maybe design | [API design](/docs/architecture/api-design) |
+| Transactions | Panel, scenario | [Lost updates and locks](/docs/sql/lost-update-and-locks), [safe money transfer](/docs/banking/safe-money-transfer) |
+| (always) | Behavioural | Five stories from the [story bank](/docs/career/story-bank) |
+
+**Why:** the job post tells you which signals they want. Put most time where the written test and panel overlap: SQL and transactions.
+
+</details>
 
 ## Key takeaways
 
@@ -149,6 +178,14 @@ Two weeks is enough if the plan is specific. The goal is not to memorize answers
       { label: "Describe the disagreement, what you said, and what changed", description: "Specific actions and a result are easy to score against the level.", correct: true },
       { label: "Say your team never has conflicts", description: "Avoids the question and gives no evidence about how you handle disagreement." },
       { label: "Explain the other person was wrong", description: "Focuses on blame instead of your behaviour and the outcome." }
+    ]
+  },
+  {
+    question: "The recruiter asks 'Tell me about yourself.' Which opening is strongest?",
+    options: [
+      { label: "Your current focus, one result with a number, and why this role fits next", description: "Present, past, future in about a minute.", correct: true },
+      { label: "Your life story from school onwards", description: "Too long; the recruiter needs the parts that match the role." },
+      { label: "A list of every technology you have used", description: "No result and no reason to pick you for this role." }
     ]
   }
 ]} />

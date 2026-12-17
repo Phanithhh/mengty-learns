@@ -1,114 +1,221 @@
 ---
 title: "Requests, Limits, QoS & OOMKilled"
-description: How Kubernetes CPU/memory requests and limits shape QoS classes, CPU throttling vs OOMKilled (exit 137), plus a fictional training postmortem example.
-updated: "2026-11-26"
-verified: "2026-11-26"
+description: How CPU and memory requests and limits decide scheduling, throttling, OOMKilled (exit 137) and eviction, and how to size a JVM heap inside the limit.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: explanation
 level: intermediate
-tags: [kubernetes, resources, oomkilled, qos, postmortem]
+tags: [kubernetes, resources, oomkilled, qos, java, jvm, interview]
 tested_with:
-  kubernetes: "1.36 (docs)"
+  kubernetes: "1.37 (docs)"
+  docker: "29.10.1 (JVM and OOM-kill test with cgroup limits)"
+  eclipse-temurin: "25-jre"
 cards:
-  - q: "What is the difference between resource requests and limits in Kubernetes?"
-    a: "Requests are what kube-scheduler guarantees when placing a Pod on a node; limits are the hard ceiling enforced by cgroups on the node."
-  - q: "What happens when a container exceeds its CPU limit vs its memory limit?"
-    a: "Exceeding CPU limit causes CFS CPU throttling (slower, no restart); exceeding memory limit triggers the kernel OOM killer (OOMKilled, exit code 137)."
-  - q: "What are the three Kubernetes Pod QoS classes?"
-    a: "Guaranteed (requests == limits for CPU and memory on all containers), Burstable (at least one request/limit set, not Guaranteed), and BestEffort (no requests or limits)."
-  - q: "In what order does kubelet evict Pods when a node runs low on memory?"
-    a: "BestEffort first, then Burstable exceeding requests, and Guaranteed last."
+  - q: "Requests vs limits?"
+    a: "The scheduler places Pods by requests. Limits are a hard cgroup ceiling on the node."
+  - q: "What happens over the CPU limit, and over the memory limit?"
+    a: "CPU: throttled (slower, not killed). Memory: the kernel OOM killer kills the container (OOMKilled, exit 137)."
+  - q: "Which Pods does the kubelet evict first under memory pressure?"
+    a: "Pods using more than their requests, then by priority, then by how far over requests they are. BestEffort Pods (no requests) are usually first; Guaranteed and within-request Pods last."
+  - q: "A JVM has no heap flags in a 1 GiB container. What is its max heap?"
+    a: "About 25% of the limit (MaxRAMPercentage default), roughly 250 MiB. Set -XX:MaxRAMPercentage to use more."
+  - q: "Java OutOfMemoryError vs OOMKilled?"
+    a: "OOME: the heap is full, the JVM throws. OOMKilled: total process memory passed the cgroup limit, the kernel sends SIGKILL."
 related:
   - kubernetes/pods-deployments
+  - kubernetes/probes
+  - containers/docker-basics
+  - java/jvm-compile-and-run
   - foundations/linux-processes-signals
-  - kubernetes/kubectl-cheatsheet
 sources:
   - title: "Kubernetes Docs: Resource Management for Pods and Containers"
     url: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
   - title: "Kubernetes Docs: Pod Quality of Service Classes"
     url: https://kubernetes.io/docs/concepts/workloads/pods/pod-qos/
-  - title: "Kubernetes Docs: Assign Memory Resources to Containers and Pods"
-    url: https://kubernetes.io/docs/tasks/configure-pod-container/assign-memory-resource/
+  - title: "Kubernetes Docs: Node-pressure Eviction"
+    url: https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/
+  - title: "Oracle: The java command (MaxRAMPercentage)"
+    url: https://docs.oracle.com/en/java/javase/25/docs/specs/man/java.html
 ---
 
 ## TL;DR
-**Requests** reserve capacity for scheduling; **limits** cap usage via Linux cgroups. Going over **CPU limits** throttles your app silently; going over **memory limits** triggers **`OOMKilled` (exit `137`)**. Together, requests and limits determine your Pod's **QoS class** (`Guaranteed`, `Burstable`, or `BestEffort`).
+**Requests** are what the scheduler reserves; **limits** are the cgroup ceiling. Over the CPU limit you are throttled; over the memory limit the kernel kills you (**OOMKilled, exit 137**).
+For Java, the heap is only part of the memory: size it with `-XX:MaxRAMPercentage` and leave room for the rest.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Request** | The amount of CPU or memory a container asks for, which the scheduler reserves on a node, so that Pods are placed where they fit | Kubernetes docs, Resource management |
+| **Limit** | The most CPU or memory a container may use, enforced by cgroups, so that one container can't starve its neighbours | Kubernetes docs, Resource management |
+| **QoS class** | A label (Guaranteed, Burstable, BestEffort) that Kubernetes derives from requests and limits, so that it can protect some Pods first under pressure | Kubernetes docs, Pod QoS |
+| **OOMKilled** | A container end state where the kernel killed it for passing its memory limit, so that the node stays healthy | Kubernetes docs, Assign memory |
+| **Node-pressure eviction** | The kubelet stopping Pods when the node runs low on memory or disk, so that the node itself survives | Kubernetes docs, Node-pressure eviction |
+| **`MaxRAMPercentage`** | A JVM option that sets max heap as a percentage of the memory the JVM sees (the cgroup limit; default 25), so that heap follows the container size | Oracle `java` reference |
+
+## Example: MiniBank in a 768 MiB container
+
+```yaml title="minibank container resources (not run)"
+resources:
+  requests: { cpu: "500m", memory: "768Mi" }
+  limits:   { memory: "768Mi" }            # no CPU limit: avoid throttling the JVM
+env:
+  - name: JAVA_TOOL_OPTIONS
+    value: "-XX:MaxRAMPercentage=75"
+```
+
+The heap gets 75% of 768 MiB (about 576 MiB). The other 25% is for metaspace, thread stacks, the code cache, GC structures and direct buffers. Memory request equals limit, so the scheduler never places the Pod on a node that can't hold its peak.
+
+<Callout title="Tested with Docker cgroup limits (eclipse-temurin:25-jre, Docker 29.10.1)">
+
+| Setup | Result |
+|---|---|
+| 512 MiB limit, no flags | Max heap 123 MiB (25%), Serial GC |
+| 512 MiB, `MaxRAMPercentage=75` | Max heap 371 MiB |
+| 2 GiB, 2 CPUs, no flags | Max heap 512 MiB, G1 GC |
+| 1 GiB, 2 CPUs, no flags | Max heap 247 MiB, Serial GC |
+| 256 MiB limit, `-Xmx1g`, app fills memory | Killed at about 224 MiB used: exit 137, `OOMKilled=true` |
+| 256 MiB limit, `MaxRAMPercentage=75`, same app | `java.lang.OutOfMemoryError: Java heap space`, no kill |
+
+G1 is picked only with 2 or more CPUs and at least 1792 MB; below that the JVM uses Serial. The same cgroup limits apply in Kubernetes (no cluster was run here).
+</Callout>
 
 ## Why it exists
-Without resource boundaries, one memory-leaking Pod can starve every other Pod on the same node, causing node-wide kernel OOM kills and cascading evictions. Requests let `kube-scheduler` bin-pack Pods safely; limits isolate noisy neighbors.
+Without limits, one leaking Pod can use a whole node and get other Pods killed. Requests let the scheduler pack Pods safely; limits keep noisy neighbours in check.
 
 ## Mental model
 
-### 1. Compressible (CPU) vs Incompressible (Memory)
-- **CPU (`requests.cpu` / `limits.cpu`):** Compressible. If a container hits `limits.cpu`, the Linux CFS quota throttles it until the next 100 ms period—requests get slower, but the Pod is **not** killed.
-- **Memory (`requests.memory` / `limits.memory`):** Incompressible. If a container exceeds `limits.memory`, the kernel OOM killer terminates it with **`SIGKILL` (`OOMKilled`, exit `137`)**.
+<Diagram
+  id="k8s-requests-limits"
+  ariaLabel="Requests go to the scheduler for placement; limits go to the node's cgroup, which throttles CPU and kills on memory"
+  caption="Requests decide where a Pod runs. Limits decide what happens when it uses too much."
+  nodes={[
+    { id: 'spec', label: 'Pod spec', subtitle: 'requests + limits', icon: 'pod', category: 'concrete', rank: 0, order: 0 },
+    { id: 'sched', label: 'Scheduler', subtitle: 'Uses requests', icon: 'service', category: 'service', rank: 1, order: 0 },
+    { id: 'cg', label: 'Node cgroup', subtitle: 'Enforces limits', icon: 'db', category: 'data', rank: 2, order: 0 },
+    { id: 'oom', label: 'OOM killer', subtitle: 'Exit 137', icon: 'gateway', category: 'edge', rank: 3, order: 0 },
+  ]}
+  edges={[
+    { from: 'spec', to: 'sched', kind: 'request' },
+    { from: 'sched', to: 'cg', kind: 'request' },
+    { from: 'cg', to: 'oom', kind: 'error' },
+  ]}
+/>
 
-### 2. QoS classes
-| QoS Class | Condition | Eviction priority under node pressure |
-|---|---|---|
-| **`Guaranteed`** | Every container sets `requests == limits` for both CPU and memory | Evicted **last** |
-| **`Burstable`** | At least one container sets a request or limit, but not `Guaranteed` | Evicted **second** |
-| **`BestEffort`** | Zero CPU/memory requests or limits anywhere in the Pod | Evicted **first** |
+- **CPU is compressible.** At `limits.cpu`, the CFS quota throttles the container until the next period. Requests get slower; nothing is killed. JVM start-up and GC threads are bursty, so many teams set a CPU request but no CPU limit.
+- **Memory is not compressible.** Past `limits.memory`, the kernel OOM killer sends `SIGKILL`.
+
+### QoS classes and eviction
+
+| QoS class | Condition |
+|---|---|
+| **Guaranteed** | Every container sets CPU and memory, with requests equal to limits |
+| **Burstable** | At least one request or limit, but not Guaranteed |
+| **BestEffort** | No requests or limits at all |
+
+Under node memory pressure, the kubelet ranks Pods by: (1) whether usage is **above requests**, (2) **Pod priority**, (3) usage compared with requests. So BestEffort Pods (request 0) usually go first, and a Guaranteed Pod within its requests goes last. QoS also sets the kernel's `oom_score_adj`, which matters when the kernel OOM killer acts before the kubelet.
 
 ## Do it
-Set realistic memory `requests == limits` (to avoid surprise node-pressure OOMs) and inspect OOM events with `kubectl describe pod`:
-
-```yaml
-# Partial Pod container spec (not run against a cluster)
-resources:
-  requests:
-    cpu: "250m"
-    memory: "512Mi"
-  limits:
-    memory: "512Mi"
-    # Many teams omit limits.cpu (or set it generously) to avoid CFS throttling spikes
-```
 
 ```bash
-# Check if a Pod was OOMKilled (not run)
-kubectl describe pod web-7d9f8c-abc12 | grep -A5 "Last State"
+# not run (requires a cluster)
+kubectl describe pod minibank-7d9f8c-abc12 | grep -A5 "Last State"
+#   Last State: Terminated   Reason: OOMKilled   Exit Code: 137
+kubectl top pod minibank-7d9f8c-abc12 --containers
 ```
 
 ## Postmortem example (fictional training scenario)
-> **Note:** The incident below is a **fictional training scenario** written to illustrate the `kind: postmortem` structure—it is not a real outage of this site.
+> **Note:** this is a **fictional training scenario**, not a real outage.
 
-- **Incident:** `api-reports` Pods entered `CrashLoopBackOff` with `Reason: OOMKilled` (`Exit Code: 137`) every Monday at 09:00 UTC.
-- **Root cause:** A weekly CSV export loaded the entire query result into memory (`~680 MiB` peak) inside a container with `limits.memory: 512Mi`.
-- **Detection & mitigation:** `kubelet` emitted `OOMKilled`; on-call rolled back/bumped `limits.memory` to `1Gi` temporarily to restore service.
-- **Permanent fix:** Streamed the SQL cursor directly to the HTTP response (constant ~40 MiB memory) and added a memory saturation alert at 80% of `limits.memory`.
+- **Incident:** `minibank-reports` Pods went into `CrashLoopBackOff` with `Reason: OOMKilled` every Monday at 09:00.
+- **Root cause:** a weekly statement export loaded every transaction into a `List` (heap peak above the limit), and `-Xmx` was set equal to `limits.memory`, leaving no room for non-heap memory.
+- **Mitigation:** raised `limits.memory` for the export job.
+- **Permanent fix:** streamed rows with a JDBC cursor to the response, replaced `-Xmx` with `MaxRAMPercentage=75`, and added an alert at 85% of the memory limit.
 
 ## When you DON'T need this
-- **Static sites and serverless isolates (like this site):** Cloudflare Workers / static asset hosting enforces fixed per-isolate memory caps in the platform—there are no Kubernetes `requests`, `limits`, or QoS classes to tune.
-- **Single-tenant dev clusters:** On a local `kind` or `minikube` cluster with plenty of RAM, omit strict `limits.cpu` so builds and dev servers aren't artificially throttled.
-- **Cost / complexity trade-off:** Over-sized `requests` waste cloud money on idle node CPU/RAM; under-sized `limits.memory` cause `OOMKilled` crashes. Use vertical/historical metrics (VPA recommendations or 7-day p99 memory usage) to right-size requests rather than guessing.
+- **Platforms with fixed sizes:** Cloudflare Workers (this site) or serverless functions set memory per plan; there are no requests or limits to tune.
+- **Local dev clusters:** on `kind` with plenty of RAM, skip CPU limits so builds aren't throttled.
 
 ## Gotchas
-- **Exit code `137` isn't always OOMKilled:** `137` means `SIGKILL` (`128 + 9`), which happens on both `OOMKilled` and `terminationGracePeriodSeconds` timeout. Always check `Last State: Terminated (Reason: OOMKilled)` in `kubectl describe pod`.
-- **Node.js / JVM ignoring cgroup limits (older runtimes):** Always ensure your runtime respects container cgroup memory limits (modern Node 22+ and JVM 17+/21+ do; set `--max-old-space-size` explicitly if needed so Node GCs before hitting the hard cgroup limit).
-- **Tight `limits.cpu` causing mysterious p99 latency spikes:** Even when node CPU is 70% idle, a strict `limits.cpu: 200m` throttles bursty startup or JSON parsing.
+- **137 is not always OOM:** 137 = `SIGKILL` (128 + 9). It also happens when the grace period ends. Check `Reason: OOMKilled`.
+- **`-Xmx` equal to the limit:** heap fits, total process memory doesn't. Use a percentage and leave 25% or more.
+- **Tight CPU limits:** p99 latency spikes even on an idle node, and a JVM sees fewer CPUs, so it may pick Serial GC.
+- **Old runtimes:** JDK 8 before update 191 did not read cgroup limits. JDK 25 reads cgroup v2.
 
 ## Production checklist
-- [ ] Every production Pod sets `requests.cpu` and `requests.memory` (no `BestEffort` workloads in prod).
-- [ ] `limits.memory` equals `requests.memory` (or is sized within node capacity) so OOMs are predictable.
-- [ ] Alerts watch container memory working-set approaching `limits.memory` (e.g., > 85%).
-- [ ] Node.js / JVM heap flags leave headroom below `limits.memory` for native/off-heap buffers.
+- [ ] Every production container sets CPU and memory requests (no BestEffort).
+- [ ] `limits.memory` = `requests.memory` for predictable OOM behaviour.
+- [ ] JVM heap via `MaxRAMPercentage`, not `-Xmx` equal to the limit.
+- [ ] Alerts on memory working set above 85% of the limit, and on restarts with `OOMKilled`.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Requests are what the scheduler reserves; limits are the cgroup ceiling. CPU over the limit is throttled; memory over the limit gets the container OOMKilled with exit 137. For MiniBank I set memory request equal to limit, no CPU limit, and `-XX:MaxRAMPercentage=75`, because by default the JVM takes only 25% of the limit as heap, and metaspace, threads and buffers need the rest. The trade-off: high requests waste node capacity, low limits cause kills, so I size from real p99 usage."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Set `-Xmx` to the container limit." | "Heap is only part of JVM memory. I use `MaxRAMPercentage` and keep headroom." |
+| "Guaranteed Pods are never evicted." | "Eviction ranks by usage over requests and by priority; Guaranteed Pods within requests are just the last to go." |
+| "Exit 137 means out of memory." | "137 is SIGKILL; I check `Reason: OOMKilled` to tell it from a grace-period timeout." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Why no CPU limit? | CFS throttling adds latency even when the node is idle; the request still guarantees a share. |
+| OutOfMemoryError vs OOMKilled? | OOME: heap full, Java throws (you get a stack trace). OOMKilled: the whole process passed the cgroup limit; no stack trace. |
+| How do you right-size? | Measure p99 memory over a week (or VPA recommendations), then set request and limit with headroom. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A loan-scoring service has `limits.memory: 1Gi`, `limits.cpu: 500m`, and `JAVA_TOOL_OPTIONS=-Xmx1g`. Under load it restarts with exit 137 and p99 latency is 2 seconds even when the node is 70% idle. GC logs show the Serial collector.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **OOMKilled:** `-Xmx1g` lets the heap fill the whole limit; non-heap memory pushes the process over 1 GiB. Remove `-Xmx`, set `-XX:MaxRAMPercentage=75`.
+2. **Latency:** `limits.cpu: 500m` throttles the JVM. Remove the CPU limit (keep a request) or raise it.
+3. **Serial GC:** the JVM sees less than 2 CPUs and less than 1792 MB, so it chose Serial. With more CPU, or `-XX:+UseG1GC`, pause times improve.
+
+**Say it:** "The kills came from heap equal to the limit, the latency from CPU throttling, and the Serial GC from the small CPU and memory size. I fixed all three with resources and JVM flags, not code."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
-    question: "A container briefly uses more CPU than its limits.cpu value while the node has plenty of spare CPU. What does Kubernetes do?",
+    question: "A container goes above its limits.cpu while the node has spare CPU. What happens?",
     options: [
-      { label: "Linux CFS throttles the container's CPU time until the next quota period, without killing it", description: "CPU is compressible: exceeding limits.cpu causes throttling (latency), never OOMKilled.", correct: true },
-      { label: "kubelet terminates the container with OOMKilled (exit 137)", description: "OOMKilled only happens when exceeding memory limits." },
-      { label: "kube-scheduler immediately moves the Pod to a larger node", description: "kube-scheduler never live-migrates running Pods." }
+      { label: "It is throttled until the next CFS period, not killed", description: "CPU is compressible: you get latency, not OOMKilled.", correct: true },
+      { label: "It is OOMKilled with exit 137", description: "Only memory over the limit triggers the OOM killer." },
+      { label: "The scheduler moves it to a bigger node", description: "The scheduler never moves running Pods." }
     ]
   },
   {
-    question: "Which Pod QoS class is evicted FIRST when a Kubernetes node runs out of memory?",
+    question: "Under node memory pressure, which Pod is evicted first?",
     options: [
-      { label: "BestEffort (Pods with no CPU or memory requests/limits)", description: "Eviction order under memory pressure is BestEffort -> Burstable -> Guaranteed.", correct: true },
-      { label: "Guaranteed (Pods where requests == limits for CPU and memory)", description: "Guaranteed Pods are evicted last." },
-      { label: "Burstable", description: "Burstable Pods are evicted after BestEffort Pods." }
+      { label: "A BestEffort Pod using memory (its request is 0, so it is over its request)", description: "The kubelet ranks by usage above requests, then priority.", correct: true },
+      { label: "A Guaranteed Pod using exactly its request", description: "It is within its request, so it is ranked last." },
+      { label: "The Pod with the newest image", description: "Image age plays no role in eviction." }
+    ]
+  },
+  {
+    question: "A Java 25 app in a 1 GiB container with 2 CPUs and no flags. Heap and GC?",
+    options: [
+      { label: "About 250 MiB heap, Serial GC", description: "25% of the limit; G1 needs at least 1792 MB (tested: 247 MiB, Serial).", correct: true },
+      { label: "1 GiB heap, G1", description: "The default is 25% of the limit, and 1 GiB is below G1's threshold." },
+      { label: "A quarter of the node's RAM, G1", description: "The JVM reads the cgroup limit, not node RAM." }
+    ]
+  },
+  {
+    question: "Earlier topic: the liveness probe calls /actuator/health, which includes the database. What happens when the DB is down for 30 seconds?",
+    options: [
+      { label: "Every Pod fails liveness and restarts, making the outage longer", description: "Liveness should check only the process: /actuator/health/liveness.", correct: true },
+      { label: "Pods are only removed from the Service", description: "That is what readiness does, not liveness." },
+      { label: "Nothing, probes ignore the database", description: "The general health endpoint includes the db indicator." }
     ]
   }
 ]} />
@@ -116,4 +223,5 @@ kubectl describe pod web-7d9f8c-abc12 | grep -A5 "Last State"
 ## Sources
 - [Kubernetes Docs: Resource Management for Pods and Containers](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/)
 - [Kubernetes Docs: Pod Quality of Service Classes](https://kubernetes.io/docs/concepts/workloads/pods/pod-qos/)
-- [Kubernetes Docs: Assign Memory Resources to Containers and Pods](https://kubernetes.io/docs/tasks/configure-pod-container/assign-memory-resource/)
+- [Kubernetes Docs: Node-pressure Eviction](https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/)
+- [Oracle: The java command](https://docs.oracle.com/en/java/javase/25/docs/specs/man/java.html)

@@ -1,104 +1,175 @@
 ---
 title: Multi-Stage Builds for Next.js
-description: Build a minimal production Node/Next.js-style container with a two-stage Dockerfile, non-root user, and .dockerignore.
-updated: "2026-11-26"
-verified: "2026-11-26"
+description: Build a small production image with a two-stage Dockerfile and a numeric non-root user, for a Node app and for a Java 25 app (JDK to build, JRE to run).
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: lab
 type: tutorial
 level: beginner
-tags: [docker, containers, multi-stage, nextjs, security]
+tags: [docker, containers, multi-stage, nextjs, java, security]
 tested_with:
-  docker: "29.4.3"
-  node: "22.22.3"
+  docker: "29.10.1"
+  eclipse-temurin: "25-jdk, 25-jre (Java stages)"
 cards:
   - q: "What is the main benefit of a multi-stage Dockerfile?"
-    a: "It separates build-time dependencies and tools from the final runtime image, keeping the production image smaller and reducing its attack surface."
-  - q: "Why should a production container run with a non-root USER instruction?"
-    a: "Running as an unprivileged UID limits blast radius if the application process is compromised."
-  - q: "How do you copy artifacts from an earlier build stage into the final stage?"
-    a: "Use COPY --from=<stage-name> <src> <dest>."
-  - q: "Why include --chown=nextjs:nodejs on COPY in the runner stage?"
-    a: "So the non-root user owns the copied files without needing an extra chmod/chown layer."
+    a: "Build tools stay in the build stage; the final image holds only what runs, so it is smaller and has less to attack."
+  - q: "How do you copy files from an earlier stage?"
+    a: "COPY --from=<stage-name> <src> <dest>"
+  - q: "For a Java app, which image builds and which runs?"
+    a: "A JDK image (javac, Maven) builds; a JRE image runs. The final image has no compiler."
+  - q: "Why use --chown on COPY in the final stage?"
+    a: "So the non-root user owns the files without an extra chown layer."
 related:
   - containers/image-layers-cache
-  - containers/docker-basics
+  - containers/dockerfile-best-practices
+  - containers/non-root-and-scanning
+  - java/jvm-compile-and-run
 sources:
   - title: "Docker Docs: Multi-stage builds"
     url: https://docs.docker.com/build/building/multi-stage/
-  - title: "Docker Docs: Dockerfile reference — USER"
+  - title: "Docker Docs: Dockerfile reference, USER"
     url: https://docs.docker.com/reference/dockerfile/#user
+  - title: "Spring Boot Docs: Dockerfiles"
+    url: https://docs.spring.io/spring-boot/reference/packaging/container-images/dockerfiles.html
 ---
 
 ## TL;DR
-A multi-stage `Dockerfile` uses one stage (`deps`) to install dependencies and a clean final stage (`runner`) that copies only what is needed to run the app as a non-root user (`nextjs`, UID `1001`).
+A multi-stage `Dockerfile` builds in one stage and copies **only the result** into a clean final stage.
+The final image has no compiler, no package cache and no dev dependencies, and runs as a numeric non-root user (`USER 1001:1001` in the lab).
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Build stage** | A `FROM` section of a Dockerfile, with its own base image, so that build tools can be used and then thrown away | Docker docs, Multi-stage builds |
+| **Final (runtime) stage** | The last stage, which becomes the image you ship, so that it holds only what the app needs to run | Docker docs, Multi-stage builds |
+| **`COPY --from`** | A copy instruction that takes files from an earlier stage or image, so that only chosen artifacts cross into the final stage | Dockerfile reference |
+| **JDK vs JRE image** | Two Java base images: the JDK has the compiler and tools; the JRE only runs bytecode, so that the runtime image is smaller | Eclipse Temurin images |
+
+## Example: a Java 25 bank service
+The same idea is easiest to see in Java. Stage 1 compiles with the JDK; stage 2 runs on the JRE as UID 10001:
+
+```dockerfile title="Dockerfile (tested with a one-class app)"
+# syntax=docker/dockerfile:1
+FROM eclipse-temurin:25-jdk AS build
+WORKDIR /src
+COPY Main.java .
+RUN javac -d out Main.java && jar --create --file app.jar --main-class Main -C out .
+
+FROM eclipse-temurin:25-jre
+RUN groupadd --system --gid 10001 app && useradd --system --uid 10001 --gid app app
+WORKDIR /app
+COPY --from=build /src/app.jar ./app.jar
+USER 10001:10001
+ENTRYPOINT ["java", "-jar", "app.jar"]
+```
+
+`docker run --rm --entrypoint id` on this image printed `uid=10001(app) gid=10001(app)`. The real MiniBank `labs/minibank/Dockerfile` follows the same shape with Maven and a [layered jar](/docs/containers/image-layers-cache).
 
 ## Why it exists
-Shipping compilers, package managers, devDependencies, and build caches inside a production container bloats image size and leaves extra binaries for an attacker to abuse. Multi-stage builds discard everything except the artifacts you explicitly `COPY --from=...` into the final stage.
+Compilers, package managers, dev dependencies and caches make the image bigger and give an attacker more tools. Multi-stage builds drop everything you don't `COPY --from` into the last stage.
 
-## Mental model
-Think of the `deps` stage as the workshop and the `runner` stage as the shipping crate:
+## The Node lab
+The lab has two stages:
 
-1. **`deps` (`node:22-alpine3.21`)** — installs production dependencies with `package.json` copied first for cache hits.
-2. **`runner` (`node:22-alpine3.21`)** — creates group `nodejs` and user `nextjs` (`UID 1001`), copies runtime files with `--chown=nextjs:nodejs`, switches to `USER nextjs`, and starts `node server.mjs`.
+1. **`deps` (`node:22-alpine3.21`)** installs production dependencies, with `package.json` copied first for cache hits.
+2. **`runner` (`node:22-alpine3.21`)** creates group `nodejs` and user `nextjs` (UID 1001), copies files with `--chown=nextjs:nodejs`, switches to `USER 1001:1001` and runs `node server.mjs`.
 
 <LabLink
   name="docker-multistage-next"
-  description="Complete minimal HTTP server, multi-stage Dockerfile, .dockerignore, and step-by-step README."
+  description="Small HTTP server, two-stage Dockerfile, .dockerignore and README."
   command="docker build -t mt-multistage-next:lab labs/docker-multistage-next"
 />
 
-## Do it
-Build the image, run it in the background, verify the `/healthz` endpoint and container UID, then clean up:
-
 ```bash
-# 1. Build the multi-stage image
+# not run in this review (lab steps from its README)
 docker build -t mt-multistage-next:lab labs/docker-multistage-next
-
-# 2. Run the container on port 3000
 docker run --rm -d --name mt-next-lab -p 3000:3000 mt-multistage-next:lab
-
-# 3. Verify HTTP response and non-root user
-curl -s http://localhost:3000/healthz
-# {"status":"ok"}
-docker exec mt-next-lab id
-# uid=1001(nextjs) gid=1001(nodejs) groups=1001(nodejs)
-
-# 4. Cleanup
-docker rm -f mt-next-lab
-docker rmi mt-multistage-next:lab
+curl -s http://localhost:3000/healthz      # {"status":"ok"}
+docker exec mt-next-lab id                 # uid=1001(nextjs) gid=1001(nodejs)
+docker rm -f mt-next-lab && docker rmi mt-multistage-next:lab
 ```
 
+<Callout title="Two known gaps in the lab">
+The lab runs `npm install` with no lockfile, so two builds can get different versions; use `package-lock.json` and `npm ci`. It also pins `alpine3.21`, whose support ended on 2026-11-01 (alpinelinux.org); move to a supported branch.
+</Callout>
+
 ## Gotchas
-- **Forgetting `--chown` on `COPY`:** Files copied from an earlier stage default to `root:root`. If the app needs to write to a directory at runtime, `USER nextjs` will fail with `EACCES` unless ownership is set.
-- **Using `node:latest`:** Always pin a specific release/variant tag like `node:22-alpine3.21` so CI and local builds use the same runtime.
-- **Running `hadolint`:** `hadolint` flags missing version pins, `latest` tags, and uncleaned caches—keep your `Dockerfile` clean so CI passes.
+- **No `--chown`:** files copied from another stage are `root:root`. A non-root app that writes there fails with `EACCES`.
+- **Moving tags:** pin a version (and an OS variant) instead of `node:latest` or `eclipse-temurin:latest`.
+- **Copying the whole build stage:** `COPY --from=build /src /app` brings sources and caches back. Copy only the artifact.
+
+## When you DON'T need this
+If the runtime image is already the build output (a static Go binary on `scratch` built elsewhere), one stage is enough.
 
 ## Production checklist
-- [ ] Separate dependency/build stages from the minimal `runner` stage.
-- [ ] Create and switch to a non-root `USER` before `CMD`.
-- [ ] Exclude `.git`, `node_modules`, and docs via `.dockerignore`.
-- [ ] Pin base image tags (`node:22-alpine3.21`) and validate with `hadolint`.
+- [ ] Build and runtime are separate stages.
+- [ ] Final stage switches to a numeric non-root `USER` before `CMD`/`ENTRYPOINT`.
+- [ ] `.dockerignore` excludes `.git`, `node_modules`, `target/`.
+- [ ] Base tags pinned to a supported version; `hadolint` passes in CI.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A multi-stage build uses one stage with the full toolchain to build, and a clean final stage that only receives the artifact through `COPY --from`. It keeps compilers and caches out of production, so the image is smaller and has fewer CVEs. For MiniBank the build stage is a JDK 25 Maven image and the runtime is a JRE image running as UID 10001. The trade-off: no shell tools in the final image if you pick distroless, so debugging needs a debug container."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "It makes the image smaller." | "It separates build and run, so the shipped image has no compiler or package manager: smaller, and fewer things to exploit or patch." |
+| "I use `USER app`." | "I use a numeric UID like `10001:10001`, so Kubernetes `runAsNonRoot` can verify it." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Can a stage copy from an outside image? | Yes: `COPY --from=busybox:1.37 /bin/wget /usr/local/bin/`. |
+| How do you build only one stage? | `docker build --target build .` (useful to run tests in CI). |
+| Does the final image keep the build stage's layers? | No. Only the final stage's layers are in the image. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A loan service image is 800 MB. The Dockerfile is one stage on `maven:3.9-eclipse-temurin-25`, it runs `mvn package` and starts `java -jar target/loan.jar` as root. A scan finds CVEs in Maven plugins and `git`.
+
+<details>
+<summary>Show a model answer</summary>
+
+Split it into two stages. Stage `build` stays on the Maven JDK image and runs `mvn package`. Stage 2 uses a JRE image, creates a system user with a numeric UID, copies only the jar (or its layers) with `--chown`, and sets `USER 10001:10001`. Maven, `git` and the `.m2` cache never reach the final image, so those CVEs disappear and the image shrinks.
+
+**Say it:** "The image shipped the whole toolchain. I moved the build into its own stage and copied only the jar into a JRE runtime as a non-root user."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
-    question: "What does COPY --from=deps --chown=nextjs:nodejs /app/package.json ./ accomplish?",
+    question: "What does COPY --from=deps --chown=nextjs:nodejs /app/package.json ./ do?",
     options: [
-      { label: "It copies package.json from the deps stage and sets ownership to nextjs:nodejs in one layer", description: "Avoids a separate chown layer and ensures the non-root user owns the file.", correct: true },
-      { label: "It pulls package.json from Docker Hub", description: "--from=deps references an earlier stage in the same Dockerfile." },
-      { label: "It installs devDependencies into the runner stage", description: "COPY only copies files; it does not run npm install." }
+      { label: "Copies package.json from the deps stage and sets its owner in one layer", description: "No extra chown layer, and the non-root user owns the file.", correct: true },
+      { label: "Pulls package.json from Docker Hub", description: "--from=deps names an earlier stage in the same Dockerfile." },
+      { label: "Installs devDependencies in the runner stage", description: "COPY only copies files." }
     ]
   },
   {
-    question: "Why does the runner stage create a nextjs user (UID 1001) and set USER nextjs?",
+    question: "In a Java multi-stage build, which base image should the final stage use?",
     options: [
-      { label: "So the container process runs without root privileges", description: "Least-privilege execution reduces impact if the app is compromised.", correct: true },
-      { label: "Because Node.js refuses to bind port 3000 as root", description: "Node can bind any port as root, but running as root is a security risk." },
-      { label: "To enable Docker layer caching", description: "Layer caching works regardless of the USER instruction." }
+      { label: "A JRE image such as eclipse-temurin:25-jre", description: "It runs bytecode without javac or Maven.", correct: true },
+      { label: "The Maven image used to build", description: "That ships Maven, the JDK and the .m2 cache to production." },
+      { label: "Any image; the build stage's layers are included anyway", description: "Only the final stage becomes the image." }
+    ]
+  },
+  {
+    question: "Why does the lab use USER 1001:1001 instead of USER nextjs?",
+    options: [
+      { label: "Kubernetes runAsNonRoot can verify a numeric UID without reading /etc/passwd", description: "A name can't be checked, so the Pod would fail to start.", correct: true },
+      { label: "Node refuses to start as a named user", description: "Node doesn't care about the user name." },
+      { label: "It enables layer caching", description: "USER doesn't affect caching." }
     ]
   }
 ]} />
 
 ## Sources
 - [Docker Docs: Multi-stage builds](https://docs.docker.com/build/building/multi-stage/)
-- [Docker Docs: Dockerfile reference — USER](https://docs.docker.com/reference/dockerfile/#user)
+- [Docker Docs: Dockerfile reference, USER](https://docs.docker.com/reference/dockerfile/#user)
+- [Spring Boot Docs: Dockerfiles](https://docs.spring.io/spring-boot/reference/packaging/container-images/dockerfiles.html)
+- [Alpine Linux releases](https://alpinelinux.org/releases/)

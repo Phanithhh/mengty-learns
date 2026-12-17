@@ -1,27 +1,31 @@
 ---
 title: Pods, ReplicaSets, and Deployments
-description: How Kubernetes layers Pods, ReplicaSets, and Deployments to run stateless workloads and perform zero-downtime rollouts and rollbacks.
-updated: "2026-11-26"
-verified: "2026-11-26"
+description: How Pods, ReplicaSets and Deployments run a stateless Spring Boot service, roll it out with zero downtime, roll it back, and when to use a StatefulSet instead.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: explanation
 level: beginner
-tags: [kubernetes, pods, replicasets, deployments]
+tags: [kubernetes, pods, replicasets, deployments, java, interview]
 tested_with:
-  kubectl: "1.35.10"
+  kubectl: "1.35.10 (dry-run output only)"
 cards:
-  - q: "Why do you rarely create a bare Pod directly in Kubernetes?"
-    a: "A bare Pod is not rescheduled if its node dies or the Pod is deleted; a ReplicaSet or Deployment is needed to maintain desired replicas."
-  - q: "What is the relationship between a Deployment, a ReplicaSet, and a Pod?"
-    a: "A Deployment manages ReplicaSets to handle rollouts and rollbacks, while each ReplicaSet ensures a target number of Pod replicas are running."
-  - q: "How does a Deployment perform a rolling update without downtime?"
-    a: "It creates a new ReplicaSet with the updated Pod template, scales it up gradually while scaling the old ReplicaSet down, and keeps old ReplicaSets at 0 replicas for rollback."
-  - q: "Which command rolls a Deployment back to its previous revision?"
-    a: "kubectl rollout undo deployment/<name>"
+  - q: "Why do you rarely create a bare Pod?"
+    a: "Nothing recreates it if it or its node dies. A Deployment (through a ReplicaSet) keeps the desired count."
+  - q: "How does a Deployment roll out a new image?"
+    a: "It creates a new ReplicaSet, scales it up while scaling the old one down (maxSurge, maxUnavailable), and keeps the old one at 0 for rollback."
+  - q: "Can you change a Deployment's spec.selector after creation?"
+    a: "No. In apps/v1 the selector is immutable; you must create a new Deployment."
+  - q: "Deployment or StatefulSet for PostgreSQL?"
+    a: "StatefulSet: stable names (db-0) and one PersistentVolumeClaim per Pod. Deployments are for stateless, interchangeable Pods."
+  - q: "What happens to a Pod on kubectl rollout or scale-down?"
+    a: "It gets SIGTERM, a preStop hook if set, and terminationGracePeriodSeconds (default 30 s) to finish before SIGKILL."
 related:
+  - kubernetes/probes
   - kubernetes/service-routing
-  - kubernetes/kubectl-cheatsheet
-  - containers/docker-basics
+  - kubernetes/requests-limits-oom
+  - ci-cd/deploy-and-rollback
+  - career/devops-sre-interview
 sources:
   - title: "Kubernetes Docs: Pods"
     url: https://kubernetes.io/docs/concepts/workloads/pods/
@@ -29,27 +33,78 @@ sources:
     url: https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/
   - title: "Kubernetes Docs: Deployments"
     url: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
+  - title: "Kubernetes Docs: Pod lifecycle, termination of Pods"
+    url: https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination
+  - title: "Kubernetes Docs: StatefulSets"
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/
 ---
 
 ## TL;DR
-A **Pod** runs one or more tightly coupled containers, a **ReplicaSet** keeps a desired count of identical Pods alive, and a **Deployment** manages ReplicaSets to give you declarative rollouts and instant rollbacks.
+A **Pod** runs one or more containers that share an IP. A **ReplicaSet** keeps N identical Pods alive. A **Deployment** owns ReplicaSets and gives you rolling updates and rollbacks.
+Use Deployments for stateless services like the MiniBank API; use a StatefulSet for databases.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Pod** | The smallest deployable unit: a group of containers that share one network namespace and volumes, so that they run together on one node | kubernetes.io glossary |
+| **ReplicaSet** | A controller that keeps a set number of Pods matching a label selector running, so that lost Pods are replaced | Kubernetes docs, ReplicaSet |
+| **Deployment** | A controller that manages ReplicaSets from one Pod template, so that you can change the app declaratively with rolling updates and rollbacks | Kubernetes docs, Deployments |
+| **Rolling update** | A rollout that replaces old Pods with new ones in steps (`maxSurge`, `maxUnavailable`), so that the service keeps serving during a release | Kubernetes docs, Deployments |
+| **StatefulSet** | A controller for Pods that need a stable name and their own storage, so that databases and brokers keep their identity across restarts | Kubernetes docs, StatefulSets |
+
+## Example: the MiniBank API as a Deployment
+Three replicas, a new release replaces them one at a time, and no Pod leaves before a new one is ready:
+
+```yaml title="minibank-deployment.yaml (not run)"
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: minibank
+spec:
+  replicas: 3
+  selector:
+    matchLabels: { app: minibank }        # immutable after creation
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  template:
+    metadata:
+      labels: { app: minibank }
+    spec:
+      terminationGracePeriodSeconds: 40
+      containers:
+        - name: minibank
+          image: registry.example.com/minibank:1.4.0
+          ports: [{ containerPort: 8080 }]
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: 8080 }
+          lifecycle:
+            preStop:
+              sleep: { seconds: 5 }       # let endpoints drop the Pod first
+```
+
+With `maxUnavailable: 0`, the Deployment starts a fourth Pod, waits until it is **Ready**, then stops an old one. Spring Boot's `server.shutdown: graceful` (set in MiniBank) finishes in-flight requests after `SIGTERM`. The `preStop` sleep gives Services time to stop sending traffic first. Probes are explained in [probes](/docs/kubernetes/probes).
 
 ## Why it exists
-A single container process cannot heal itself if the node it runs on fails, and replacing Pods one by one by hand during a release causes downtime. Kubernetes separates the **runtime unit** (Pod), the **replica count controller** (ReplicaSet), and the **release controller** (Deployment) so each layer has one clear job.
+One container can't heal itself if its node dies, and replacing Pods by hand during a release causes downtime. Kubernetes splits the jobs: the **Pod** runs, the **ReplicaSet** counts, and the **Deployment** releases.
 
 ## Mental model
-Think of the three objects as a nested ownership chain:
+1. **Pod**: containers with one Pod IP and shared volumes. Pods are not repaired in place; a controller makes a new one.
+2. **ReplicaSet**: watches its label selector and creates or deletes Pods until the count matches `spec.replicas`.
+3. **Deployment**: when `spec.template` changes (a new image), it creates a **new** ReplicaSet, shifts replicas, and keeps old ReplicaSets at 0 for `rollout undo`.
 
-1. **Pod** — the smallest deployable unit in Kubernetes. It gives its containers a shared network namespace (one Pod IP) and shared storage volumes. Pods are mortal: if a Pod dies, it is not restarted in place as a new object; a controller creates a replacement Pod.
-2. **ReplicaSet** — watches a label selector (`matchLabels`) and reconciles the live Pod count to match `spec.replicas`. If a node vanishes, the ReplicaSet controller creates new Pods on healthy nodes.
-3. **Deployment** — sits above ReplicaSets. When you change `spec.template` (for example, bumping `image` from `1.27` to `1.28`), the Deployment creates a **new** ReplicaSet, shifts replicas from the old ReplicaSet to the new one according to `strategy.rollingUpdate` (`maxSurge`, `maxUnavailable`), and retains old ReplicaSets at `0` replicas so you can roll back.
+### Which controller?
 
-<Sidenote>
-  You almost never write a `ReplicaSet` manifest by hand — `Deployment` creates and owns its ReplicaSets automatically.
-</Sidenote>
+| Controller | Pods are | Storage | Bank example |
+|---|---|---|---|
+| Deployment | Interchangeable | Shared or none | MiniBank API |
+| StatefulSet | Named, ordered (`db-0`, `db-1`) | One PVC per Pod | PostgreSQL, Kafka (if self-hosted) |
+| DaemonSet | One per node | Node-local | Log shipper, node exporter |
+| Job / CronJob | Run to completion | Any | Nightly interest posting, reconciliation |
 
 ## Do it
-Generate a minimal Deployment manifest locally with `--dry-run=client` (verified with `kubectl v1.34.1`):
+Generate a manifest without a cluster (`kubectl` 1.35.10 printed this):
 
 ```bash
 kubectl create deployment nginx --image=nginx:1.27 --replicas=3 --dry-run=client -o yaml
@@ -78,45 +133,99 @@ spec:
         name: nginx
 ```
 
-Apply, roll out an image update, and roll back on a live cluster:
-
 ```bash
-# not run (requires cluster)
-kubectl apply -f deployment.yaml
-kubectl set image deployment/nginx nginx=nginx:1.28
-kubectl rollout status deployment/nginx
-kubectl rollout history deployment/nginx
-kubectl rollout undo deployment/nginx
+# not run (requires a cluster)
+kubectl apply -f minibank-deployment.yaml
+kubectl set image deployment/minibank minibank=registry.example.com/minibank:1.5.0
+kubectl rollout status deployment/minibank
+kubectl rollout history deployment/minibank
+kubectl rollout undo deployment/minibank
 ```
 
 ## Gotchas
-- **Mismatched `selector.matchLabels` and `template.metadata.labels`:** The API server rejects a Deployment if its selector does not match the Pod template labels. Never edit selector labels in place on a running Deployment.
-- **Unhealthy Pods marked Ready immediately:** Without a `readinessProbe`, Kubernetes considers a new Pod ready as soon as its container starts, which can send traffic to a booting app during a rollout.
-- **Zero-history `revisionHistoryLimit`:** Setting `spec.revisionHistoryLimit: 0` deletes old ReplicaSets immediately, which disables `kubectl rollout undo`.
+- **Selector is immutable:** in `apps/v1` the API server rejects a change to `spec.selector`. It must match the template labels; to change it, create a new Deployment.
+- **No readiness probe:** a new Pod counts as ready as soon as the container starts, so traffic hits a JVM that is still starting.
+- **Shell-form entrypoint:** `SIGTERM` goes to `sh`, not `java`; the Pod is killed after the grace period. See [Dockerfile best practices](/docs/containers/dockerfile-best-practices).
+- **`revisionHistoryLimit: 0`:** old ReplicaSets are deleted, so `rollout undo` has nothing to go back to.
+- **Database migrations:** old and new Pods run together during a rollout, so schema changes must work with both versions (expand, then contract). See [Flyway](/docs/spring/flyway-migrations).
 
-## Production checklist
-- [ ] Run stateless workloads via `Deployment` (never bare `Pod` or standalone `ReplicaSet`).
-- [ ] Set `readinessProbe` and `livenessProbe` so rolling updates wait for new Pods to be ready.
-- [ ] Define `resources.requests` and `resources.limits` on every container.
-- [ ] Keep `revisionHistoryLimit` at a positive number (default `10`) for fast rollbacks.
+## Zero-downtime checklist
+- [ ] `maxUnavailable: 0` (or small) and at least 2 replicas.
+- [ ] Readiness probe on `/actuator/health/readiness`.
+- [ ] `server.shutdown: graceful`, exec-form entrypoint, a short `preStop` sleep.
+- [ ] `terminationGracePeriodSeconds` longer than the slowest request.
+- [ ] A PodDisruptionBudget so node drains keep enough replicas.
+- [ ] Backward-compatible database migrations.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A Pod is the smallest unit: containers sharing one IP. A Deployment manages ReplicaSets, which keep N identical Pods running, and gives me rolling updates and rollbacks. For MiniBank I run 3 replicas with `maxUnavailable: 0`, a readiness probe on Actuator, graceful shutdown and a `preStop` sleep, so a release never drops a payment request. The trade-off: during a rollout two versions run at once, so APIs and database migrations must be backward compatible; and Deployments are wrong for databases, which need a StatefulSet."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "A Deployment restarts Pods with the new image." | "It creates a new ReplicaSet and shifts replicas by `maxSurge`/`maxUnavailable`, gated by readiness." |
+| "Rolling updates have no downtime." | "Only with readiness probes, graceful SIGTERM handling, a `preStop` delay and compatible migrations." |
+| "I'd run Postgres in a Deployment." | "StatefulSet with a PVC per Pod, or better, a managed database." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| What happens on `kubectl delete pod`? | The Pod gets SIGTERM, then SIGKILL after the grace period; the ReplicaSet creates a replacement. |
+| Recreate vs RollingUpdate? | Recreate stops all old Pods first (downtime), used when two versions can't run together. |
+| What is a PodDisruptionBudget? | A limit on voluntary disruptions (drains), for example `minAvailable: 2`. |
+
+## Practice: solve it, then explain it
+
+**Problem.** Every MiniBank release causes about 10 seconds of HTTP 502 errors at the ingress, and a few transfers fail with "connection reset". The Deployment has 2 replicas, default strategy, no probes, and `ENTRYPOINT java -jar app.jar` (shell form).
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **No readiness probe:** new Pods get traffic while Spring Boot is still starting → 502. Add a readiness probe on `/actuator/health/readiness`.
+2. **Default strategy** allows 25% unavailable; with 2 replicas that can mean 1 of 2 down. Set `maxUnavailable: 0`, `maxSurge: 1`.
+3. **Shell-form entrypoint:** `java` never gets SIGTERM, so in-flight transfers are cut by SIGKILL. Use exec form and `server.shutdown: graceful`.
+4. **No `preStop` delay:** the Pod stops before endpoints are updated. Add a short sleep.
+
+**Say it:** "Traffic reached Pods before they were ready and after they started stopping. I added readiness gating, zero unavailable, exec-form graceful shutdown and a preStop delay."
+
+</details>
 
 ## Check yourself
 
 <Quiz questions={[
   {
-    question: "What happens when you update the container image in a Kubernetes Deployment?",
+    question: "What happens when you change the container image in a Deployment?",
     options: [
-      { label: "The Deployment creates a new ReplicaSet and gradually shifts replicas from the old ReplicaSet to the new one", description: "Old ReplicaSets are kept at 0 replicas so you can roll back if needed.", correct: true },
-      { label: "The existing ReplicaSet restarts each Pod in place without creating a new ReplicaSet", description: "ReplicaSets do not perform rolling updates across revisions; Deployments orchestrate them." },
-      { label: "Kubernetes deletes all Pods first and then creates new ones", description: "The default RollingUpdate strategy replaces Pods gradually to avoid downtime." }
+      { label: "A new ReplicaSet is created and replicas shift from old to new", description: "The old ReplicaSet stays at 0 replicas for rollback.", correct: true },
+      { label: "The existing ReplicaSet restarts each Pod in place", description: "ReplicaSets don't do rollouts; Deployments do." },
+      { label: "All Pods are deleted, then new ones are created", description: "That is the Recreate strategy, not the default RollingUpdate." }
     ]
   },
   {
-    question: "Which resource is directly responsible for ensuring 3 identical Pod replicas stay running?",
+    question: "Which resource directly keeps 3 identical Pods running?",
     options: [
-      { label: "ReplicaSet", description: "The ReplicaSet controller watches the Pod count matching its label selector.", correct: true },
-      { label: "Pod", description: "A Pod is a single workload instance and cannot recreate itself." },
-      { label: "Service", description: "A Service routes network traffic to Pods; it does not manage their lifecycle." }
+      { label: "ReplicaSet", description: "It reconciles the Pod count for its label selector.", correct: true },
+      { label: "Pod", description: "A Pod can't recreate itself." },
+      { label: "Service", description: "A Service routes traffic; it doesn't manage Pods." }
+    ]
+  },
+  {
+    question: "You need to run PostgreSQL in the cluster with its own disk per replica. Which controller?",
+    options: [
+      { label: "StatefulSet", description: "Stable names and one PVC per Pod.", correct: true },
+      { label: "Deployment", description: "Pods are interchangeable and share one volume claim, which breaks a database." },
+      { label: "DaemonSet", description: "One Pod per node, not a database cluster." }
+    ]
+  },
+  {
+    question: "Earlier topic: why does the MiniBank image use ENTRYPOINT [\"java\", ...] (exec form)?",
+    options: [
+      { label: "So java is PID 1 and receives SIGTERM for graceful shutdown", description: "With shell form, sh may not forward the signal.", correct: true },
+      { label: "Exec form starts faster", description: "Start speed is not the reason." },
+      { label: "Kubernetes refuses shell-form images", description: "It runs them, but shutdown is unclean." }
     ]
   }
 ]} />
@@ -125,3 +234,5 @@ kubectl rollout undo deployment/nginx
 - [Kubernetes Docs: Pods](https://kubernetes.io/docs/concepts/workloads/pods/)
 - [Kubernetes Docs: ReplicaSet](https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/)
 - [Kubernetes Docs: Deployments](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/)
+- [Kubernetes Docs: Termination of Pods](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination)
+- [Kubernetes Docs: StatefulSets](https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/)

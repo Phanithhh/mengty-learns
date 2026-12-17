@@ -1,12 +1,28 @@
 ---
 title: Platform tools
-description: Ansible, Nginx, API gateways, Vault, Prometheus/Grafana, ELK, and DevSecOps.
+description: "The tools around a bank backend: gateway, secrets, metrics and SLOs, logs, hardening, private access and DevSecOps gates."
 type: explanation
 level: beginner
 status: stable
-updated: 2026-11-27
+updated: "2026-12-16"
 ---
 
-Ansible, Nginx, API gateways, Vault, Prometheus/Grafana, ELK, and DevSecOps.
+## TL;DR
+A platform is the shared set of tools that lets teams ship and run services safely, so each team does not rebuild them.
+The running example is **MiniBank**: its transfer API sits behind Nginx and an API gateway, reads secrets from Vault, has an SLO in Prometheus, and writes audit logs to Elasticsearch.
+Learn the shape first, then each tool, then how to measure and run it.
+
+## Suggested order
+
+| Step | Pages | You will be able to say |
+|---|---|---|
+| 1. The shape | [Secure deployment platform](/docs/platform/secure-deployment-platform), [Security baseline](/docs/platform/security-baseline) | How artifacts move and what every host and cluster enforces |
+| 2. Hosts | [Ansible essentials](/docs/platform/ansible-essentials) | How to change 20 VMs safely |
+| 3. Traffic in | [Nginx edge](/docs/platform/nginx-edge), [API gateway: Kong vs Gravitee](/docs/platform/api-gateway-kong-gravitee) | What the proxy does and what the gateway does |
+| 4. Secrets and access | [Vault secrets](/docs/platform/vault-secrets), [VPN and private access](/docs/platform/vpn-private-access) | Why short-lived credentials beat shared passwords |
+| 5. See and measure | [Prometheus and Grafana](/docs/platform/prometheus-grafana), [ELK logging](/docs/platform/elk-logging), [SLOs and runbooks](/docs/platform/slo-and-runbooks) | How you know the transfer API is healthy |
+| 6. Gates | [DevSecOps pipeline](/docs/platform/devsecops-pipeline) | Which check runs where, and why |
+
+Related: [secrets management](/docs/security/secrets-management), [supply-chain security](/docs/security/supply-chain), [DevOps and SRE interview](/docs/career/devops-sre-interview).
 
 <LearningMap section="platform" />

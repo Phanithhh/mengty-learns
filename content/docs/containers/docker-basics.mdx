@@ -1,97 +1,198 @@
 ---
 title: Docker Basics
-description: Learn the core concepts of Docker containers, images, volumes, and everyday CLI commands.
+description: What images, containers and volumes are, how namespaces and cgroups isolate a process, and the everyday commands, with a Java bank app as the example.
 kind: note
 type: tutorial
 level: beginner
-tags: [docker, containers]
+tags: [docker, containers, java, interview]
 status: stable
-updated: "2026-11-26"
-verified: "2026-11-26"
+updated: "2026-12-16"
+verified: "2026-12-16"
 tested_with:
-  docker: "29.4.3"
+  docker: "29.10.1"
+  eclipse-temurin: "25-jdk, 25-jre"
 cards:
   - q: "What is the difference between a container and a VM?"
-    a: "Containers share the host kernel and isolate processes with namespaces and cgroups, while VMs run a full guest OS over a hypervisor."
-  - q: "Why should you avoid using the :latest tag in production?"
-    a: "It is a mutable pointer that changes whenever a new image is pushed, making deployments non-deterministic."
-  - q: "How do you preserve data across container restarts?"
-    a: "By mounting a Docker volume or bind mount so data lives outside the ephemeral container filesystem."
+    a: "A container is an isolated process on the host kernel (namespaces + cgroups). A VM boots its own guest kernel on a hypervisor."
+  - q: "Which kernel feature limits a container's memory and CPU?"
+    a: "cgroups. Namespaces only change what the process can see."
+  - q: "Why avoid the :latest tag in production?"
+    a: "It is a moving pointer, so two machines can pull different images under the same name."
+  - q: "How do you keep data when a container is removed?"
+    a: "Mount a named volume (or a bind mount). The container's writable layer is deleted with the container."
 related:
-  - containers/docker-cheatsheet
   - containers/image-layers-cache
-  - kubernetes/kubectl-cheatsheet
+  - containers/dockerfile-best-practices
+  - containers/docker-cheatsheet
+  - java/jvm-compile-and-run
+  - career/devops-sre-interview
 sources:
-  - title: Docker Overview
-    url: https://docs.docker.com/get-started/overview/
+  - title: "Docker Docs: What is a container?"
+    url: https://docs.docker.com/get-started/docker-concepts/the-basics/what-is-a-container/
+  - title: "Docker Docs: What is an image?"
+    url: https://docs.docker.com/get-started/docker-concepts/the-basics/what-is-an-image/
+  - title: "OCI Image Format Specification"
+    url: https://github.com/opencontainers/image-spec/blob/main/spec.md
+  - title: "Linux man-pages: namespaces(7) and cgroups(7)"
+    url: https://man7.org/linux/man-pages/man7/namespaces.7.html
   - title: Docker CLI Reference
     url: https://docs.docker.com/reference/cli/docker/
 ---
 
 ## TL;DR
-A Docker **image** is a read-only template of your app and its dependencies; a **container** is a running instance of that image sharing the host Linux kernel, with ephemeral writable storage unless you attach a volume.
+An **image** is a read-only package of your app and its files. A **container** is a normal Linux process started from it, isolated by **namespaces** (what it sees) and limited by **cgroups** (what it uses).
+The container's own writes vanish when it is removed, unless you mount a **volume**.
 
-## Why it exists
-Applications often fail between laptops and servers because of mismatched runtimes, system libraries, or OS packages. Containers package the app and its user-space dependencies into one portable, repeatable artifact without the memory and boot overhead of a full virtual machine.
+## Key terms
 
-## Mental model
-Keep three concepts distinct:
-- **Image:** Read-only layered filesystem + default startup config (`Dockerfile` → `docker build`).
-- **Container:** A live process (plus a thin writable layer) started from an image (`docker run`).
-- **Volume:** Persistent storage managed by Docker outside the container's lifecycle (`docker volume`).
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Image** | A read-only package that holds the files, libraries and start settings of an app, so that every machine runs the same thing | Docker docs; OCI image spec |
+| **Container** | A process that runs from an image and is isolated from other processes on the same host, so that apps can't see or break each other | Docker docs, What is a container? |
+| **Namespace** | A Linux kernel feature that gives a process its own view of one resource (PIDs, network, mounts, users), so that it sees only its own | `namespaces(7)` |
+| **cgroup** | A Linux kernel feature that limits and counts the CPU, memory and I/O of a group of processes, so that one container can't starve the host | `cgroups(7)` |
+| **Volume** | Storage that Docker manages outside the container's life, so that data survives `docker rm` | Docker docs, Volumes |
+| **OCI** | The Open Container Initiative: open specs for the image format, the runtime and the registry API, so that images work in Docker, containerd and Podman | opencontainers.org |
 
-<Sidenote>
-  Containers share the host kernel, making them start in milliseconds compared to full VMs that boot a separate guest OS.
-</Sidenote>
+Not the same as a **VM**: a VM boots its own guest kernel; a container shares the host kernel.
 
-## Do it
-
-Verify Docker is working, run a container, inspect running containers, and clean up:
+## Example: run the MiniBank image
+The MiniBank API is a Spring Boot jar. On a laptop you need the right JDK. In a container, the image already holds a Java 25 runtime, so you only need Docker:
 
 ```bash
-docker run --rm hello-world
-docker run --rm -d --name web -p 8080:80 nginx:1.27-alpine
-docker ps
-docker logs web
-docker stop web
+# not run as a whole (MiniBank also needs PostgreSQL); the JVM test below was run
+docker build -t minibank:1.0.0 labs/minibank            # image: read-only, tagged
+docker run --rm -d --name minibank -p 8080:8080 \
+  --memory=512m --cpus=1 minibank:1.0.0                  # container: a limited process
+docker ps                                                # is it running?
+docker logs -f minibank                                  # Spring Boot start-up log
+docker stop minibank                                     # --rm deletes it after stop
 ```
+
+`--memory` and `--cpus` are **cgroup** limits. The JVM inside reads them: with `--memory=512m --cpus=1` a Java 25 test app got a 123 MiB max heap and the Serial collector (run below). That is why [JVM memory flags](/docs/kubernetes/requests-limits-oom) matter.
+
+<Callout title="Tested: what the JVM sees inside a container">
+A tiny Java 25 app on `eclipse-temurin:25-jre`, Docker 29.10.1:
+
+| Limits | Max heap | GC chosen |
+|---|---|---|
+| `--memory=512m --cpus=1` | 123 MiB | Serial |
+| `--memory=1g --cpus=2` | 247 MiB | Serial |
+| `--memory=2g --cpus=2` | 512 MiB | G1 |
+| `--memory=512m` + `-XX:MaxRAMPercentage=75` | 371 MiB | Serial |
+
+The default heap is 25% of the container limit. G1 is chosen only with 2 or more CPUs and at least 1792 MB.
+</Callout>
+
+## Why it exists
+Apps break between laptop and server because the runtime, system libraries or OS packages differ. A container packs the app with its user-space files into one artifact. It starts in about the time the process itself needs, because no guest OS boots.
+
+## Mental model
+- **Image:** read-only layers + a config (`Dockerfile` → `docker build`). Details in [image layers](/docs/containers/image-layers-cache).
+- **Container:** a live process plus a thin writable layer (`docker run`).
+- **Volume:** storage that outlives the container (`docker volume`). See [volumes vs bind mounts](/docs/containers/volumes-vs-bind-mounts).
+
+<Sidenote>
+  Because the kernel is shared, a kernel bug or a container running as root is a bigger risk than in a VM. See [non-root containers](/docs/containers/non-root-and-scanning).
+</Sidenote>
 
 ## Gotchas
 
 <Gotcha>
-  Data written inside a container's writable layer disappears as soon as the container is removed. Always mount a named volume (`-v pgdata:/var/lib/postgresql/data`) for stateful services.
+  Data written in the container's writable layer disappears when the container is removed. Mount a named volume (`-v pgdata:/var/lib/postgresql/data`) for databases.
 </Gotcha>
 
-- **Mutable `:latest` tags:** Pin explicit version tags (or digests) in `Dockerfile` and `docker run` so two machines never pull different builds under the same tag.
-- **Leftover containers:** Pass `--rm` for one-off `docker run` commands so exited containers don't accumulate on disk.
+- **Moving `:latest` tags:** pin a version tag, or a digest for strict environments. Digests and signing are covered in [supply chain](/docs/security/supply-chain).
+- **Leftover containers:** add `--rm` to one-off `docker run` commands.
+- **No limits:** without `--memory`, a JVM sizes its heap from the whole host's RAM.
+
+## When you DON'T need this
+A single developer tool that already runs the same everywhere (a static binary, `npx`) gains little from a container.
 
 ## Production checklist
-- [ ] Pin base image tags to an explicit version (never `:latest`).
-- [ ] Run containers as a non-root `USER`.
-- [ ] Store persistent state in named volumes or external managed storage, never the container layer.
-- [ ] Add a `HEALTHCHECK` or orchestrator probe so unhealthy containers are detected automatically.
+- [ ] Base image tag pinned (never `:latest`).
+- [ ] Runs as a non-root `USER`.
+- [ ] State lives in volumes or a managed database, never the container layer.
+- [ ] Memory and CPU limits set, and JVM flags match them.
+- [ ] A health check or Kubernetes probe detects a broken app.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A container is an isolated Linux process started from an image. The kernel isolates it with namespaces, so it has its own PIDs, network and filesystem view, and limits it with cgroups, so it can't use more CPU or memory than allowed. It solves 'works on my machine': the MiniBank image carries its own Java 25 runtime, so CI, test and production run the same bytes. The trade-off is a shared kernel: isolation is weaker than a VM, so I run as non-root and keep images small."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "A container is a lightweight VM." | "It's a process on the host kernel, isolated by namespaces and limited by cgroups. No guest kernel." |
+| "Docker runs containers." | "Docker builds OCI images; containerd and runc run them. Kubernetes uses the same images through containerd or CRI-O." |
+| "Set `-Xmx` and forget it." | "The JVM reads the cgroup limit. I set `MaxRAMPercentage` so heap follows the limit and leave room for non-heap memory." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Image vs container? | Image = read-only template. Container = a running (or stopped) instance with a writable layer. |
+| Can a container run a different kernel? | No. It uses the host kernel. Docker Desktop on Windows and macOS runs a small Linux VM for that. |
+| What happens to logs when the container is removed? | They go with it, unless the app logs to stdout and a collector ships them. |
+
+## Practice: solve it, then explain it
+
+**Problem.** MiniBank runs fine on a laptop. In a container with `--memory=512m`, it is killed after a few minutes under load, with exit code 137. The team set `-Xmx512m`.
+
+1. Why is it killed?
+2. What would you change?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Exit code 137 = killed by signal 9. The heap alone may use the full 512 MiB, but the JVM also needs metaspace, thread stacks, code cache and direct buffers. Total memory goes over the cgroup limit, so the kernel OOM killer stops the process. In a test, a JVM with `-Xmx1g` in a 256 MiB container was killed after about 224 MiB with `OOMKilled=true`.
+2. Remove `-Xmx` and set `-XX:MaxRAMPercentage=75` (or lower), so heap is a share of the limit and non-heap has room. Watch real usage and raise the limit if needed.
+
+**Say it:** "137 means the kernel killed it, not Java. `-Xmx` equal to the container limit leaves no room for non-heap memory, so I size the heap as a percentage of the limit."
+
+</details>
 
 ## Check yourself
 
 <Quiz questions={[
   {
-    question: "Why do Docker containers start much faster than traditional virtual machines?",
+    question: "Why do containers start much faster than virtual machines?",
     options: [
-      { label: "Containers share the host OS kernel instead of booting a full guest OS", description: "Namespace and cgroup isolation happens in the existing host kernel.", correct: true },
-      { label: "Containers do not have any filesystem isolation", description: "Each container gets its own isolated root filesystem view via layered mounts." },
-      { label: "Docker compiles applications directly to bare-metal firmware", description: "Containers run standard user-space binaries on top of the host kernel." }
+      { label: "They share the host kernel, so no guest OS boots", description: "Isolation uses namespaces and cgroups in the running kernel.", correct: true },
+      { label: "They have no filesystem isolation", description: "Each container gets its own root filesystem view through a mount namespace." },
+      { label: "Docker compiles apps to firmware", description: "Containers run normal user-space binaries." }
     ]
   },
   {
-    question: "What happens to files written inside /tmp or /app inside a container when you run docker rm?",
+    question: "What happens to files written in /app inside a container when you run docker rm?",
     options: [
-      { label: "They are deleted along with the container's writable layer unless stored on a mounted volume", description: "Container writable layers are ephemeral and tied to the container lifecycle.", correct: true },
-      { label: "Docker automatically saves them back into the base image", description: "Images are read-only; running containers never mutate the underlying image." },
-      { label: "They are preserved indefinitely in Docker's build cache", description: "Build cache stores image build layers, not runtime container writes." }
+      { label: "They are deleted with the writable layer, unless they were on a volume", description: "The writable layer belongs to the container.", correct: true },
+      { label: "Docker saves them into the image", description: "Images are read-only; only docker commit would make a new image." },
+      { label: "They stay in the build cache", description: "The build cache holds build layers, not runtime writes." }
+    ]
+  },
+  {
+    question: "Which kernel feature stops a container from using more than 512 MiB of RAM?",
+    options: [
+      { label: "cgroups", description: "cgroups limit and count resources; --memory sets a cgroup limit.", correct: true },
+      { label: "Namespaces", description: "Namespaces change what a process sees, not how much it may use." },
+      { label: "The image's Dockerfile", description: "A Dockerfile can't set runtime limits; docker run or Kubernetes does." }
+    ]
+  },
+  {
+    question: "A Java 25 container has --memory=1g and --cpus=2, and no JVM flags. Which GC does the JVM pick?",
+    options: [
+      { label: "Serial", description: "G1 needs 2 or more CPUs and at least 1792 MB; 1 GiB is below that (tested).", correct: true },
+      { label: "G1, because it is always the default", description: "G1 is the default only on a 'server-class' machine." },
+      { label: "ZGC", description: "ZGC is used only when you ask for it with -XX:+UseZGC." }
     ]
   }
 ]} />
 
 ## Sources
-- [Docker Overview](https://docs.docker.com/get-started/overview/)
+- [Docker Docs: What is a container?](https://docs.docker.com/get-started/docker-concepts/the-basics/what-is-a-container/)
+- [Docker Docs: What is an image?](https://docs.docker.com/get-started/docker-concepts/the-basics/what-is-an-image/)
+- [OCI Image Format Specification](https://github.com/opencontainers/image-spec/blob/main/spec.md)
+- [namespaces(7)](https://man7.org/linux/man-pages/man7/namespaces.7.html) and [cgroups(7)](https://man7.org/linux/man-pages/man7/cgroups.7.html)
 - [Docker CLI Reference](https://docs.docker.com/reference/cli/docker/)

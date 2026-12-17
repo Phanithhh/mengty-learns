@@ -1,118 +1,207 @@
 ---
 title: "SLOs, Error Budgets & Actionable Runbooks"
-description: Define Service Level Indicators (SLIs), SLOs, and multi-window burn-rate alerts, and write runbooks that let on-call engineers mitigate incidents in minutes.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Define SLIs, SLOs and error budgets as the Google SRE books do, alert on burn rate with a tested Prometheus rule, and link every page to a runbook.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: note
 type: how-to
 level: intermediate
-tags: [slo, sli, runbooks, alerting, incident-management, sre]
+tags: [slo, sli, runbooks, alerting, incident-management, sre, interview]
 tested_with:
-  prometheus: "3.16.0 (docs)"
+  prometheus: "3.17.0 (promtool check rules and test rules, prom/prometheus:v3.17.0)"
 cards:
-  - q: "What is the relationship between an SLI, an SLO, and an error budget?"
-    a: "An SLI is the measured ratio (good events / valid events), an SLO is the target over a window (e.g. 99.9% over 30 days), and the error budget is the allowed unreliability (100% - SLO, e.g. 0.1% or ~43 minutes/month)."
-  - q: "Why do multi-window, multi-burn-rate SLO alerts beat static CPU or single-minute error thresholds?"
-    a: "Burn-rate alerts page only when the error budget is being consumed fast enough to threaten the SLO, catching both sudden outages (high burn) and slow leaks without paging on brief blips."
-  - q: "During an active incident, why should runbooks prioritize 'mitigate first, diagnose second'?"
-    a: "Restoring service (rollback, traffic shift, scaling, or circuit breaking) stops customer impact immediately; deep root-cause debugging can happen safely afterward."
-  - q: "What four roles keep an incident response organized?"
-    a: "Incident Commander (decides, does not debug), Ops Lead (executes mitigation), Comms (updates stakeholders/status page), and Scribe (records timeline)."
+  - q: "SLI, SLO, SLA: one line each, as the Google SRE book defines them."
+    a: "SLI: a quantitative measure of some aspect of service. SLO: a target value or range for an SLI. SLA: a contract with users that includes consequences if missed."
+  - q: "What is the error budget of a 99.9% availability SLO over 30 days?"
+    a: "0.1% of valid requests may fail; as time, 0.1% of 30 days is 43.2 minutes."
+  - q: "What are the SRE Workbook's two paging burn-rate rules for a 99.9% SLO?"
+    a: "2% of the budget in 1 hour (burn rate 14.4, short window 5 min) and 5% in 6 hours (burn rate 6, short window 30 min). 10% in 3 days (burn rate 1) is a ticket."
+  - q: "Why mitigate first and diagnose second in an incident?"
+    a: "Rollback, failover or a feature flag stops customer impact now; root cause can be found safely afterwards."
 related:
+  - platform/prometheus-grafana
   - process/incident-management
   - foundations/observability
-  - platform/prometheus-grafana
+  - career/devops-sre-interview
 sources:
-  - title: "Google SRE Workbook: Alerting on SLOs"
-    url: https://sre.google/workbook/alerting-on-slos/
   - title: "Google SRE Book: Service Level Objectives"
     url: https://sre.google/sre-book/service-level-objectives/
+  - title: "Google SRE Workbook: Alerting on SLOs"
+    url: https://sre.google/workbook/alerting-on-slos/
+  - title: "Prometheus Docs: Unit testing for rules"
+    url: https://prometheus.io/docs/prometheus/latest/configuration/unit_testing_rules/
   - title: "learn-devops: Operations & Runbooks (author's notes)"
     url: https://github.com/limme-learning/learn-devops/blob/main/docs/09-runbooks.md
 ---
 
 ## TL;DR
-Every production service needs **two artifacts before go-live**: an **SLO** (availability + latency SLIs with an error budget) and a **runbook** linked directly from every alert. Page on **SLO burn rate**, mitigate first (rollback or fail over) before root-causing, and run a blameless postmortem within 5 business days.
+Measure what users feel (**SLI**), set a target (**SLO**), and spend the gap (**error budget**) on change.
+Page on **burn rate** (how fast the budget is being used), not on CPU. Every page links to a **runbook** that says how to mitigate first.
 
-## Why it exists
-Alerts like "CPU > 80%" or "Pod restarted once" train engineers to ignore pages. Meanwhile, an alert without a runbook leaves the 02:00 AM on-call engineer guessing which command checks database locks or how to roll back safely.
+## Key terms
+
+| Term | Standard meaning (Google SRE book, quoted or close) | Source |
+|---|---|---|
+| **SLI** | "A carefully defined quantitative measure of some aspect of the level of service" (for example, error rate or latency) | SRE book, ch. 4 |
+| **SLO** | "A target value or range of values for a service level that is measured by an SLI" | SRE book, ch. 4 |
+| **SLA** | "An explicit or implicit contract with your users that includes consequences", for example refunds when the SLO in it is missed | SRE book, ch. 4 |
+| **Error budget** | The amount of unreliability an SLO allows (100% minus the target), so that teams can trade reliability for change speed | SRE book; SRE Workbook |
+| **Burn rate** | How fast the service consumes its error budget relative to the SLO; burn rate 1 uses exactly the whole budget in the SLO window | SRE Workbook, Alerting on SLOs |
+| **Runbook** | A short document linked from an alert that lists checks and mitigation steps, so that on-call can act in minutes | SRE practice |
+
+Not the same as: an **SLA** is a promise to customers with penalties; an **SLO** is your internal target, usually stricter than the SLA.
+
+## Example first: MiniBank's transfer API
+- **SLI (availability):** good `POST /transfers` responses ÷ valid ones. 5xx is bad; 4xx (wrong amount, no funds) is the customer's error, not ours.
+- **SLI (latency):** share of transfers answered within 800 ms.
+- **SLO:** 99.9% availability over 30 days. **Error budget:** 0.1%, about 43 minutes of full outage, or 1 in 1,000 transfers.
+- **Policy:** when the budget is spent, risky releases stop until reliability work brings it back.
 
 ## Mental model
 
-### 1. SLI → SLO → Error Budget
-- **Availability SLI:** `good_requests / total_valid_requests` (excluding client 4xx errors where appropriate).
-- **Latency SLI:** `requests_faster_than_threshold / total_valid_requests` (e.g. `<= 300ms` at p99).
-- **30-day 99.9% SLO** = **43.2 minutes** of allowed downtime per 30 days. When the budget hits zero, freeze risky feature launches and focus on reliability work.
+### Multi-window, multi-burn-rate alerts (SRE Workbook, for a 99.9% SLO)
 
-### 2. Multi-window burn-rate alerting
-- **Fast burn (page immediately):** Consuming > 2% of the 30-day budget in 1 hour (`14.4x` burn rate over `1h` AND `5m`) → severe outage.
-- **Slow burn (ticket / next-day):** Consuming > 5% of the budget in 6 hours (`6x` burn rate) or `1x–3x` over days → silent degradation.
+| Budget used | Long window | Short window | Burn rate | Action |
+|---|---|---|---|---|
+| 2% | 1 hour | 5 minutes | 14.4 | Page |
+| 5% | 6 hours | 30 minutes | 6 | Page |
+| 10% | 3 days | 6 hours | 1 | Ticket |
 
-### 3. Runbook anatomy (one page, copy-pasteable)
-Every runbook linked via `annotations.runbook_url` should answer five things in under 60 seconds:
-1. **Impact & severity** (what users feel, tier/SLA).
-2. **Triage commands** (exact `kubectl` / PromQL / KQL queries to confirm the symptom).
-3. **Mitigation steps** (rollback digest, drain node, scale replicas, toggle feature flag).
-4. **Verification** (how to confirm the SLI recovered).
-5. **Escalation** (who to page next if mitigation fails).
+The long window proves it is serious; the short window (1/12 of the long one, per the Workbook) lets the alert stop soon after you fix it.
 
-## Do it
+### Runbook anatomy (one page)
+1. **Impact:** what customers feel, and which SLO burns.
+2. **Triage:** exact PromQL, `kubectl` and log queries to confirm.
+3. **Mitigate:** roll back to the last good digest, fail over, scale, or switch a feature flag.
+4. **Verify:** which graph shows the SLI recovering.
+5. **Escalate:** who to page next, and when.
 
-Example Prometheus multi-window burn-rate alert linking to a runbook:
+## Do it: a tested fast-burn alert
+
+Ran on Prometheus 3.17.0: `promtool check rules` found 3 rules, and `promtool test rules` passed two cases: 5% errors for 70 minutes fires the alert; 0.1% errors (exactly the budget) does not.
 
 ```yaml
-# Multi-window fast-burn SLO alert (not run)
 groups:
-  - name: payment-slo
+  - name: transfer-slo
     rules:
-      - alert: PaymentErrorBudgetFastBurn
+      - record: job:transfer_errors:ratio_rate5m
         expr: |
-          (
-            job:http_errors:ratio_rate5m{service="payment"} > (14.4 * 0.001)
-            and
-            job:http_errors:ratio_rate1h{service="payment"} > (14.4 * 0.001)
-          )
+          sum(rate(http_server_requests_seconds_count{uri="/transfers", status=~"5.."}[5m]))
+            / sum(rate(http_server_requests_seconds_count{uri="/transfers"}[5m]))
+      - record: job:transfer_errors:ratio_rate1h
+        expr: |
+          sum(rate(http_server_requests_seconds_count{uri="/transfers", status=~"5.."}[1h]))
+            / sum(rate(http_server_requests_seconds_count{uri="/transfers"}[1h]))
+      - alert: TransferErrorBudgetFastBurn
+        expr: |
+          job:transfer_errors:ratio_rate5m > (14.4 * 0.001)
+          and
+          job:transfer_errors:ratio_rate1h > (14.4 * 0.001)
         for: 2m
         labels:
           severity: page
         annotations:
-          summary: "Payment service burning 99.9% error budget at 14.4x"
-          runbook_url: "https://runbooks.internal.example/payment/high-error-rate"
+          summary: "Transfer API is burning its 99.9% error budget 14.4 times too fast"
+          runbook_url: "https://runbooks.example.internal/minibank/transfer-errors"
+```
+
+The unit test that proves it fires (excerpt):
+
+```yaml
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{uri="/transfers", status="200"}'
+        values: '0+950x90'
+      - series: 'http_server_requests_seconds_count{uri="/transfers", status="503"}'
+        values: '0+50x90'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: TransferErrorBudgetFastBurn
+        exp_alerts:
+          - exp_labels: { severity: page }
 ```
 
 ## Gotchas
-- **100% SLO targets:** Demanding 100% leaves zero error budget for deployments, maintenance, or hardware failures—use 99.9% or 99.95% unless you have multi-region active-active funding.
-- **IC doing the debugging:** In a major incident, if the Incident Commander also runs `kubectl` commands, nobody tracks the timeline, stakeholder updates, or escalation clocks.
-- **Stale runbooks:** A runbook that references a retired namespace or old CLI flags fails during an incident; verify runbooks during quarterly game days.
+- **100% targets** leave no budget for deploys or hardware failure. Pick a target your dependencies can support.
+- **Counting 4xx as errors** makes the SLO page you when customers mistype an amount.
+- **The Incident Commander debugging:** then nobody tracks time, updates or escalation.
+- **Stale runbooks:** test them in game days; a runbook with a retired namespace fails at 02:00.
 
 ## Production checklist
-- [ ] Every tier-0/tier-1 service has written availability and latency SLIs/SLOs.
-- [ ] Paging alerts use multi-window burn rates and include a valid `runbook_url`.
-- [ ] Incident roles (IC, Ops, Comms, Scribe) and break-glass access rules are documented.
-- [ ] Blameless postmortems happen within 5 business days with tracked action items.
+- [ ] Each tier-0 service (transfers, login, payments) has availability and latency SLOs.
+- [ ] Paging alerts use multi-window burn rates, have a unit test, and carry `runbook_url`.
+- [ ] Incident roles (IC, Ops, Comms, Scribe) are written down.
+- [ ] Blameless postmortems have owners and due dates for actions.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"An SLI measures what users feel, an SLO is the target for it, and the error budget is what's left: 99.9% over 30 days is about 43 minutes. For MiniBank's transfer API, the SLI is the share of non-5xx responses, and I alert on burn rate, not CPU: page when 2% of the budget burns in an hour or 5% in six hours, as the SRE Workbook suggests. Every alert links a runbook that starts with mitigation. The trade-off is effort: SLOs need clean metrics, agreed exclusions and a budget policy people actually follow."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "We alert when error rate > 1%." | "We alert on burn rate with a long and a short window, so we catch fast outages and slow leaks without paging on blips." |
+| "SLO and SLA are the same." | "The SLA is the contract with penalties; the SLO is our stricter internal target, so we act before the SLA is at risk." |
+| "Find the root cause, then fix." | "Mitigate first (rollback, failover), then root-cause in the postmortem." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| What happens when the budget is spent? | The agreed policy applies: freeze risky releases, prioritise reliability work. |
+| How do you choose the target? | From user need and dependency limits; you can't be more available than the database you call. |
+| How do you test an alert? | `promtool test rules` with synthetic series, in CI. |
+
+## Practice: solve it, then explain it
+
+**Problem.** MiniBank's transfer API gets 100,000 valid requests a day. The SLO is 99.9% over 30 days. Yesterday a bad deploy returned 503 on 2% of transfers for 3 hours before rollback.
+1. How big is the monthly budget in requests?
+2. Roughly how much did yesterday use?
+3. Which alert should have fired, and when?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. 30 × 100,000 = 3,000,000 requests; 0.1% = **3,000** failed requests allowed.
+2. 3 hours ≈ 12,500 requests (100,000 ÷ 24 × 3); 2% of that ≈ **250 failures**, about 8% of the budget.
+3. The error ratio 2% is a burn rate of 20 (0.02 ÷ 0.001), above 14.4. The 5-minute window exceeds it at once; the 1-hour ratio passes 1.44% after about 45 minutes (2% × 45/60 = 1.5%). So the **fast-burn page** should have fired within the first hour (plus `for: 2m`). If nobody was paged, check the alert routing and the rule's labels.
+
+**Say it:** "A 2% error rate is burn rate 20; our 14.4 page should have caught it within the hour, which is the gap to fix."
+</details>
 
 ## Check yourself
 
 <Quiz questions={[
   {
-    question: "Why does the Google SRE Workbook recommend checking BOTH a short window (e.g. 5m) and a longer window (e.g. 1h) in a burn-rate alert?",
+    question: "Why check both a 1-hour and a 5-minute window in a burn-rate alert?",
     options: [
-      { label: "It ensures the alert fires quickly on a real outage while resetting promptly once the issue is mitigated, avoiding false pages on brief spikes", description: "The long window filters out transient 1-minute blips, while the short window lets the alert resolve quickly after a fix.", correct: true },
-      { label: "Prometheus cannot evaluate single rate() expressions in alerts", description: "Prometheus evaluates single expressions; dual windows are an alert-quality design." },
-      { label: "It doubles the error budget automatically", description: "Error budget size is fixed by the SLO target." }
+      { label: "The long window proves the burn is significant; the short one lets the alert stop soon after recovery", description: "SRE Workbook guidance: short window about 1/12 of the long window.", correct: true },
+      { label: "Prometheus cannot evaluate a single rate() in an alert", description: "It can; two windows are an alert-quality design." },
+      { label: "It doubles the error budget", description: "The budget is fixed by the SLO target." }
     ]
   },
   {
-    question: "What is the primary job of the Incident Commander (IC) during a SEV1 outage?",
+    question: "A customer sends a transfer with a negative amount and gets 400. How should the availability SLI count it?",
     options: [
-      { label: "Coordinate roles, make mitigation decisions, and keep timelines/escalations moving without getting pulled into hands-on debugging", description: "Separating coordination from hands-on Ops prevents tunnel vision.", correct: true },
-      { label: "Write the root-cause fix and push directly to main", description: "Code fixes happen after mitigation and still follow review/CI." },
-      { label: "Silence all alerts until the database recovers", description: "Silencing alerts hides ongoing impact." }
+      { label: "Not as an error: it is a valid client mistake, not our failure", description: "Usually excluded or counted as good; otherwise the SLO pages on user typos.", correct: true },
+      { label: "As an error, like a 503", description: "That makes the SLI measure customers, not the service." },
+      { label: "As a latency failure", description: "Latency is a separate SLI." }
+    ]
+  },
+  {
+    question: "What is the Incident Commander's main job in a SEV1?",
+    options: [
+      { label: "Coordinate roles and decide on mitigation, without doing hands-on debugging", description: "Separating coordination from hands-on work prevents tunnel vision.", correct: true },
+      { label: "Write the fix and push to main", description: "Fixes follow mitigation and still go through review and CI." },
+      { label: "Silence all alerts until the database recovers", description: "Silencing hides ongoing impact." }
     ]
   }
 ]} />
 
 ## Sources
-- [Google SRE Workbook: Alerting on SLOs](https://sre.google/workbook/alerting-on-slos/)
-- [Google SRE Book: Service Level Objectives](https://sre.google/sre-book/service-level-objectives/)
+- [Google SRE Book: Service Level Objectives](https://sre.google/sre-book/service-level-objectives/) (definitions quoted 2026-12-16)
+- [Google SRE Workbook: Alerting on SLOs](https://sre.google/workbook/alerting-on-slos/) (burn-rate table checked 2026-12-16)
+- [Prometheus Docs: Unit testing for rules](https://prometheus.io/docs/prometheus/latest/configuration/unit_testing_rules/)
 - [learn-devops: Operations & Runbooks (author's notes)](https://github.com/limme-learning/learn-devops/blob/main/docs/09-runbooks.md)

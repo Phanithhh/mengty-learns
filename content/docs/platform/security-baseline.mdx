@@ -1,16 +1,12 @@
 ---
 title: "Platform Security Baseline: Hosts, Clusters, and Exceptions"
-description: Enforce a practical, auditable security baseline across Linux hosts (CIS, SELinux, firewalld, auditd, AIDE) and Kubernetes namespaces (PodSecurity, NetworkPolicy, Kyverno).
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: "A codified security baseline for Linux hosts (CIS, SELinux, firewall, auditd) and Kubernetes namespaces (Pod Security, NetworkPolicy, Kyverno)."
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: note
 type: reference
 level: intermediate
-tags: [security, cis, kubernetes, selinux, kyverno, baseline]
-tested_with:
-  ansible-core: "2.22 (docs)"
-  kubernetes: "1.35.10 (docs)"
-  kyverno: "1.20.0 (docs)"
+tags: [security, cis, kubernetes, selinux, kyverno, baseline, interview]
 cards:
   - q: "Why should CIS benchmark exceptions include an explicit reason and expiry date in code?"
     a: "Time-boxed exceptions prevent temporary waivers from becoming permanent holes; CI or Ansible assertions automatically fail once an exception expires."
@@ -24,6 +20,8 @@ related:
   - foundations/linux-server-hardening
   - foundations/firewall-basics
   - kubernetes/pods-deployments
+  - platform/devsecops-pipeline
+  - career/devops-sre-interview
 sources:
   - title: "Kubernetes Docs: Pod Security Admission"
     url: https://kubernetes.io/docs/concepts/security/pod-security-admission/
@@ -36,7 +34,22 @@ sources:
 ---
 
 ## TL;DR
-A security baseline only holds if it is **codified and enforced automatically**. Harden Linux hosts with CIS controls, SELinux `enforcing`, default-deny `firewalld`, `auditd`, and AIDE; harden Kubernetes namespaces with `PodSecurity: restricted`, default-deny `NetworkPolicy`, and Kyverno admission policies—and track every waiver with an expiry date.
+A baseline only holds if it is **code** and checked automatically, not a checklist.
+Hosts: CIS controls, SELinux enforcing, default-deny firewall, auditd. Namespaces: Pod Security `restricted`, default-deny NetworkPolicy, Kyverno.
+Every exception has an owner, a reason and an **expiry date** that CI enforces.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Security baseline** | A minimum set of security settings every system of a type must have, so that hardening is consistent and auditable | NIST SP 800-53 CM-2 (baseline configuration) |
+| **CIS Benchmark** | A consensus configuration guide for one product (an OS, Kubernetes), so that teams harden to a known standard | Center for Internet Security |
+| **Pod Security Standards** | Three Kubernetes policy levels (Privileged, Baseline, Restricted), so that namespaces can forbid risky Pod settings | kubernetes.io |
+| **NetworkPolicy** | A Kubernetes object that limits which Pods may talk to which, so that a compromised Pod cannot reach everything | kubernetes.io |
+| **Policy as code** | Rules written as versioned code and enforced by a tool (Kyverno, OPA), so that compliance is tested, not assumed | Kyverno docs |
+
+## Example first: MiniBank's ledger namespace
+The `minibank-ledger` namespace enforces `restricted`, so a Pod running as root is rejected at the API server. A default-deny NetworkPolicy allows only DNS, PostgreSQL on 5432 and traffic from the transfer API. A CIS waiver for one VM ("auditd log size") expires on 31 March; on 1 April the Ansible run fails until someone renews or fixes it.
 
 ## Why it exists
 Manual hardening checklists rot within weeks: a developer disables SELinux to debug a socket error, a Pod ships as root, or a temporary firewall port stays open for years. Encoding the baseline into Ansible roles and Kubernetes admission policies turns security posture into a repeatable, testable artifact.
@@ -83,10 +96,10 @@ spec:
 Assert in Ansible that no CIS exception has expired:
 
 ```yaml
-# Fail if a documented CIS waiver has passed its expiry date (not run)
+# Fail if a documented CIS waiver has passed its expiry date (not run; write expires as a quoted "YYYY-MM-DD" string)
 - name: Fail on expired CIS exceptions
   ansible.builtin.assert:
-    that: item.expires > ansible_date_time.date
+    that: item.expires > ansible_facts['date_time']['date']
     fail_msg: "CIS exception {{ item.rule }} expired on {{ item.expires }}."
   loop: "{{ cis_exceptions }}"
 ```
@@ -102,6 +115,37 @@ Assert in Ansible that no CIS exception has expired:
 - [ ] Kubernetes app namespaces enforce `pod-security.kubernetes.io/enforce: restricted` and `default-deny-all` `NetworkPolicy`.
 - [ ] Kyverno blocks `:latest` tags, unsigned images, and Pods without resource limits.
 - [ ] `etcd` encryption at rest uses a KMS provider, and API server audit logs ship to a SIEM.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A security baseline is the minimum configuration every host or namespace must have, written as code and checked automatically. On hosts I apply a CIS role with SELinux enforcing, a default-deny firewall and auditd; on Kubernetes I enforce Pod Security `restricted`, default-deny NetworkPolicies and Kyverno rules. In MiniBank, a root container in the ledger namespace is rejected at admission, and expired waivers fail the pipeline. The cost is friction: some vendor software needs exceptions, so every exception gets an owner and an expiry date."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "We follow CIS." | "CIS is applied by an Ansible role, drift is checked on every run, and waivers expire in code." |
+| "We use NetworkPolicies." | "Default-deny per namespace, then explicit allows, including DNS egress, tested so we know what breaks." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Pod Security `baseline` vs `restricted`? | Baseline blocks known escalations (privileged, host namespaces); restricted also requires non-root, dropped capabilities and a seccomp profile. |
+| Why Kyverno if Pod Security exists? | Pod Security has three fixed levels; Kyverno adds your own rules: signed images, no `:latest`, required labels. |
+| How do you prove the baseline to an auditor? | Scan reports (CIS), policy reports, and the Git history of rules and waivers. |
+
+## Practice: solve it, then explain it
+
+**Problem.** You apply a default-deny NetworkPolicy (Ingress and Egress) to `minibank-ledger`. The ledger Pods now fail at start-up with "could not resolve host postgres.minibank-data.svc". Write the missing policy in words and say what else will break.
+
+<details>
+<summary>Show a model answer</summary>
+
+Egress is blocked, including DNS. Add an egress rule to the `kube-system` CoreDNS Pods on UDP and TCP 53. Then add egress to the PostgreSQL Pods in `minibank-data` on TCP 5432, and an ingress rule from the transfer API Pods on the ledger port. Anything else the Pods call (Vault, OpenTelemetry collector) also needs an explicit egress rule.
+
+**Say it:** "Default-deny broke DNS first; I allow DNS, then each real dependency, and nothing else."
+</details>
 
 ## Check yourself
 
@@ -120,6 +164,14 @@ Assert in Ansible that no CIS exception has expired:
       { label: "To syntax-check the rendered config before overwriting /etc/ssh/sshd_config and restarting sshd", description: "Catching syntax errors before reload prevents locking out SSH access.", correct: true },
       { label: "To automatically generate new SSH host keys", description: "sshd -t only tests configuration syntax and does not generate keys." },
       { label: "To test firewalld port rules", description: "sshd -t validates the SSH daemon configuration file only." }
+    ]
+  },
+  {
+    question: "A CIS waiver in MiniBank's Ansible repo has expires: \"2026-03-31\". What should happen on 2026-04-01?",
+    options: [
+      { label: "The baseline run fails until the waiver is renewed with a reason or the control is fixed", description: "Expiry dates only work if a tool enforces them.", correct: true },
+      { label: "Nothing: waivers are documentation", description: "Then waivers become permanent holes." },
+      { label: "Ansible re-applies the control silently", description: "It could break the system that needed the waiver; a human must decide." }
     ]
   }
 ]} />

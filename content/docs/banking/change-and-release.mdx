@@ -1,6 +1,6 @@
 ---
 title: Change and release in a bank
-description: How code reaches production in a regulated bank - separate environments, reviewed changes, tested and signed off, approved, with a rollback plan - mapped to a CI/CD pipeline.
+description: How code reaches production in a bank (separate environments, tested and signed-off changes, approval, rollback plan), mapped to a CI/CD pipeline.
 updated: "2026-12-16"
 verified: "2026-12-16"
 kind: note
@@ -19,7 +19,7 @@ related:
   - spring/flyway-migrations
   - ci-cd/pipeline-anatomy
 sources:
-  - title: "NBC Technology Risk Management Guidelines 2026 (mirror)"
+  - title: "NBC Technology and Cyber Risk Management Guidelines, January 2026 (copy on Open Development Cambodia; no nbc.gov.kh link found, retrieved 2026-12-16)"
     url: https://data.opendevelopmentcambodia.net/en/dataset/27b09d99-2577-49e7-a47e-ce2298c0c445/resource/befeafa2-8e1a-4eab-8ff3-b2c56237d8e0/download/national_bank_of_cambodia_tcrmg_2026.pdf
   - title: "Jenkins: Pipeline"
     url: https://www.jenkins.io/doc/book/pipeline/
@@ -35,8 +35,21 @@ A good pipeline produces that evidence automatically.
   "What to prepare as the developer",
 ]} />
 
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Change management** | A process that analyses, tests, approves and records every production change, so that changes don't cause unplanned outages | NBC TCRMG 3.6 |
+| **Release management** | The controlled process of moving code from development and test to production, so that only verified, authorized code is deployed | NBC TCRMG 3.7.0 |
+| **Segregation of duties** | A rule that splits work between people, so that no one person can develop, build and move code between environments alone | NBC TCRMG 3.7.2 |
+| **Rollback plan** | A written way back to the previous version, so that a failed change can be undone quickly | NBC TCRMG 3.6.6 |
+| **UAT** (user acceptance testing) | Testing by business users before release, so that the change does what they asked for | Common industry usage |
+
+## Example first
+You fix a rounding bug in fee calculation on Monday. In a startup it would be live in an hour. In a bank: a change ticket with impact ("fee job, statements"), CI test reports, UAT sign-off from the fees team, approval by the change board, a database backup and a written rollback, then the Thursday release window. Your pipeline can produce most of that evidence for you.
+
 ## Why it matters
-Coming from a startup, "merge and deploy" feels normal. In a bank, NBC's TCRMG (January 2026) expects change-management controls (clauses 3.6.3–3.6.6 and 3.7.1–3.7.3). Knowing why saves frustration and shows maturity in interviews.
+Coming from a startup, "merge and deploy" feels normal. In a bank, NBC's Technology and Cyber Risk Management Guidelines (TCRMG, January 2026) expect change-management and release controls (clauses 3.6.3–3.6.6 and 3.7.1–3.7.3). Knowing why saves frustration and shows maturity in interviews.
 
 ## Mental model
 Every release answers: **what** changed, **who** reviewed and approved it, **how** it was tested, and **how** to undo it.
@@ -49,9 +62,9 @@ Every release answers: **what** changed, **who** reviewed and approved it, **how
 | 3.6.4 Tests documented, user sign-off | CI test reports; UAT sign-off attached to the ticket |
 | 3.6.5 Approval before production | Protected deploy job needing an approver |
 | 3.6.6 Backup and rollback plan | Database backup step; previous image kept; written rollback |
-| 3.7.1 Separate environments | Dev → test/UAT → production, separate credentials |
-| 3.7.2 Segregation of duties | Author can't approve own merge or deploy |
-| 3.7.3 Code traceability | Image tagged with commit; release notes link reviews |
+| 3.7.1 Separate development, testing, staging and production | Dev → test/UAT → staging → production, separate credentials |
+| 3.7.2 No one person can develop, compile and move code between environments | Author can't approve own merge or deploy; the pipeline, not a person, promotes the build |
+| 3.7.3 Traceability and integrity of code moved between environments | Image tagged with commit and signed; release notes link reviews |
 
 **A pipeline shape** (any CI tool; Jenkins is common in banks):
 
@@ -83,13 +96,66 @@ Every release answers: **what** changed, **who** reviewed and approved it, **how
   "Small, backward-compatible changes make all of it easier.",
 ]} />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Change management in a bank means every production change has an impact analysis, documented tests with user sign-off, an approval by someone else, a backup and a rollback plan; NBC's guidelines list these. It exists because one bad deploy can stop payments for a whole country's customers. In practice I make the pipeline produce the evidence: test reports, an image tagged with the commit, a protected deploy job that needs an approver, and Flyway migrations that work with both old and new code. The cost is slower releases, so I keep changes small and backward-compatible."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Rollback means deploy the old image." | "The old image, yes, but a migration often needs a forward fix; the plan says which." |
+| "Approvals slow us down." | "The pipeline gathers the evidence, so approval is a quick review, not a meeting." |
+| "Hotfixes skip the process." | "Hotfixes use an emergency path with review and an approval record after the fact." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do you make a schema change safe to roll back? | Expand and contract: add first, deploy code that works with both, remove later. |
+| Who approves? | Someone with delegated authority who isn't the author (TCRMG 3.6.5, 3.7.2). |
+| Is a config change a change? | Yes: limits and thresholds follow the same path, often with [maker-checker](/docs/banking/maker-checker). |
+
+## Practice: solve it, then explain it
+
+**Problem.** A release renames column `fee` to `fee_amount` with one Flyway migration and deploys the new app at the same time. The new app has a bug, and the team rolls back to the old image.
+1. What breaks after the rollback?
+2. How should the change have been planned?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. The old image still reads `fee`, which no longer exists, so the fee job fails. The rollback didn't undo the schema.
+2. Expand and contract: release 1 adds `fee_amount` and writes both columns; release 2 reads `fee_amount`; release 3 drops `fee`. Each step can roll back on its own. The rollback plan in the ticket states this.
+
+**Say it:** "A rename in one step makes rollback impossible. I expand, migrate, then contract, so every release works with the schema before and after it."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
     question: "A developer has rights to merge and deploy their own change to production with no one else involved. Which control is missing?",
     options: [
       { label: "Segregation of duties", description: "Someone else must review and approve.", correct: true },
-      { label: "Separate environments", description: "That is about dev, test and production being apart." }
+      { label: "Separate environments", description: "That is about dev, test and production being apart." },
+      { label: "A rollback plan", description: "Needed too, but it doesn't stop one person acting alone." }
+    ]
+  },
+  {
+    question: "Which pipeline evidence best answers 'which code is running in production?'",
+    options: [
+      { label: "An image tagged with the commit, linked to its review and tests", description: "That is traceability (TCRMG 3.7.3).", correct: true },
+      { label: "The 'latest' tag", description: "It changes over time, so it proves nothing." },
+      { label: "A message in the team chat", description: "Not structured or reliable evidence." }
+    ]
+  },
+  {
+    question: "Before a release, what must exist according to TCRMG 3.6.6?",
+    options: [
+      { label: "A backup of affected systems and a rollback plan", description: "So a failed change can be undone.", correct: true },
+      { label: "A penetration test", description: "That is a yearly requirement (4.13.5), not per change." },
+      { label: "Customer approval", description: "User sign-off on tests is in 3.6.4; customers don't approve releases." }
     ]
   }
 ]} />

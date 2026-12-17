@@ -1,15 +1,14 @@
 ---
 title: Prometheus & Grafana Cheatsheet
 description: Essential PromQL queries, metric types (Counter, Gauge, Histogram), cardinality traps, relabeling order, and SLO burn-rate alerting.
-updated: "2026-11-27"
-verified: "2026-11-27"
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: cheatsheet
 type: reference
 level: intermediate
 tags: [prometheus, grafana, promql, observability, alerting]
 tested_with:
-  prometheus: "3.16.0 (docs)"
-  grafana: "13.3.2 (docs)"
+  prometheus: "3.17.0 (promtool check rules and test rules, prom/prometheus:v3.17.0)"
 cards:
   - q: "Why should you write `sum(rate(http_requests_total[5m]))` instead of `rate(sum(http_requests_total)[5m:])`?"
     a: "Applying rate() before sum() handles counter resets per series; summing counters first hides individual pod restarts and breaks rate calculation."
@@ -35,7 +34,9 @@ sources:
 ---
 
 ## TL;DR
-Prometheus **pulls** `/metrics` endpoints and stores time series keyed by metric name plus label set. Use **Counters** with `rate()`, **Histograms** with `histogram_quantile()`, keep label cardinality bounded (never user IDs or raw paths), and always compute `rate()` *before* `sum()`.
+Prometheus **pulls** `/metrics` and stores time series keyed by name plus labels. Use **Counters** with `rate()` and **Histograms** with `histogram_quantile()`.
+Apply `rate()` *before* `sum()`, and keep labels bounded (never account numbers or raw paths).
+Running example: MiniBank's transfer API, scraped from Spring Boot Actuator as `http_server_requests_seconds`.
 
 ## Metric types & PromQL
 
@@ -59,7 +60,7 @@ histogram_quantile(
 
 # Detect missing targets or silent metric disappearance
 up == 0
-absent(up{job="payment-service"})
+absent(up{job="minibank-transfer-api"})
 ```
 
 <Tip>
@@ -83,6 +84,22 @@ scrape_configs:
         action: drop
         regex: "go_gc_duration_seconds.*"
 ```
+
+## MiniBank: a tested recording rule
+
+Error ratio of the transfer endpoint, precomputed every evaluation. `promtool check rules` passed on Prometheus 3.17.0; the full SLO alert and its unit test are in [SLOs and runbooks](/docs/platform/slo-and-runbooks).
+
+```yaml
+groups:
+  - name: transfer-slo
+    rules:
+      - record: job:transfer_errors:ratio_rate5m
+        expr: |
+          sum(rate(http_server_requests_seconds_count{uri="/transfers", status=~"5.."}[5m]))
+            / sum(rate(http_server_requests_seconds_count{uri="/transfers"}[5m]))
+```
+
+`uri` is the route template (`/transfers`), not the raw path, so the label stays bounded.
 
 ## Gotchas
 - **High-cardinality labels:** Putting `user_id`, `request_id`, or unnormalized paths (`/users/12345` instead of `/users/:id`) into labels multiplies time series exponentially and OOMs Prometheus.
@@ -112,6 +129,14 @@ scrape_configs:
       { label: "metric_relabel_configs", description: "metric_relabel_configs runs after the scrape and before ingestion into the TSDB.", correct: true },
       { label: "relabel_configs", description: "relabel_configs runs before scraping on target discovery metadata, not scraped metric names." },
       { label: "remote_write", description: "remote_write forwards samples to long-term storage after ingestion." }
+    ]
+  },
+  {
+    question: "A developer adds an account_number label to the transfer counter to debug one customer. What is the risk?",
+    options: [
+      { label: "One new time series per account: memory grows until Prometheus is OOM-killed, and account numbers leak into a tool with broad read access", description: "Unbounded labels are the classic cardinality failure; per-customer detail belongs in logs or traces.", correct: true },
+      { label: "None: labels are free", description: "Every unique label set is a separate series held in memory." },
+      { label: "PromQL cannot filter by that label", description: "It can; the problem is cost and data exposure, not query syntax." }
     ]
   }
 ]} />

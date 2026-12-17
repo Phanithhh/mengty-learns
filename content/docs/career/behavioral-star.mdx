@@ -5,7 +5,7 @@ kind: note
 type: how-to
 level: beginner
 tags: [career, interviews, behavioural, star]
-updated: "2026-11-28"
+updated: "2026-12-17"
 status: stable
 cards:
   - q: "What are the four parts of a STAR answer?"
@@ -21,6 +21,7 @@ related:
   - career/interview-loop
   - leadership/communication-and-listening
   - process/incident-management
+  - java/money-with-bigdecimal
 sources:
   - title: "Tech Interview Handbook: Behavioural Interview"
     url: https://www.techinterviewhandbook.org/behavioral-interview/
@@ -87,7 +88,7 @@ Question: "Tell me about a time you disagreed with a teammate."
 - **Situation:** We were adding pagination to the orders API. A teammate wanted offset pagination because it was faster to ship.
 - **Task:** I owned the API contract, and the client team was waiting to start.
 - **Action:** I wrote a one-page comparison of both designs. I ran a small test that showed offset pagination returning duplicate rows when new orders arrived during a page walk. I proposed cursor pagination with a two-day estimate and asked the teammate to review the test before we met.
-- **Result:** We shipped cursor pagination. The client team did not have to handle duplicate rows, and the same cursor later supported filtering by status.
+- **Result:** We shipped cursor pagination in the two days I estimated. The client team had logged three duplicate-row bugs on the orders list the month before; the month after, they logged none. The same cursor later supported filtering by status.
 - **Reflection:** I would bring the test to the teammate before the meeting. We spent the first half of the discussion on opinions that the test could have settled in five minutes.
 
 Notice what the answer does not do. It does not call the teammate wrong. It does not hide the disagreement. It shows a repeatable way to turn a debate into evidence.
@@ -99,8 +100,24 @@ Notice what the answer does not do. It does not call the teammate wrong. It does
 | Situation | A long history of the project | Two sentences that explain the stakes |
 | Task | "We had to fix it" | "I owned the API contract" |
 | Action | "We decided to use cursors" | "I wrote the comparison, ran the test, and proposed the design" |
-| Result | "It worked out" | "We shipped cursors; duplicates disappeared for the client team" |
+| Result | "It worked out" | "We shipped in two days; duplicate-row bugs went from three a month to none" |
 | Reflection | "It was a good learning experience" | "I would bring evidence before the meeting next time" |
+
+### Weak vs strong: one full bank answer
+
+Question: "Tell me about a time you found a problem in code that handles money."
+
+<Callout title="Weak answer">
+"We had a bug in the fee calculation at my company. Some fees were wrong. We looked into it and fixed it, and then everything was fine. I learned that testing is important."
+</Callout>
+
+Why it is weak: "we" hides your part, there is no number, no action you can examine, and the reflection is filler.
+
+<Callout title="Strong answer (about 90 seconds)">
+"**Situation:** at my last job we built an internal tool that calculated transfer fees for a partner report. Finance said the monthly total was a few dollars off. **Task:** I owned the fee module, so I took the ticket. **Action:** I wrote a test that replayed one month of fee inputs. It showed the code used `double` and rounded each fee at the end of the month, not per transaction as the fee policy said. I changed the amounts to `BigDecimal`, rounded each fee half-up to cents, and added tests for 0.005 cases. Before the release I ran old and new code side by side on three months of data and sent finance the differences. **Result:** the next monthly report matched finance to the cent, and the replay test now runs in CI. **Reflection:** I would ask finance for the written rounding rule before writing the first line, not after the first mismatch."
+</Callout>
+
+Why it is strong: one clear owner ("I"), a mechanism you can ask about (`double`, rounding per item), evidence (replay test, side-by-side run), a measured result and a specific change for next time. If your real story is smaller, keep it small; an honest small story beats an inflated one.
 
 ## 5. When the interviewer pushes
 
@@ -135,6 +152,21 @@ Notice what the answer does not do. It does not call the teammate wrong. It does
 - **Too much situation.** If the setup takes a minute, you have less time for the part that matters.
 - **A fake reflection.** "I learned communication is important" is filler. Name a specific change you would make.
 
+## Practice: solve it, then explain it
+
+**Problem.** Rewrite this weak answer to "Tell me about a deadline you nearly missed" as STAR plus a reflection. Speak it aloud in under two minutes, then reveal the model.
+
+> "We had a big release for the mobile app and the deadline was tight. Everyone worked hard and we released on time. It was stressful but we did it as a team."
+
+<details>
+<summary>Show a model answer</summary>
+
+"**Situation:** two weeks before a mobile banking release, QA found that the new bill-payment screen failed for accounts with more than 50 saved billers. **Task:** I owned the bill-payment API. **Action:** I measured the call: it loaded every biller with one query each, an N+1 problem. I replaced it with one paged query, told the product owner on day one that the 'favourites' sort would slip to the next release, and asked QA to retest the biggest test account each morning. **Result:** we released on the planned date; the slowest test account went from about 9 seconds to under 1 second on that screen, and favourites shipped two weeks later. **Reflection:** I would add a test with a large account to the API from the start, so a data-size problem shows up in week one, not in the last two weeks."
+
+What changed: "I" for actions, a cause you can discuss, a scope trade-off told early, numbers, and a specific reflection. Use your own numbers; never invent them in a real interview.
+
+</details>
+
 ## Key takeaways
 
 <KeyTakeaways
@@ -163,6 +195,14 @@ Notice what the answer does not do. It does not call the teammate wrong. It does
       { label: "I would share the failing test before the meeting next time", description: "Names a specific change tied to the story.", correct: true },
       { label: "I learned that communication is important", description: "Generic and not connected to any action." },
       { label: "Nothing, it went perfectly", description: "Claims no learning and gives the interviewer nothing to explore." }
+    ]
+  },
+  {
+    question: "Which Result line gives the interviewer evidence?",
+    options: [
+      { label: "The monthly fee report matched finance to the cent, and the replay test now runs in CI", description: "A measurable outcome plus a lasting change.", correct: true },
+      { label: "The team was really happy with the fix", description: "A feeling, not a change anyone can check." },
+      { label: "We fixed the bug", description: "It restates the task as done; there is no measure or effect." }
     ]
   }
 ]} />

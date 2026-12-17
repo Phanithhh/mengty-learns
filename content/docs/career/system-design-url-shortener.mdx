@@ -1,176 +1,238 @@
 ---
 title: "System design for a URL shortener"
-description: "Apply the 45‑minute framework to a concrete short‑link service."
+description: "Apply the 45-minute framework to a bank's short-link service for SMS: estimates shown as calculations, and why guessable codes matter more than scale."
 kind: concept
 type: explanation
 level: advanced
-tags: [career, interviews, system-design, url-shortener]
-updated: "2026-11-28"
+tags: [career, interviews, system-design, url-shortener, banking]
+updated: "2026-12-16"
 status: stable
+tested_with:
+  java: "25 (javac only, snippets not run)"
 cards:
   - q: "What is the first thing to clarify in a URL shortener design interview?"
-    a: "Whether the links are public or internal, and if access control or analytics are required."
-  - q: "Why is a read‑through cache essential for a URL shortener?"
-    a: "Redirects are overwhelmingly read‑heavy; a cache in front of the lookup store keeps latency low."
+    a: "Who uses the links and what they point to: public marketing pages, or pages tied to one customer's data."
+  - q: "A bank has 15 million live links with 7-character base62 codes. Roughly how many hits does a bot get from 1 million random guesses?"
+    a: "About 4: 15,000,000 ÷ 62^7 (≈ 3.5 trillion) ≈ 1 in 235,000 per guess."
+  - q: "Why does a short link in a bank SMS open the app or a login page, not the data itself?"
+    a: "A link can be forwarded, guessed or leaked; login makes the link useless to anyone but the customer."
   - q: "What is the biggest risk when one short code receives most of the traffic?"
-    a: "A hot key can overwhelm a single cache shard; request coalescing or local caches mitigate it."
-  - q: "How much storage do you need for 100 M links kept for 5 years?"
-    a: "About 90 TB at 500 bytes per record; replication multiplies this by the number of replicas."
+    a: "A hot key can overload one cache shard or database row; a small local cache or request coalescing helps."
 related:
   - career/system-design-framework
   - career/back-of-envelope
   - architecture/caching-redis
-  - architecture/database-partitioning
+  - security/rate-limiting
+  - security/threat-modeling
 sources:
+  - title: "Java SE 25 API: SecureRandom"
+    url: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/security/SecureRandom.html
   - title: "The System Design Primer"
     url: https://github.com/donnemartin/system-design-primer
   - title: "Designing Data-Intensive Applications"
     url: https://dataintensive.net/
-  - title: "Google SRE Book"
-    url: https://sre.google/sre-book/table-of-contents/
 ---
 
 ## TL;DR
 
-A URL shortener is read‑heavy, so the design must optimise for fast look‑ups and cache hit rates. Clarify scope, estimate scale, sketch a simple request path, go deep on the cache‑hot‑key problem, and close with risks.
+Design a bank's short-link service for SMS with the 45-minute framework. The estimate shows the load is small, so the hard part is not scale.
+It is **security**: codes must be unguessable, links expire, and a link opens a login, never the data.
 
 ## You will learn
 
 <YouWillLearn
   items={[
-    "Apply the 5‑phase framework to a concrete short‑link problem",
-    "Choose a cache strategy and mitigate hot‑key risk",
-    "Close with clear risks and monitoring metrics",
+    "Apply the 5-phase framework to a concrete short-link problem",
+    "Show estimates as calculations and let them pick the hard part",
+    "Size a code so it can't be guessed, and close with risks",
   ]}
 />
 
-## 1. The 45‑minute framework applied
+## 1. The 45-minute framework applied
 
 <Flow
   id="career-url-shortener-clock"
-  title="45‑minute URL shortener design"
+  title="45-minute short-link design"
   nodes={[
     { id: 'clarify', label: 'Clarify', subtitle: 'Scope and limits', icon: 'user', category: 'client', rank: 0, order: 0 },
-    { id: 'estimate', label: 'Estimate', subtitle: 'Scale and storage', icon: 'service', category: 'service', rank: 1, order: 0 },
+    { id: 'estimate', label: 'Estimate', subtitle: 'Load and key space', icon: 'service', category: 'service', rank: 1, order: 0 },
     { id: 'sketch', label: 'Sketch', subtitle: 'Request path', icon: 'interface', category: 'abstraction', rank: 2, order: 0 },
-    { id: 'deep', label: 'Deep dive', subtitle: 'Cache hot‑key', icon: 'db', category: 'data', rank: 3, order: 0 },
+    { id: 'deep', label: 'Deep dive', subtitle: 'Guessable codes', icon: 'db', category: 'data', rank: 3, order: 0 },
     { id: 'wrap', label: 'Wrap-up', subtitle: 'Risks and next steps', icon: 'pod', category: 'concrete', rank: 4, order: 0 },
   ]}
   steps={[
-    { edge: 'clarify->estimate', title: 'Turn scope into numbers', text: 'Users per day, read‑write ratio, link retention.' },
-    { edge: 'estimate->sketch', title: 'Let the numbers drive the design', text: 'A single DB works at low scale; caches and sharding appear when QPS grows.' },
-    { edge: 'sketch->deep', title: 'Pick the hard part', text: 'Cache hot‑key is the most common failure mode for short codes.' },
+    { edge: 'clarify->estimate', title: 'Turn scope into numbers', text: 'Links per day, campaign bursts, clicks, expiry and retention.' },
+    { edge: 'estimate->sketch', title: 'Let the numbers drive the design', text: 'At tens of requests per second, one database and no distributed cache is enough.' },
+    { edge: 'sketch->deep', title: 'Pick the hard part', text: 'The key-space calculation shows short codes are guessable; that is the risk.' },
     { edge: 'deep->wrap', title: 'Close with risks', text: 'Name the failure modes, metrics you would watch, and the next step.' },
   ]}
 />
 
 | Minutes | Phase | Output |
 |---|---|---|
-| 0-5 | Clarify | Functional vs non‑functional requirements |
-| 5-10 | Estimate | QPS, storage, key‑space calculations |
+| 0-5 | Clarify | Functional vs non-functional requirements |
+| 5-10 | Estimate | Requests per second, storage, key-space calculations |
 | 10-20 | Sketch | API contract, data model, box diagram |
-| 20-35 | Deep dive | Cache strategy and hot‑key mitigation |
-| 35-45 | Wrap‑up | Risks, monitoring, next step |
+| 20-35 | Deep dive | Unguessable codes, expiry, abuse limits |
+| 35-45 | Wrap-up | Risks, monitoring, next step |
 
 ## 2. Clarify the problem
 
-| Functional | Non‑functional |
-|---|---|
-| Create a short link | Low‑latency redirect (≤ 100 ms) |
-| Redirect a short link | High availability (≥ 99.9 %) |
-| Track click counts | Durable storage |
-| Expire old links | Predictable cost model |
+The prompt: **"Our bank sends SMS with links: e-statements, payment requests and promotions. Design the short-link service."**
 
-Set the scope early: “We only need public short links; analytics and access‑control can wait for a later phase.”
+| Functional | Non-functional |
+|---|---|
+| Create a short link for a target page | A code can't be guessed |
+| Redirect a short code | Links expire |
+| Expire or revoke a link | Redirect is fast enough to feel instant |
+| Count clicks per campaign | Every link creation is audited |
+
+Questions that change the design:
+
+- Does a link ever show customer data without login? (The safe answer: no. It opens the app or a login page.)
+- Which domain? (The bank's own domain, so customers can learn to check it.)
+- How long does a link live, and how long do we keep the record?
 
 ## 3. Estimate the scale
 
-Assume the same baseline as the back‑of‑envelope example:
+**Assumptions (interview inputs, not real bank data):**
 
-- 100 M new links per day.
-- 10 : 1 read‑to‑write ratio.
-- 500 bytes per record.
-- 5‑year retention.
+- 500,000 links created per day.
+- A promotion can send 400,000 SMS in one hour; 30% of those are clicked in that hour.
+- Links expire after 30 days; the record is kept 90 days for audit.
+- About 500 bytes per record.
 
-Results:
+**Calculations:**
 
-- **Writes/s:** ≈ 1,200
-- **Reads/s:** ≈ 11,600
-- **Peak (3×):** ≈ 3,500 writes / 35,000 reads
-- **Storage:** ≈ 90 TB
-- **Key space:** 7 base62 characters ≈ 3.5 T keys – more than enough.
+| Quantity | Calculation | Result |
+|---|---|---|
+| Average writes | 500,000 ÷ 86,400 s | ≈ 6 per second |
+| Campaign writes | 400,000 ÷ 3,600 s | ≈ 111 per second |
+| Campaign clicks | 400,000 × 0.30 ÷ 3,600 s | ≈ 33 per second |
+| Rows kept | 500,000 × 90 days | 45,000,000 |
+| Storage | 45,000,000 × 500 B | ≈ 22.5 GB, before indexes |
+| Live links at one time | 500,000 × 30 days | 15,000,000 |
 
-The conclusion: reads dominate, so a read‑through cache is the first optimisation.
+**What the numbers decide:** this load fits one relational database with a replica; a distributed cache is not justified yet. The interesting number is the last one, which feeds the key-space check below.
 
-## 4. Sketch the high‑level design
+If the interviewer wants the "big tech" version (100 million links a day), the same method gives about 1,200 writes per second and 90 TB over five years; see [back-of-envelope estimates](/docs/career/back-of-envelope). Then caching and partitioning become the deep dive.
 
-A minimal box diagram:
+## 4. Sketch the high-level design
 
 ```
-Client → API Gateway → Service (lookup) → Cache → Data Store
-                                   ↑               |
-                                   └─ redirect ────┘
+SMS sender → Link service (create) → Database
+Customer taps link → Link service (resolve) → 302 redirect → App or login page
 ```
 
-Write a small TypeScript API contract to make the design concrete:
+A small Java contract makes the design concrete:
 
-```ts
-interface CreateLinkRequest {
-  url: string;
-  expiresAt?: string;
-}
+```java title="ShortLinkService.java"
+import java.time.Instant;
+import java.util.Optional;
 
-interface CreateLinkResponse {
-  code: string;
-  shortUrl: string;
-}
+public interface ShortLinkService {
+    record CreateLink(String targetPath, String campaign, Instant expiresAt) {}
 
-interface LinkService {
-  create(input: CreateLinkRequest): Promise<CreateLinkResponse>;
-  resolve(code: string): Promise<string | null>;
+    record CreatedLink(String code, String shortUrl) {}
+
+    CreatedLink create(CreateLink request);
+
+    Optional<String> resolve(String code);
 }
 ```
 
-The contract forces you to decide what is synchronous (the API call) and what can be async (writes to the data store).
+`resolve` returns empty for an unknown, expired or revoked code, and the caller shows the same "link expired" page for all three, so an attacker can't tell which codes once existed. `targetPath` is a path inside the bank's own site, not any URL, so the service can't be used to redirect to a phishing page.
 
-## 5. Deep dive: cache hot‑key
+## 5. Deep dive: can someone guess a code?
 
-A hot key occurs when one short code receives a disproportionate share of reads. Mitigations:
+**The calculation.** Base62 has 62 characters (0–9, A–Z, a–z).
 
-- **Local cache** on the edge node (e.g. LRU of the top 100 codes).
-- **Request coalescing** so many concurrent requests for the same key generate a single backend request.
-- **Consistent hashing** with virtual nodes so the hot key is not always on the same shard.
-- **Monitor** the miss rate per shard and alert when it exceeds a threshold.
+| Code length | Possible codes | Chance one guess hits one of 15,000,000 live links | Hits from 1,000,000 guesses |
+|---|---|---|---|
+| 7 | 62^7 ≈ 3.5 × 10^12 | 15,000,000 ÷ 3.5 × 10^12 ≈ 1 in 235,000 | ≈ 4 |
+| 22 | 62^22 ≈ 2.7 × 10^39 (more than 2^128) | ≈ 5.6 × 10^-33 | effectively 0 |
+
+Seven characters are enough to avoid collisions, but not enough to stop guessing when links point to customer pages. Mitigations, in order:
+
+1. **The link opens a login, never the data.** A guessed link is then worthless.
+2. **Random, not sequential, codes**, from `SecureRandom`, long enough for the data behind them.
+3. **Expiry and revocation**, checked on every resolve.
+4. **Rate limits on resolve** per IP, and an alert on many unknown codes.
+
+```java title="LinkCodes.java"
+import java.security.SecureRandom;
+
+public final class LinkCodes {
+    private static final String ALPHABET =
+            "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    private LinkCodes() {}
+
+    public static String next(int length) {
+        StringBuilder code = new StringBuilder(length);
+        for (int i = 0; i < length; i++) {
+            code.append(ALPHABET.charAt(RANDOM.nextInt(ALPHABET.length())));
+        }
+        return code.toString();
+    }
+}
+```
+
+The `UNIQUE` constraint on the code column still catches the rare collision; on a duplicate, generate a new code and retry.
+
+**Hot key.** A promotion link clicked 33 times a second is not hot for one database. If it grows, cache resolved codes in the service's memory for a short time; revocation must then clear that cache or wait for the short expiry.
 
 ## 6. Close with risks
 
-- Cache miss rate spikes under traffic spikes.
-- Data‑store write amplification if every redirect updates a hit counter.
-- Key‑generation collisions if the key space is too small.
+- **Guessing and scraping:** watch the rate of unknown codes per IP.
+- **Phishing look-alikes:** attackers send fake SMS with similar domains; the bank's own domain and customer education matter more than code.
+- **Click counting:** updating a counter row on every click makes one hot row; write click events to a log or queue and count later.
+
+## Practice: solve it, then explain it
+
+**Problem.** Marketing asks for 6-character codes so the SMS stays short. Using the same 15,000,000 live links, calculate the risk and give your answer.
+
+<details>
+<summary>Show a model answer</summary>
+
+**Calculation:** 62^6 ≈ 5.7 × 10^10 possible codes. 15,000,000 ÷ 5.7 × 10^10 ≈ 1 in 3,800 per guess. A bot making 1,000,000 guesses finds about 260 live links.
+
+**Answer:** "For promotion links that open a public page, 6 characters are fine with a rate limit. For links tied to a customer, like an e-statement, I'd keep them long and random, and the link would open a login anyway. I can give marketing two link types: short for public pages, long for anything personal."
+
+</details>
 
 ## Check yourself
 
 <Quiz questions={[
   {
-    question: "A URL shortener gets 35 K reads/s at peak. Should you add a cache?",
+    question: "The estimate gives about 33 clicks per second at campaign peak. Should you add a distributed cache?",
     options: [
-      { label: "Yes, reads dominate the workload", description: "A cache will lower latency and take load off the store.", correct: true },
-      { label: "No, every service needs a database only", description: "Adding a cache without a need adds operational cost.", correct: false },
-      { label: "Yes, because the interviewer expects a cache", description: "Design decisions must be driven by the numbers, not expectations.", correct: false }
+      { label: "No, one database handles this; revisit if a load test or real traffic says otherwise", description: "Complexity should follow the numbers.", correct: true },
+      { label: "Yes, every URL shortener needs a cache", description: "That is true at the big-tech scale, not at tens of requests per second." },
+      { label: "Yes, because the interviewer expects a cache", description: "Design decisions must be driven by the numbers, not expectations." }
     ]
   },
   {
-    question: "What is the biggest risk when one short code gets most of the traffic?",
+    question: "Why must an e-statement link open a login page instead of the statement?",
     options: [
-      { label: "Cache hot‑key overwrites a single shard", description: "Can increase latency and may cause cascading failures.", correct: true },
-      { label: "The API gateway will time out", description: "The gateway is built to handle hot keys.", correct: false },
-      { label: "The short‑code generator will run out of entropy", description: "Seven base62 characters give 3.5 T keys – more than enough.", correct: false }
+      { label: "Links can be guessed, forwarded or leaked; login ties access to the customer", description: "Defence in depth: the code is not the only protection.", correct: true },
+      { label: "Statements are too big to send through a redirect", description: "Size is not the issue; access control is." },
+      { label: "Login pages load faster", description: "Speed has nothing to do with it." }
+    ]
+  },
+  {
+    question: "Why use SecureRandom codes instead of an increasing counter in base62?",
+    options: [
+      { label: "Counter codes are predictable: knowing one code reveals its neighbours", description: "Predictable codes let anyone walk through other customers' links.", correct: true },
+      { label: "A counter runs out of codes sooner", description: "Both have the same number of possible codes for a given length." },
+      { label: "SecureRandom codes are shorter", description: "Length is your choice in both cases." }
     ]
   }
 ]} />
 
 ## Sources
 
+- [Java SE 25 API: SecureRandom](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/security/SecureRandom.html)
 - [The System Design Primer](https://github.com/donnemartin/system-design-primer)
 - [Designing Data-Intensive Applications](https://dataintensive.net/)
-- [Google SRE Book](https://sre.google/sre-book/table-of-contents/)

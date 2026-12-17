@@ -1,26 +1,29 @@
 ---
-title: "SRE interview: on‑call workflow"
-description: "A 45‑minute walkthrough of an SRE on‑call shift, from alert to improvement."
+title: "SRE interview: SLOs and the on-call workflow"
+description: "SLIs, SLOs and error budgets, then an on-call shift from alert to improvement: two topics SRE and DevOps interviews often check."
 kind: note
 type: how-to
 level: intermediate
 tags: [career, interviews, sre, on-call]
-updated: "2026-11-28"
+updated: "2026-12-17"
 status: stable
 cards:
+  - q: "SLI vs SLO vs SLA?"
+    a: "SLI: a measure of service (for example, share of successful requests). SLO: the target for that measure. SLA: a contract with consequences if SLOs are missed."
+  - q: "How much downtime does a 99.9% availability SLO allow in 30 days?"
+    a: "0.1% of 43,200 minutes, about 43 minutes. That allowance is the error budget."
   - q: "What is the first thing you do when an alert fires?"
     a: "Acknowledge the alert and verify it is not a false positive."
-  - q: "Why is triage important before incident response?"
-    a: "Triage decides whether the issue is a symptom or the root cause, which shapes the response effort."
   - q: "What should a post‑mortem include?"
     a: "A timeline, the root cause, the mitigation, the action items, and the metric that will confirm the fix."
-  - q: "How do you prevent the same alert from firing repeatedly?"
-    a: "Add a suppress window, adjust thresholds, or refactor the metric so it is more stable."
 related:
   - career/think-aloud
+  - platform/slo-and-runbooks
   - platform/prometheus-grafana
   - process/incident-management
 sources:
+  - title: "Google SRE Book: Service Level Objectives (ch. 4)"
+    url: https://sre.google/sre-book/service-level-objectives/
   - title: "Google SRE Book: Being On-Call"
     url: https://sre.google/sre-book/being-on-call/
   - title: "Google SRE Book: Managing Incidents"
@@ -31,7 +34,8 @@ sources:
 
 ## TL;DR
 
-An SRE on‑call shift follows a clear cycle: acknowledge, triage, respond, review, and improve. The cycle teaches you to distinguish symptoms from root causes and to turn incidents into permanent improvements.
+Know **SLI, SLO, SLA and error budget**, with the arithmetic: 99.9% over 30 days ≈ 43 minutes.
+Then walk an on-call shift: acknowledge, triage, mitigate, review, improve. Mitigate first; find the root cause after.
 
 ## You will learn
 
@@ -43,7 +47,26 @@ An SRE on‑call shift follows a clear cycle: acknowledge, triage, respond, revi
   ]}
 />
 
-## 1. The five phases
+## 1. SLI, SLO, SLA and the error budget
+
+These terms come up in most SRE interviews. Definitions follow the Google SRE Book, chapter 4:
+
+| Term | Meaning | Bank example |
+|---|---|---|
+| **SLI** (service level indicator) | A carefully defined, measured number about the level of service | Share of transfer API requests that succeed in under 1 s |
+| **SLO** (service level objective) | A target value or range for an SLI | 99.9% of transfer requests succeed in under 1 s, over 30 days |
+| **SLA** (service level agreement) | A contract with users that says what happens if SLOs are met or missed | A partner contract with penalties; often looser than the internal SLO |
+| **Error budget** | The rate at which the SLO may be missed | 0.1% of requests or minutes in the window |
+
+**Worked calculation** for a 99.9% availability SLO over 30 days:
+
+- Minutes in 30 days: 30 × 24 × 60 = 43,200.
+- Allowed bad minutes: 43,200 × (1 − 0.999) = 43.2, so about 43 minutes.
+- For 99.99%: 43,200 × 0.0001 ≈ 4.3 minutes.
+
+**How the budget is used:** while budget remains, the team can ship changes; when it is spent, the team slows releases and works on reliability. Each extra "nine" costs much more, so pick the SLO users actually need. See [SLOs and runbooks](/docs/platform/slo-and-runbooks).
+
+## 2. The five phases of an on-call shift
 
 <Flow
   id="career-sre-oncall-flow"
@@ -71,13 +94,13 @@ An SRE on‑call shift follows a clear cycle: acknowledge, triage, respond, revi
 | 30-40 | Post‑mortem | Write the timeline, root cause, action items |
 | 40-45 | Improve | Schedule the change; verify the fix with a test |
 
-## 2. Alert
+## 3. Alert
 
 - Read the alert payload: service, metric, severity, time.
 - Confirm it is not a known false positive (check the runbook).
 - If the metric is noisy, note the noise and move to triage quickly.
 
-## 3. Triage
+## 4. Triage
 
 Ask two questions:
 
@@ -86,13 +109,13 @@ Ask two questions:
 
 If it is a symptom, the fastest safe fix may be enough. If it is a root cause, you need to investigate before applying a lasting fix.
 
-## 4. Response
+## 5. Response
 
-- Apply the mitigation that restores the SLA with the least risk.
+- Mitigate first: restore service with the least risky step (often a rollback), then look for the root cause.
 - Communicate the status to stakeholders (engineering, product, support).
 - If the fix takes longer than 10 minutes, escalate to on‑call lead.
 
-## 5. Post‑mortem
+## 6. Post‑mortem
 
 Write the **BLUF** (Bottom Line Up Front):
 
@@ -102,7 +125,7 @@ Write the **BLUF** (Bottom Line Up Front):
 - **What will we do?** – action items with owners and due dates.
 - **How will we know it is fixed?** – a metric or test that confirms the fix.
 
-## 6. Improve
+## 7. Improve
 
 Translate the action items into real changes:
 
@@ -110,6 +133,32 @@ Translate the action items into real changes:
 - **Runbook:** add a step for next time.
 - **Code/config:** refactor the problematic component.
 - **Review:** add the change to the next deployment pipeline.
+
+## Say it in an interview
+
+<Callout title="What is an error budget? (30 seconds)">
+"An error budget is the amount of unreliability an SLO allows, for example 0.1% of minutes in 30 days for a 99.9% SLO, about 43 minutes. It exists so that reliability and release speed are traded with a number, not opinions. For a transfer API I would measure successful requests under one second and let releases spend the budget. The trade-off: a tight SLO slows change, and the SLI must reflect what customers notice, not what is easy to measure."
+</Callout>
+
+| Junior answer | Mid-level answer |
+|---|---|
+| "We aim for 100% uptime." | "100% is the wrong target. I pick an SLO users need and spend the rest as error budget." |
+| "SLA and SLO are the same." | "The SLO is our internal target; the SLA is the contract with consequences, usually looser." |
+
+## Practice: solve it, then explain it
+
+**Problem.** Your transfer API has a 99.9% success SLO over 30 days and handles 3,000,000 requests in that window. On day 10, a bad deploy fails 2,400 requests. How much error budget is left, and what do you do?
+
+<details>
+<summary>Show a model answer</summary>
+
+- Budget: 3,000,000 × 0.001 = 3,000 failed requests allowed.
+- Used: 2,400, so 600 remain (20% of the budget) with 20 days to go.
+- Action: slow risky releases, add a canary or a smoke test for the failure that got through, and write a blameless post-mortem with owners and dates.
+
+**Say it:** "One deploy spent 80% of the monthly budget, so for the rest of the month we hold risky changes and fix the gap in our release checks, not blame the person."
+
+</details>
 
 ## Check yourself
 
@@ -129,11 +178,20 @@ Translate the action items into real changes:
       { label: "A detailed timeline of events", description: "Useful for understanding what happened, but not enough on its own.", correct: false },
       { label: "The root cause statement", description: "Necessary, but without an action item it stays theoretical.", correct: false }
     ]
+  },
+  {
+    question: "A service has a 99.9% availability SLO over 30 days. About how much downtime does that allow?",
+    options: [
+      { label: "About 43 minutes", description: "43,200 minutes × 0.001 = 43.2.", correct: true },
+      { label: "About 4 minutes", description: "That is 99.99%." },
+      { label: "About 7 hours", description: "That is roughly 99%: 43,200 × 0.01 = 432 minutes." }
+    ]
   }
 ]} />
 
 ## Sources
 
+- [Google SRE Book: Service Level Objectives (ch. 4)](https://sre.google/sre-book/service-level-objectives/)
 - [Google SRE Book: Being On-Call](https://sre.google/sre-book/being-on-call/)
 - [Google SRE Book: Managing Incidents](https://sre.google/sre-book/managing-incidents/)
 - [AWS Well-Architected Framework: Reliability](https://docs.aws.amazon.com/wellarchitected/latest/framework/reliability.html)

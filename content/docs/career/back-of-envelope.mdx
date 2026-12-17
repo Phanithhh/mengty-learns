@@ -5,7 +5,7 @@ kind: note
 type: how-to
 level: intermediate
 tags: [career, interviews, system-design, estimation]
-updated: "2026-11-28"
+updated: "2026-12-17"
 status: stable
 cards:
   - q: "What is the first step in a back-of-envelope estimate?"
@@ -122,7 +122,28 @@ The conclusion: reads dominate, so a read-through cache in front of the lookup s
 
 The conclusion: a single service and a single database can handle this load. The log volume is the first thing that needs a retention policy.
 
-## 6. Keep the arithmetic honest
+## 6. Worked example: a bank transfer service
+
+Interview assumptions, not real bank data:
+
+- 1,000,000 active mobile users, 2 transfers each per day.
+- Busiest hour = 10 × average (payday evening).
+- Each transfer writes 5 rows (transfer, 2 ledger, outbox, audit) and updates 2 balances.
+- About 1 KB stored per transfer; keep 10 years.
+
+| Quantity | Calculation | Result |
+|---|---|---|
+| Average rate | 2,000,000 ÷ 86,400 | ≈ 23 per second |
+| Peak rate | 23 × 10 | ≈ 230 per second |
+| Row writes at peak | 230 × 7 | ≈ 1,600 per second |
+| Storage per year | 2,000,000 × 1 KB × 365 | ≈ 730 GB |
+| One hot merchant (5% of peak), 20 ms lock each | 230 × 0.05 × 0.020 s | row locked ≈ 23% of the time |
+
+The conclusion: the total rate is not the problem; one busy account is. At 50 credits per second the same 20 ms lock gives 50 × 0.020 = 1.0, so that row would be locked all the time. The design needs a plan for hot accounts (batching or sub-accounts) and date-based partitioning for 10 years of history. The full design is in the [system design framework](/docs/career/system-design-framework).
+
+Here a "busy fraction" is arrivals per second × seconds each one holds the lock. Near 1.0, requests queue; aim well below it.
+
+## 7. Keep the arithmetic honest
 
 - **Write the units.** Mixing per-day and per-second numbers is the most common error.
 - **Use 86,400 seconds per day.** It is close enough and easy to remember.
@@ -130,7 +151,7 @@ The conclusion: a single service and a single database can handle this load. The
 - **Round before you multiply.** 86,400 is about 100,000 for a quick check, then refine.
 - **Separate bytes and bits.** Storage is bytes; network links are often bits per second.
 
-## 7. Assumptions sheet
+## 8. Assumptions sheet
 
 <Template
   title="Estimate assumptions"
@@ -143,6 +164,25 @@ The conclusion: a single service and a single database can handle this load. The
 - **Forgetting replication.** Three replicas means three times the storage and three times the write work.
 - **Ignoring indexes.** The index can be a large fraction of the data size.
 - **Skipping the peak.** A design that survives the average can still fall over on launch day.
+
+## Practice: solve it, then explain it
+
+**Problem.** A bank produces a monthly PDF statement for 2,000,000 accounts in a 4-hour night window. Assume each PDF is 200 KB and takes 50 ms of CPU to render. Estimate the rate, the CPU cores needed, and the storage per month. Write the assumptions and units, then check the model.
+
+<details>
+<summary>Show a model answer</summary>
+
+| Quantity | Calculation | Result |
+|---|---|---|
+| Window | 4 h × 3,600 s | 14,400 s |
+| Rate | 2,000,000 ÷ 14,400 s | ≈ 139 statements per second |
+| CPU busy | 139 × 0.050 s | ≈ 7 cores fully busy |
+| Storage per month | 2,000,000 × 200 KB | ≈ 400 GB |
+| Storage per year | 400 GB × 12 | ≈ 4.8 TB |
+
+**Say it:** "About 140 statements a second needs roughly 7 busy cores, so I'd run around 10 workers for headroom and retries. The job must be restartable: each statement has a unique key (account and month), so a rerun skips finished ones. Storage grows about 5 TB a year, so I'd put PDFs in object storage, not in the database."
+
+</details>
 
 ## Key takeaways
 
@@ -172,6 +212,14 @@ The conclusion: a single service and a single database can handle this load. The
       { label: "Systems must handle the busiest hour, not the average", description: "Capacity sized for the average will fail at peak.", correct: true },
       { label: "It makes the estimate look more precise", description: "The peak factor is about safety, not presentation." },
       { label: "It converts bytes to bits", description: "That is a unit conversion, not a peak factor." }
+    ]
+  },
+  {
+    question: "A merchant account gets 40 credits per second, and each holds the row lock for 20 ms. What does that tell you?",
+    options: [
+      { label: "The row is busy about 80% of the time (40 × 0.020), so it is close to queueing", description: "Arrivals × hold time gives the busy fraction; near 1.0 requests wait.", correct: true },
+      { label: "Nothing: 40 per second is a tiny load for a database", description: "The total load is small, but all of it hits one row." },
+      { label: "The database needs sharding", description: "Sharding doesn't split one row; batching or sub-accounts do." }
     ]
   }
 ]} />

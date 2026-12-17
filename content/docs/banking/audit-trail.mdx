@@ -26,7 +26,7 @@ related:
 sources:
   - title: "OWASP Logging Cheat Sheet"
     url: https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html
-  - title: "NBC Technology Risk Management Guidelines 2026 (mirror)"
+  - title: "NBC Technology and Cyber Risk Management Guidelines, January 2026 (copy on Open Development Cambodia; no nbc.gov.kh link found, retrieved 2026-12-16)"
     url: https://data.opendevelopmentcambodia.net/en/dataset/27b09d99-2577-49e7-a47e-ce2298c0c445/resource/befeafa2-8e1a-4eab-8ff3-b2c56237d8e0/download/national_bank_of_cambodia_tcrmg_2026.pdf
 ---
 
@@ -40,8 +40,20 @@ Make the store **append-only**, keep clocks in sync, send copies to a central lo
   "How to make the log tamper-resistant",
 ]} />
 
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Audit trail** | A chronological record of security-relevant actions, kept as evidence, so that anyone can later show who did what and when | OWASP Logging Cheat Sheet |
+| **Audit event** | One audit-trail record holding when, who (actor), what (action), which object (target) and outcome, so that a single action can be traced | OWASP Logging Cheat Sheet |
+| **Append-only store** | A store that accepts inserts but refuses updates and deletes, so that history can't be rewritten | PostgreSQL triggers and grants |
+| **WORM storage** (write once, read many) | Storage that blocks changes for a retention period, so that even an administrator can't alter old records | Common industry usage |
+
+## Example first
+A customer's daily limit went from 2,000.00 to 20,000.00 last Tuesday, and that night 19,500.00 left the account. The investigator asks: who requested it, who approved it, from which session, and did anyone try before and get refused? Only an audit trail with refusals can answer.
+
 ## Why it matters
-Auditors, investigators and regulators ask "who changed this limit?" and "who tried to access this account?" NBC's TCRMG (January 2026) asks for log contents, protection, central collection, time sync and retention of at least three years (clauses 4.10.5–4.10.10). See [regulation for developers](/docs/banking/regulation-for-developers).
+Auditors, investigators and regulators ask "who changed this limit?" and "who tried to access this account?" NBC's **Technology and Cyber Risk Management Guidelines** (TCRMG, January 2026) ask for synced clocks, protected logs, defined contents and central collection (clauses 4.10.5–4.10.8). Clause 4.10.10 asks that user-activity audit logs for critical systems are kept **at least three years**. See [regulation for developers](/docs/banking/regulation-for-developers).
 
 ## Mental model
 Application logs help engineers debug and may be sampled or rotated. The audit trail is **evidence**: complete, structured and unchangeable.
@@ -63,7 +75,7 @@ CREATE TABLE audit_event (
 
 **Auditing a refusal** after the transfer transaction rolled back (`TransferUseCase`, deliberately not transactional):
 
-```java
+```java title="TransferUseCase.java (excerpt)"
 public TransferReceipt execute(TransferCommand cmd, Caller caller) {
     try {
         return transfers.transfer(cmd, caller);
@@ -96,13 +108,66 @@ Tests: `refusedTransferChangesNothingButLeavesAnAuditRecord` sees `REJECTED:insu
   "Never log secrets.",
 ]} />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"An audit trail is evidence of who did what, to which object, when, and with what outcome, including refusals. Regulators and investigators need it, and refusals reveal attacks. In MiniBank successful transfers write the audit row in the same transaction, and refusals are written by a non-transactional use case in their own transaction, because the transfer has rolled back; the table is append-only by trigger and grants. The cost is storage and care: never log secrets, and copy events to a central store because a database owner can still truncate."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "We log every request." | "Structured audit events with ids and outcomes; whole requests leak tokens and personal data." |
+| "We audit successful actions." | "Refusals too, written outside the failing transaction." |
+| "The table is append-only." | "Plus a separate central copy, synced clocks and a retention rule (TCRMG 4.10.10: at least three years for critical systems)." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Audit log vs application log? | Application logs help debugging and may be sampled or rotated; the audit trail is complete evidence. |
+| How do you prove nobody edited it? | Append-only trigger and grants, a central copy, and optionally hash-chaining each record to the previous one. |
+| What about personal data? | Store ids, not names or full numbers; mask what you must keep. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A login service logs `INFO login ok user=dara password=*** otp=482913 token=eyJ...`. Failed logins aren't logged. Audit rows are written inside the same `@Transactional` method as the limit change.
+1. Find three problems.
+2. Fix each.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. The OTP and the token are secrets in a log. Failed logins are invisible, so brute force can't be seen. A refused limit change rolls back its own audit row.
+2. Log only the user id, outcome and a request id; never OTPs, tokens or passwords (see [passwords](/docs/security/passwords)). Audit failures as `REJECTED`. Write refusal audits in a separate transaction, from a non-transactional caller.
+
+**Say it:** "Audit events are ids and outcomes, never secrets; refusals count; and the refusal record must survive the rollback."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
     question: "The audit insert is inside the @Transactional transfer method, and the transfer is refused. What is stored?",
     options: [
       { label: "Nothing: the rollback removes the audit row too", description: "Write refusals outside the failing transaction.", correct: true },
-      { label: "A REJECTED record", description: "Only if it is written in a separate transaction." }
+      { label: "A REJECTED record", description: "Only if it is written in a separate transaction." },
+      { label: "A SUCCESS record", description: "Nothing commits from a rolled-back transaction." }
+    ]
+  },
+  {
+    question: "Which field must never appear in an audit record?",
+    options: [
+      { label: "The OTP the user typed", description: "It is a secret; log the outcome of the check instead.", correct: true },
+      { label: "The actor's user id", description: "That is the 'who' and is required." },
+      { label: "The target account id", description: "That is the 'which object' and is required." }
+    ]
+  },
+  {
+    question: "Why ship audit events to a separate central store, if the table is already append-only?",
+    options: [
+      { label: "The database owner can still TRUNCATE or drop the table", description: "A copy outside the database's control survives that.", correct: true },
+      { label: "To make queries faster", description: "Speed isn't the reason; evidence is." },
+      { label: "Because triggers don't work in PostgreSQL", description: "They do; the trigger blocked an UPDATE in our test." }
     ]
   }
 ]} />

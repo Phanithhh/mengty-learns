@@ -1,14 +1,12 @@
 ---
 title: "VPN & Private Access: WireGuard, Split-Horizon DNS & Zero Trust"
-description: Why network reachability is not authorization—how to combine WireGuard or IPsec VPNs, split-horizon DNS, bastions, and per-app OIDC without creating a flat internal trust zone.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: "Reachability is not authorization: WireGuard or IPsec for the network, split-horizon DNS, bastions, and per-app OIDC on top."
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: note
 type: explanation
 level: intermediate
-tags: [vpn, wireguard, dns, bastion, zero-trust, networking]
-tested_with:
-  wireguard: "kernel 6.x / wg-quick (docs)"
+tags: [vpn, wireguard, dns, bastion, zero-trust, networking, interview]
 cards:
   - q: "Why is 'network reachability is not authorization' the core rule of private access?"
     a: "A VPN only answers whether packets can reach an IP; every internal application still needs OIDC/RBAC at the gateway and default-deny NetworkPolicies so one VPN credential cannot browse everything."
@@ -22,6 +20,7 @@ related:
   - foundations/networking-basics
   - foundations/firewall-basics
   - security/oauth21-oidc-pkce
+  - career/devops-sre-interview
 sources:
   - title: "WireGuard Docs: Quick Start & Conceptual Overview"
     url: https://www.wireguard.com/quickstart/
@@ -34,7 +33,21 @@ sources:
 ---
 
 ## TL;DR
-**Network reachability is not authorization.** Use a VPN (WireGuard or IKEv2) to shrink who can *attempt* a connection, then enforce **OIDC + group claims** at the internal gateway and **short-lived SSH certs** on bastions. Always configure **split-horizon DNS** and keep an **out-of-band** admin path so a bad VPN change never locks you out.
+**Network reachability is not authorization.** A VPN only decides who can *try* to connect.
+Every internal app still checks **OIDC and group claims**; admins use **short-lived SSH certificates** through a bastion.
+Set up **split-horizon DNS**, and keep an **out-of-band** path so a bad VPN change cannot lock you out.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **VPN** | An encrypted tunnel that extends a private network to remote devices, so that they can reach internal addresses | NIST SP 800-77 Rev. 1 (IPsec) |
+| **Zero trust** | A security model that grants access per request based on identity and device, not network location, so that being "inside" gives no implicit trust | NIST SP 800-207 |
+| **Split-horizon DNS** | A DNS setup that answers the same name differently for internal and external clients, so that internal names stay private | General DNS practice |
+| **Bastion (jump host)** | A hardened host that is the only SSH entry into a private network, so that admin access is logged and controlled in one place | OpenSSH `ProxyJump` docs |
+
+## Example first: MiniBank's back office
+A support agent connects to the VPN from a managed laptop. The VPN lets the laptop reach `backoffice.internal.minibank`, but the back-office app still asks for SSO and checks the `support-agents` group; the agent cannot open the treasury dashboard on the same network. A DBA who needs a database host gets a 1-hour SSH certificate from Vault and goes through the bastion, where the session is recorded.
 
 ## Why it exists
 A classic flat-network VPN lets any connected laptop reach every internal dashboard, database, and Kubernetes API. Zero-trust private access treats the VPN as network hygiene only: per-device keys tied to your IdP lifecycle, split-tunnel routes, and per-app authentication.
@@ -91,6 +104,40 @@ Host 10.30.*
 - [ ] Bastion uses `ProxyJump` (no SSH agent forwarding), MFA, and session recording.
 - [ ] Automated check verifies internal LoadBalancers retain RFC1918 private IPs after chart upgrades.
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A VPN controls who can reach the private network, but reachability is not authorization. Each internal app still authenticates the user with OIDC and checks groups, and admin access goes through a bastion with short-lived SSH certificates and session recording. In MiniBank, a support agent on the VPN can open the back office but not the treasury dashboard. The trade-off is more moving parts, split DNS, device keys, an IdP dependency, so I keep an out-of-band admin path in case the VPN itself breaks."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Internal apps are behind the VPN, so they're safe." | "The VPN shrinks the attack surface; every app still authenticates and authorizes, as NIST SP 800-207 describes." |
+| "We SSH with keys." | "Short-lived certificates from Vault, `ProxyJump` without agent forwarding, MFA and recorded sessions." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Split tunnel or full tunnel? | Split by default (only internal CIDRs); full tunnel only when policy requires inspecting all traffic. |
+| How do you offboard a leaver fast? | Disable the IdP account: SSO fails, the device key is revoked, and SSH certificates expire on their own. |
+| Why not a public certificate for internal names? | Certificate Transparency logs publish the names; use an internal CA. |
+
+## Practice: solve it, then explain it
+
+**Problem.** After a MiniBank laptop is stolen, the security team finds the VPN config gave access to every internal subnet, and the Grafana and Kibana instances had no login because "they're internal". List four fixes in priority order.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Revoke that device's VPN key and the user's sessions now; rotate any credentials cached on the laptop.
+2. Put SSO (OIDC with group checks) in front of Grafana and Kibana: logs can contain customer data.
+3. Narrow `AllowedIPs` and firewall rules per group: support agents reach only back-office subnets.
+4. Tie VPN keys to the device and the IdP lifecycle, with short expiry, so the next lost laptop matters less.
+
+**Say it:** "The VPN was treated as the only lock; I added a lock on each door and made the VPN key short-lived."
+</details>
+
 ## Check yourself
 
 <Quiz questions={[
@@ -108,6 +155,14 @@ Host 10.30.*
       { label: "ProxyJump tunnels the SSH connection end-to-end without exposing your local SSH agent socket on the bastion host", description: "With agent forwarding, a compromised bastion could use your forwarded agent to authenticate elsewhere.", correct: true },
       { label: "ProxyJump disables host key checking automatically", description: "ProxyJump preserves StrictHostKeyChecking for the target host." },
       { label: "ProxyJump works without TCP connectivity to the bastion", description: "ProxyJump still connects through the bastion over SSH." }
+    ]
+  },
+  {
+    question: "A user on MiniBank's VPN can open the treasury dashboard, which only treasury staff should see. Which fix follows zero trust?",
+    options: [
+      { label: "Make the dashboard check OIDC group membership on every request", description: "Access is decided per request by identity, not by network location (NIST SP 800-207).", correct: true },
+      { label: "Tell users not to open it", description: "A policy without enforcement is not a control." },
+      { label: "Move the dashboard to another VPN subnet only", description: "Network segmentation helps, but anyone routed there still gets in without app-level checks." }
     ]
   }
 ]} />

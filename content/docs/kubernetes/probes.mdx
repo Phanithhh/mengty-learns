@@ -1,27 +1,30 @@
 ---
 title: "Kubernetes Probes: Liveness, Readiness, Startup"
-description: How livenessProbe, readinessProbe, and startupProbe differ, what each failure triggers, and how failing readiness removes a Pod from EndpointSlices.
-updated: "2026-11-26"
-verified: "2026-11-26"
+description: How liveness, readiness and startup probes differ, what each failure triggers, and how to point them at Spring Boot Actuator health groups.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: concept
 type: explanation
 level: intermediate
-tags: [kubernetes, probes, readiness, liveness, endpointslices]
+tags: [kubernetes, probes, readiness, liveness, endpointslices, spring, interview]
 tested_with:
-  kubernetes: "1.36 (docs)"
+  kubernetes: "1.37 (docs)"
+  spring-boot: "4.2.0 (docs; MiniBank config)"
 cards:
   - q: "What does kubelet do when a container's readinessProbe fails?"
-    a: "It keeps the container running and marks the Pod Ready=False, so the EndpointSlice removes the Pod's IP and the Service stops sending it traffic."
+    a: "It keeps the container running and marks the Pod Ready=False. The EndpointSlice marks it not ready, so the Service stops sending it traffic."
   - q: "What does kubelet do when a container's livenessProbe fails?"
     a: "It kills and restarts the container (incrementing RESTARTS and potentially hitting CrashLoopBackOff)."
   - q: "When should you add a startupProbe?"
     a: "For slow-starting apps (such as JVM or large model loaders) so livenessProbe and readinessProbe do not kill or fail the container before startup finishes."
-  - q: "Why should a readinessProbe usually avoid checking external shared databases on every tick?"
-    a: "If the database blips, every Pod fails readiness at once, removing all endpoints and causing a total outage instead of serving cached/degraded responses."
+  - q: "Which Spring Boot endpoints do liveness and readiness probes call?"
+    a: "/actuator/health/liveness and /actuator/health/readiness. Boot enables them on Kubernetes, or with management.endpoint.health.probes.enabled=true."
 related:
   - kubernetes/service-routing
   - kubernetes/pods-deployments
   - kubernetes/kubectl-apply
+  - spring/connection-pool
+  - career/devops-sre-interview
 sources:
   - title: "Kubernetes Docs: Liveness, Readiness, and Startup Probes"
     url: https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/
@@ -29,10 +32,49 @@ sources:
     url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/
   - title: "Kubernetes Docs: EndpointSlices"
     url: https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/
+  - title: "Spring Boot Docs: Kubernetes probes"
+    url: https://docs.spring.io/spring-boot/reference/actuator/endpoints.html#actuator.endpoints.kubernetes-probes
 ---
 
 ## TL;DR
-**Readiness** controls *traffic* (failure removes the Pod from `EndpointSlices` without restarting it), **liveness** controls *restarts* (failure kills a deadlocked container), and **startup** protects *slow boots* by delaying liveness and readiness until the first success.
+**Readiness** controls traffic: a failure stops traffic but keeps the container. **Liveness** controls restarts: a failure kills the container. **Startup** holds both back until a slow app (a JVM) has started.
+In Spring Boot, point them at `/actuator/health/readiness` and `/actuator/health/liveness`, and keep liveness free of database checks.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Probe** | A periodic check that the kubelet runs on a container (HTTP, TCP, gRPC or exec), so that Kubernetes knows its state | Kubernetes docs, Probes |
+| **Liveness probe** | A probe whose failure makes the kubelet restart the container, so that a stuck process recovers | Kubernetes docs, Probes |
+| **Readiness probe** | A probe whose failure marks the Pod not ready, so that Services stop sending it traffic without restarting it | Kubernetes docs, Probes |
+| **Startup probe** | A probe that disables the other two until it first succeeds, so that slow starters are not killed while booting | Kubernetes docs, Probes |
+| **Availability state** | Spring Boot's record of `LivenessState` (CORRECT/BROKEN) and `ReadinessState` (ACCEPTING/REFUSING_TRAFFIC), so that the app can tell probes what it can do | Spring Boot docs, Application availability |
+
+## Example: MiniBank on Actuator
+MiniBank sets `management.endpoint.health.probes.enabled: true` in `application.yml`, which adds two health groups. Spring Boot turns them on by itself when it detects Kubernetes.
+
+```yaml title="minibank container spec (excerpt, not run)"
+startupProbe:
+  httpGet: { path: /actuator/health/liveness, port: 8080 }
+  periodSeconds: 5
+  failureThreshold: 24          # up to 120 s for JVM start and Flyway
+readinessProbe:
+  httpGet: { path: /actuator/health/readiness, port: 8080 }
+  periodSeconds: 5
+  failureThreshold: 2
+livenessProbe:
+  httpGet: { path: /actuator/health/liveness, port: 8080 }
+  periodSeconds: 10
+  failureThreshold: 3
+```
+
+| Moment | Liveness | Readiness |
+|---|---|---|
+| JVM starting, Flyway running | Not checked (startup probe) | Not checked |
+| App started | `UP` (CORRECT) | `UP` (ACCEPTING_TRAFFIC) |
+| `SIGTERM`, graceful shutdown | `UP` | `OUT_OF_SERVICE` (REFUSING_TRAFFIC) |
+
+By default neither group includes the database. That is deliberate: if PostgreSQL blips, you don't want every Pod restarted.
 
 ## Intent
 <Intent>
@@ -67,13 +109,13 @@ A **startupProbe** is waiting for a chef to finish preheating the oven before op
   steps={[
     { edge: 'kubelet->pod', title: 'kubelet probes /readyz', text: 'kubelet sends an HTTP GET /readyz request to Pod B every periodSeconds.', label: '/readyz' },
     { edge: 'pod->kubelet', title: 'Pod B returns 503', text: 'Pod B fails the check; kubelet marks Pod B Ready=False (container keeps running).', kind: 'error', label: '503' },
-    { edge: 'kubelet->ep', title: 'Remove IP from EndpointSlice', text: 'Control plane updates the EndpointSlice to exclude Pod B from ready addresses.', label: 'Remove IP' },
-    { edge: 'ep->svc', title: 'Service skips Pod B', text: 'kube-proxy updates node rules so Service traffic routes only to remaining Ready Pods.', kind: 'response', label: 'No traffic' },
+    { edge: 'kubelet->ep', title: 'Mark endpoint not ready', text: 'The kubelet reports Ready=False; the EndpointSlice controller marks Pod B ready=false.', label: 'ready=false' },
+    { edge: 'ep->svc', title: 'Service skips Pod B', text: 'kube-proxy updates node rules so Service traffic goes only to Ready Pods.', label: 'No traffic' },
   ]}
 />
 
 ## Code
-Minimal Deployment probe configuration for an HTTP service (such as `labs/docker-multistage-next` serving `/healthz`):
+The same pattern for a Node service (such as `labs/docker-multistage-next` serving `/healthz`):
 
 ```yaml
 # Partial Pod container spec (not run against a cluster)
@@ -103,7 +145,7 @@ containers:
 ```
 
 ## When you DON'T need this
-- **Non-Kubernetes platforms:** Static sites on Cloudflare Workers/Pages, Docker Compose (`HEALTHCHECK`), or serverless functions don't use Kubernetes probes or `EndpointSlices`.
+- **Non-Kubernetes platforms:** Cloudflare Workers (this site), serverless functions and plain Docker Compose (which uses `HEALTHCHECK`) don't use Kubernetes probes.
 - **Kubernetes `Job` / `CronJob` batch Pods:** Batch jobs run to completion and exit; they don't serve Service traffic and shouldn't have `readinessProbe` or `livenessProbe`.
 - **Cost / complexity trade-off:** Probes cost almost nothing in CPU (a lightweight `/healthz` handler returning `200 OK` takes microseconds), but poorly tuned timeouts (`timeoutSeconds: 1` on a GC-pausing app) or DB-coupled liveness probes can cause self-inflicted outages. Keep `/healthz` cheap and local to the process.
 
@@ -163,12 +205,48 @@ containers:
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Readiness decides traffic, liveness decides restarts, and startup protects slow boots. A failed readiness probe removes the Pod from the Service but keeps it running; a failed liveness probe makes the kubelet restart the container. In MiniBank they call Spring Boot's `/actuator/health/readiness` and `/liveness` groups, with a startup probe for JVM start and Flyway. The trade-off: probes can cause outages. A database check in liveness turns a 5-second DB blip into a restart storm, so liveness only checks the process itself."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Liveness checks that the app and DB are up." | "Liveness checks only the process. External checks belong, carefully, in readiness, or nowhere." |
+| "I set `initialDelaySeconds: 120` for the JVM." | "I use a startup probe, so a fast start is ready quickly and a slow one isn't killed." |
+| "Readiness is for startup." | "Also for shutdown: Spring sets REFUSING_TRAFFIC on SIGTERM, so the Pod leaves the endpoints while it drains." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| What causes CrashLoopBackOff from probes? | Liveness failing again and again, often too tight a timeout or a startup that's slower than the probe allows. |
+| Should readiness include the database? | Only if a Pod truly can't serve anything without it, and remember all Pods share that DB, so all may go unready at once. |
+| What does a GC pause do to probes? | A long pause can miss `timeoutSeconds`; keep timeouts above normal pauses and set heap correctly. |
+
+## Practice: solve it, then explain it
+
+**Problem.** At 09:00 the shared PostgreSQL fails over and is unavailable for 20 seconds. All 6 MiniBank Pods restart, then go into CrashLoopBackOff for 4 minutes, because each restart runs Flyway and the JVM warm-up. The liveness probe is `/actuator/health` with `failureThreshold: 2`, `periodSeconds: 5`.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. `/actuator/health` includes the `db` indicator, so a DB outage fails **liveness** in about 10 s and the kubelet restarts every Pod. A restart can't fix the database.
+2. Point liveness at `/actuator/health/liveness` (no DB). Use `/actuator/health/readiness` for readiness.
+3. Add a startup probe sized for JVM start plus Flyway, so restarts don't loop.
+4. Let the connection pool retry; the app recovers when the DB returns, without a restart.
+
+**Say it:** "The liveness probe checked an external dependency, so a DB failover became a fleet-wide restart. Liveness should only answer 'is this process broken?'."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
     question: "A Pod's readinessProbe fails 3 times, while its livenessProbe continues to pass. What happens?",
     options: [
-      { label: "The container keeps running, Ready becomes False, and the Pod IP is removed from the Service's EndpointSlice", description: "Readiness failures stop new Service traffic without killing the container.", correct: true },
+      { label: "The container keeps running, Ready becomes False, and the EndpointSlice marks the Pod not ready", description: "Readiness failures stop new Service traffic without killing the container.", correct: true },
       { label: "kubelet immediately kills and restarts the container", description: "Only livenessProbe (or startupProbe) failures restart a container." },
       { label: "The Deployment deletes the Pod permanently", description: "Deployments do not delete unready Pods; they keep them running so they can recover." }
     ]
@@ -180,10 +258,19 @@ containers:
       { label: "kubelet cannot run HTTP probes on ports other than 80", description: "kubelet probes any configured container port." },
       { label: "livenessProbe only supports TCP sockets", description: "livenessProbe supports HTTP GET, gRPC, TCP, and exec." }
     ]
+  },
+  {
+    question: "A MiniBank Pod gets SIGTERM during a rollout. What does /actuator/health/readiness return while it drains?",
+    options: [
+      { label: "OUT_OF_SERVICE (REFUSING_TRAFFIC), so it leaves the Service endpoints", description: "Spring Boot changes readiness on shutdown; liveness stays UP.", correct: true },
+      { label: "DOWN on liveness, so the kubelet restarts it", description: "A restart during shutdown would cut requests; liveness stays UP." },
+      { label: "Nothing changes until the JVM exits", description: "Spring publishes a readiness change at the start of shutdown." }
+    ]
   }
 ]} />
 
 ## Sources
+- [Spring Boot Docs: Kubernetes probes](https://docs.spring.io/spring-boot/reference/actuator/endpoints.html#actuator.endpoints.kubernetes-probes)
 - [Kubernetes Docs: Liveness, Readiness, and Startup Probes](https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/)
 - [Kubernetes Docs: Configure Liveness, Readiness and Startup Probes](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/)
 - [Kubernetes Docs: EndpointSlices](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/)

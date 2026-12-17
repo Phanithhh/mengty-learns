@@ -9,7 +9,7 @@ level: intermediate
 tags: [banking, api, idempotency, retries, interview]
 tested_with:
   spring-boot: "4.2.0"
-  postgresql: "18 (postgres:18-alpine)"
+  postgresql: "18.7 (postgres:18-alpine)"
 cards:
   - q: "Why does a payment API need an idempotency key?"
     a: "When a response is lost, the client must retry. The key lets the server recognise the retry and return the first result instead of paying again."
@@ -34,14 +34,23 @@ sources:
 The client sends `Idempotency-Key: <uuid>` with each payment. The server stores the key with the result; a repeat **returns the first result** instead of paying again.
 Store a **hash of the request** to catch a key reused for something else, and let a **UNIQUE constraint** settle races.
 
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Idempotent request** | A request whose intended effect is the same whether it is sent once or many times, so that a client can retry it safely | RFC 9110, section 9.2.2 |
+| **Idempotency key** | A unique value the client sends with a non-idempotent request, so that the server can recognise retries of the same intent | IETF draft `Idempotency-Key` header (-09, Nov 2026) |
+| **Request fingerprint** (hash) | A hash of the request's meaningful fields, stored with the key, so that the server can detect a key reused for a different request | IETF draft |
+| **Replay** | The server's answer to a retry: the stored result of the first request, with no new side effect | IETF draft |
+
+## Example first: one tap, two payments
+The app sends "pay 25.00". The server pays and replies, but the reply is lost on a weak mobile network. The app can't know whether it worked. Without a key, retrying pays twice; not retrying may mean it never paid.
+`POST` is not idempotent by HTTP rules (RFC 9110), so the API must add it.
+
 ## Intent
 <Intent>
 Let clients retry after a timeout without ever paying twice.
 </Intent>
-
-## Problem
-The app sends "pay 25.00". The server pays and replies, but the reply is lost on a weak mobile network. The app can't know whether it worked. Without a key, retrying pays twice; not retrying may mean it never paid.
-`POST` is not idempotent by HTTP rules (RFC 9110), so the API must add it.
 
 ## Solution
 1. Client: make one key per user intent; reuse it for every retry.
@@ -49,9 +58,10 @@ The app sends "pay 25.00". The server pays and replies, but the reply is lost on
 3. Store a **hash of the request** (accounts, amount, currency).
 4. Repeat with the same hash → return the stored result (MiniBank marks it `replayed`).
 5. Same key, different hash → refuse (`422 idempotency-key-reused`).
-6. Parallel repeats → serialise on the customer row; the constraint is the final guard.
+6. Same key while the first is still running → the draft says `409 Conflict`. MiniBank avoids that case by serialising on the customer row; the UNIQUE constraint is the final guard.
+7. Keep the key **in the same database and transaction** as the transfer. A key in Redis and money in PostgreSQL can disagree after a crash.
 
-The IETF header is still a **draft**; the idea is widely used regardless.
+The IETF header is still an **Internet-Draft** (revision -09, 21 November 2026, checked on 2026-12-16), not an RFC; the idea is widely used regardless. The general four-step recipe with `INSERT ... ON CONFLICT DO NOTHING` is in [API design](/docs/architecture/api-design).
 
 ## Real-world analogy
 <Analogy>
@@ -81,7 +91,7 @@ A cheque number. If the same cheque is presented twice, the bank sees the number
 ## Code
 The lookup inside the transfer transaction, after the customer row is locked (`TransferService.findEarlier`):
 
-```java
+```sql
 SELECT id, created_at, request_hash FROM transfer
 WHERE requested_by = ? AND idempotency_key = ?
 -- found, hash differs → BusinessRuleException("idempotency-key-reused")
@@ -90,6 +100,8 @@ WHERE requested_by = ? AND idempotency_key = ?
 
 Tested (`sameKeySentTenTimesAtOnceMovesMoneyOnce`): 10 parallel requests with one key → all get a receipt, **one distinct transfer id**, only one not marked replayed, the same timestamp, and the balance drops by 25.00 once.
 That test also found a real bug: the replay returned `postedAt` with nanoseconds while PostgreSQL stored microseconds. The fix truncates the clock to microseconds before saving.
+
+The constraint on its own, run on PostgreSQL 18.7: a second plain `INSERT` of `('dara', 'k-71')` failed with `duplicate key value violates unique constraint`, and the same insert with `ON CONFLICT (requested_by, idempotency_key) DO NOTHING` inserted nothing.
 
 ## When you DON'T need this
 `GET`, `PUT` of a full resource, and `DELETE` are already idempotent by design. Keys matter for `POST` that creates or moves something.
@@ -114,14 +126,66 @@ That test also found a real bug: the replay returned `postedAt` with nanoseconds
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"An idempotency key is a unique value the client sends with a payment, so the server can recognise a retry and return the first result instead of paying again. It matters because mobile replies get lost and `POST` isn't idempotent. In MiniBank the key and a request hash are stored on the transfer row in the same transaction, with `UNIQUE (requested_by, idempotency_key)`; ten parallel requests with one key moved money once. The cost is storing and expiring keys, and clients must keep the key across retries and app restarts."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Check if the key exists, then do the work." | "Two parallel requests both miss. Insert the key first, or serialise, and let a UNIQUE constraint decide." |
+| "Store keys in Redis." | "Store the key in the same transaction as the money; otherwise a crash leaves them out of step." |
+| "Same key means return the old result." | "Same key and same hash: replay. Different hash: 422. Still running: 409." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How long do you keep keys? | A fixed window longer than any client's retry period (for example 24 hours), then expire them. |
+| Who scopes the key? | Per customer (or per API client), so two customers can't collide or probe each other's keys. |
+| Your bank calls a partner. Same idea? | Yes: send a stable payment reference the partner deduplicates ([payment states](/docs/banking/payment-states-and-timeouts)). |
+
+## Practice: solve it, then explain it
+
+**Problem.** A customer double-taps "Send 50.00"; the two requests arrive 50 ms apart with the **same** key. The service does `SELECT ... WHERE idempotency_key = ?`, finds nothing, pays, then inserts the key. The table has **no** UNIQUE constraint, and there is no customer lock.
+1. What happens?
+2. Give two fixes, and say which one is the final guard.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Both `SELECT`s run before either insert commits, so both find nothing. Both pay: 100.00 leaves the account, and two rows hold the same key.
+2. Add `UNIQUE (requested_by, idempotency_key)` and insert the key **first**, in the same transaction as the payment; the second insert waits, then fails or does nothing, and the request replays the stored result. Also serialise per customer (lock the customer row). The UNIQUE constraint is the final guard, because it holds even if application code changes.
+
+**Say it:** "Check-then-act races. The database constraint is the only check two parallel transactions can't both pass."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
     question: "The app retries with the same key but the user changed the amount from 25 to 30. What should the API do?",
     options: [
-      { label: "Refuse: the key belongs to a different request", description: "Return the reuse error; the app needs a new key for a new intent.", correct: true },
+      { label: "Refuse with 422: the key belongs to a different request", description: "The app needs a new key for a new intent.", correct: true },
       { label: "Return the 25.00 receipt", description: "The user would think 30 was sent." },
       { label: "Send 30 as a new transfer", description: "Then the key no longer protects anything." }
+    ]
+  },
+  {
+    question: "A retry arrives while the first request with the same key is still running. What does the IETF draft suggest?",
+    options: [
+      { label: "409 Conflict", description: "The client can retry later and get the stored result.", correct: true },
+      { label: "Run it again in parallel", description: "That is the double payment the key exists to stop." },
+      { label: "500 Internal Server Error", description: "Nothing is broken; it is a known, expected state." }
+    ]
+  },
+  {
+    question: "Who should create the idempotency key?",
+    options: [
+      { label: "The client, once per user intent, reused on every retry", description: "Only the client knows that two requests are the same intent.", correct: true },
+      { label: "The server, on each request", description: "A retry would get a new key, so it would pay again." },
+      { label: "The load balancer", description: "It can't tell a retry from a new payment." }
     ]
   }
 ]} />

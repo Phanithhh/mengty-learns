@@ -1,15 +1,12 @@
 ---
 title: Drift and Reconciliation
 description: What configuration drift is, how GitOps agents detect OutOfSync resources, and how automated reconciliation heals the cluster.
-updated: "2026-11-26"
-verified: "2026-11-26"
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: concept
 type: explanation
 level: intermediate
-tags: [gitops, drift, reconciliation, argocd, flux]
-tested_with:
-  argocd: "3.6 (docs)"
-  flux: "2.10 (docs)"
+tags: [gitops, drift, reconciliation, argocd, flux, interview]
 cards:
   - q: "What is configuration drift in a Kubernetes cluster?"
     a: "A mismatch between the desired state declared in Git and the live state running in the cluster (often caused by manual kubectl edit or imperative scripts)."
@@ -23,7 +20,9 @@ cards:
     a: "selfHeal: true automatically reverts out-of-band drift, whereas prune: false prevents a broken Kustomize/Helm render or accidental file deletion in Git from immediately deleting live production resources."
 related:
   - gitops/what-is-gitops
+  - gitops/argocd-vs-flux
   - kubernetes/kubectl-apply
+  - career/devops-sre-interview
 sources:
   - title: "Argo CD Docs: Automated Sync Policy & Self-Heal"
     url: https://argo-cd.readthedocs.io/en/latest/user-guide/auto_sync/
@@ -38,13 +37,22 @@ sources:
 ## TL;DR
 **Drift** happens when live cluster state diverges from Git—usually from a manual `kubectl edit`. A GitOps agent continuously compares live objects against Git, flags **OutOfSync**, and with **self-heal** enabled automatically **reconciles** the cluster back to Git.
 
-## Intent
-<Intent>
-Understand how GitOps agents detect configuration drift and reconcile live clusters back to Git—and why manual hotfixes get overwritten unless they go through Git.
-</Intent>
+## Key terms
 
-## Problem
-During an outage, someone runs `kubectl edit deployment web` to bump replicas or change an environment variable, fixes the fire, and forgets to update Git. Weeks later, the next deployment silently wipes out that hotfix—or worse, nobody knows why production behaves differently from staging.
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Drift** | A difference between the declared desired state and the live state, so that the system no longer matches what was reviewed | OpenGitOps glossary ("drift") |
+| **Reconciliation** | A control loop that compares actual and desired state and acts to remove the difference, so that the system converges | OpenGitOps glossary |
+| **OutOfSync** | An Argo CD sync status that says live resources differ from the target revision, so that someone (or self-heal) can act | Argo CD docs, sync status |
+| **Self-heal** | An automated-sync option that re-applies desired state when live state drifts, so that manual changes do not last | Argo CD docs, automated sync |
+| **Prune** | An option that deletes live resources removed from the desired state, so that nothing orphaned keeps running | Argo CD and Flux docs |
+
+## Example first: the 02:00 hotfix
+MiniBank's transfer API is slow at month-end. The on-call engineer runs `kubectl scale deployment transfer-api --replicas=8`. Git still says `replicas: 3`.
+
+- **Self-heal off:** Argo CD shows the app **OutOfSync**. The 8 replicas stay, but the next deploy silently returns to 3, and nobody remembers why it was 8.
+- **Self-heal on:** within the next reconciliation, Argo CD sets it back to 3, and the hotfix is gone during the incident.
+- **The right way:** commit `replicas: 8` (or tune the HPA) through a fast-tracked PR. If you must act live, pause auto-sync first, then commit and resume.
 
 <Diagram
   id="drift-detection-loop"
@@ -114,6 +122,21 @@ spec:
     name: k8s-config
 ```
 
+The Argo CD equivalent, ignoring the replica count that an HPA owns (not run):
+
+```yaml
+spec:
+  syncPolicy:
+    automated:
+      selfHeal: true
+      prune: false          # turn on after you trust the renders
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+        - /spec/replicas
+```
+
 ## When to use / when to avoid
 <Checklist
   use={[
@@ -170,6 +193,37 @@ spec:
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Drift is when the live system no longer matches the declared desired state, usually because of a manual change. A GitOps agent runs a reconciliation loop: it diffs live objects against Git, marks the app OutOfSync, and with self-heal it re-applies Git. In MiniBank that stops a 02:00 `kubectl scale` from quietly becoming permanent. The trade-off: self-heal also undoes emergency fixes, and fields owned by controllers like the HPA need `ignoreDifferences`, or you get noise."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Self-heal fixes drift." | "Self-heal re-applies Git. I start with detection and alerts, then enable self-heal on stateless apps, and keep prune off until renders are trusted." |
+| "Never use kubectl in production." | "Break-glass is allowed: pause auto-sync, fix, commit the same change, resume. The commit is the record." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Why does an app show OutOfSync when nobody touched it? | A controller or webhook mutated a field (HPA replicas, injected sidecars). Ignore those fields. |
+| Is prune dangerous? | A bad render or a deleted folder can delete live resources. Use it with sync windows or deletion protection on stateful resources. |
+| How does Flux differ? | Flux reconciles on an `interval` and corrects drift on each run; there is no separate self-heal switch. |
+
+## Practice: solve it, then explain it
+
+**Problem.** After a MiniBank deploy, Argo CD flaps between Synced and OutOfSync every few minutes on the transfer API Deployment. The diff shows only `spec.replicas` (3 in Git, 5 to 7 live). An HPA is configured. What is happening, and what do you change?
+
+<details>
+<summary>Show a model answer</summary>
+
+The HPA owns `spec.replicas` and changes it with load. Git also sets it, so the agent and the HPA fight. Remove `replicas` from the manifest (let the HPA own it) or add `ignoreDifferences` for `/spec/replicas`.
+
+**Say it:** "Two controllers owned one field. I gave it to the HPA and told Argo CD to ignore it, so the diff only shows real drift."
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
@@ -186,6 +240,14 @@ spec:
       { label: "A cluster controller such as HorizontalPodAutoscaler or an admission webhook mutated a field at runtime", description: "Configure ignoreDifferences for fields intentionally managed by in-cluster controllers.", correct: true },
       { label: "Git automatically deleted the branch", description: "Git branches are not deleted by cluster controllers." },
       { label: "The container image ran out of memory", description: "OOMKilled affects Pod health, not manifest diff against Git." }
+    ]
+  },
+  {
+    question: "During an incident you must change a live setting in a cluster with self-heal on. What is the safe order?",
+    options: [
+      { label: "Pause auto-sync, apply the fix, commit the same change to Git, resume auto-sync", description: "The fix survives, and Git stays the record.", correct: true },
+      { label: "kubectl edit quickly before the agent notices", description: "Self-heal reverts it on the next reconciliation." },
+      { label: "Delete the Argo CD Application", description: "With cascade deletion this can remove the live resources too." }
     ]
   }
 ]} />

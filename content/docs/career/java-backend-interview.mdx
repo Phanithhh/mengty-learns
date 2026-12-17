@@ -1,6 +1,6 @@
 ---
 title: The Java backend interview at a bank
-description: The usual rounds - written test, technical panel, scenario and behavioural - what each checks, how to prepare with this site, and a rubric to score your practice.
+description: "The usual rounds, what each checks, a question bank linked to the Java, Spring, SQL, design, architecture and security pages, and a scoring rubric."
 updated: "2026-12-16"
 verified: "2026-12-16"
 kind: note
@@ -11,47 +11,149 @@ cards:
   - q: "What does a written SQL test at a bank usually check?"
     a: "Joins, grouping with HAVING, window functions, NULL handling and a safe update, written without help in a time limit."
   - q: "What is the strongest answer shape for a technical question?"
-    a: "A one-sentence definition, why it matters for money, and an example from your own code."
+    a: "Definition, why it matters (for money), an example from your own code, and the trade-off: D-W-E-T."
   - q: "How should you answer 'two requests withdraw at the same time'?"
     a: "Name the race (lost update), then the fix (conditional update or row lock), then how you'd test it (parallel test on a real database)."
+  - q: "A partner call times out during a transfer. What state is the payment in?"
+    a: "Unknown. You don't resend blindly; you ask the partner for the status or wait for reconciliation, using the same idempotency key."
 related:
   - java/java-interview-cheatsheet
   - career/interview-loop
   - career/system-design-framework
+  - career/story-bank
+  - banking/safe-money-transfer
 sources:
   - title: "PostgreSQL docs: Explicit locking"
     url: https://www.postgresql.org/docs/current/explicit-locking.html
+  - title: "Spring Framework reference: Transaction management"
+    url: https://docs.spring.io/spring-framework/reference/data-access/transaction.html
   - title: "OWASP API Security Top 10 2023: API1 BOLA"
     url: https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/
 ---
 
 ## TL;DR
 Bank backend interviews mix a **written test** (Java and SQL), a **technical panel**, a **scenario** round about money and failures, and **behavioural** questions.
-Practise each without AI, out loud, and score yourself with the rubric below.
+This page is the hub: each question below links to the page that teaches it. Practise without AI, out loud, and score yourself with the rubric.
+
+## You will learn
 
 <YouWillLearn items={[
   "What each round checks",
-  "Which pages on this site prepare each one",
+  "Which page prepares each question",
   "A rubric to score practice answers",
 ]} />
 
 ## Why it matters
-Each bank runs its own process, but the topics repeat: correctness with money, concurrency, SQL, security and calm under incidents. The general loop is in [interview loop](/docs/career/interview-loop).
+Each bank runs its own process, so the rounds below are a common pattern, not a promise. The topics repeat: correctness with money, concurrency, SQL, security and calm under incidents. The general loop is in [interview loop](/docs/career/interview-loop).
 
 ## Mental model
 Interviewers want to know: **can you be trusted with other people's money?** Every answer should show care, evidence and trade-offs.
 
-## Do it
+## Worked example: one scenario answer
+
+**Question:** "Two requests withdraw $80 from an account that holds $100, at the same moment. What happens?"
+
+<Callout title="A model answer (about 30 seconds)">
+"**Definition:** this is a lost update. Both requests read $100, both pass the check, and both write, so the bank pays out $160. **Why it matters:** the balance check and the write are not atomic. **Example:** in my practice project I use one conditional update, `UPDATE account SET balance = balance - 80 WHERE id = ? AND balance >= 80`, and check that it changed one row. A parallel integration test on real PostgreSQL proves only one request wins. **Trade-off:** a hot account becomes a queue of waiting writers; if I need to touch two accounts, I lock them in id order to avoid deadlocks."
+</Callout>
+
+| Junior answer | Mid-level answer |
+|---|---|
+| "Use `synchronized`." | "`synchronized` works in one JVM only. With two app instances the database row is the lock." |
+| "Add a check before the update." | "A check-then-write is the race. The check must be inside the update or behind a row lock." |
+| "It should be fine." | "I prove it with a parallel test on a real database, not with mocks." |
+
+Pages behind this answer: [lost updates and locks](/docs/sql/lost-update-and-locks), [deadlocks](/docs/sql/deadlocks), [safe money transfer](/docs/banking/safe-money-transfer), [Testcontainers](/docs/spring/testing-with-testcontainers).
+
+## The rounds
 
 | Round | Checks | Prepare with |
 |---|---|---|
 | Written test | Java basics, collections, `BigDecimal`; SQL joins, windows, NULLs | [Java cheatsheet](/docs/java/java-interview-cheatsheet), [ten banking queries](/docs/sql/ten-banking-queries) |
-| Technical panel | Spring, transactions, JPA, security, testing | [@Transactional](/docs/spring/transactional), [persistence context](/docs/spring/jpa-persistence-context), [object-level authorization](/docs/spring/object-level-authorization) |
+| Technical panel | Spring, transactions, JPA, security, testing | The question bank below |
 | Scenario | "Two withdrawals at once", "the partner timed out", "the balance is wrong" | [Safe transfer](/docs/banking/safe-money-transfer), [payment states](/docs/banking/payment-states-and-timeouts), [reconciliation](/docs/banking/reconciliation) |
 | System design | A fund transfer service | [System design framework](/docs/career/system-design-framework) |
-| Behavioural | Incidents, mistakes, working with others | [Story bank](/docs/career/story-bank) |
+| Behavioural | Incidents, mistakes, working with others | [STAR](/docs/career/behavioral-star), [story bank](/docs/career/story-bank) |
 
-**Scoring rubric** for a recorded practice answer (0–2 each, aim for 8+):
+## Question bank
+
+Answer each one out loud in under two minutes, then open the page and check yourself.
+
+### Java
+
+| Question | Key point to hit | Page |
+|---|---|---|
+| Why not `double` for money? | Binary floating point can't store 0.10 exactly; use `BigDecimal` with an explicit scale and `RoundingMode` | [Money with BigDecimal](/docs/java/money-with-bigdecimal) |
+| Why is `new BigDecimal("1.0").equals(new BigDecimal("1.00"))` false? | `equals` compares scale too; use `compareTo` for value | [Money with BigDecimal](/docs/java/money-with-bigdecimal) |
+| What breaks if you override `equals` but not `hashCode`? | Equal objects land in different buckets, so `HashMap` and `HashSet` miss them | [equals, hashCode and records](/docs/java/equals-hashcode-records) |
+| How does `HashMap` find a key? | Hash to a bucket, then `equals` inside it; keys must not change after insert | [Collections and HashMap](/docs/java/collections-and-hashmap) |
+| Checked or unchecked exception for "insufficient funds"? | Say which you choose and why; mention the effect on `@Transactional` rollback | [Exceptions](/docs/java/exceptions) |
+| What does `volatile` give you, and what not? | Visibility and ordering, not atomicity of `count++` | [Memory model and threads](/docs/java/memory-model-and-threads) |
+| Thread pool or virtual threads for blocking I/O? | Virtual threads suit many blocking calls; the database pool still limits real concurrency | [Concurrency basics](/docs/java/concurrency-basics) |
+| How do you test a service without the database? | JUnit 5 unit test with a fake or stub; keep the real database for integration tests | [Unit testing with JUnit](/docs/java/unit-testing-junit) |
+
+### Spring
+
+| Question | Key point to hit | Page |
+|---|---|---|
+| Which exceptions roll back `@Transactional`? | Unchecked and `Error` by default; checked commit unless `rollbackFor` | [@Transactional](/docs/spring/transactional) |
+| Why does `@Transactional` on a self-call do nothing? | The proxy is bypassed when a bean calls its own method | [Proxies and AOP](/docs/spring/proxies-and-aop) |
+| Constructor or field injection? | Constructor: required dependencies, `final` fields, easy tests | [Dependency injection](/docs/spring/dependency-injection) |
+| What is the N+1 problem? | One query for the list, one per row for a lazy relation; fix with a fetch join or entity graph | [JPA fetching and N+1](/docs/spring/jpa-fetching-n-plus-one) |
+| Why can a JPA read before a lock be stale? | The persistence context returns the cached entity; lock or refresh first | [Persistence context](/docs/spring/jpa-persistence-context) |
+| The app hangs under load, CPU is low. Where do you look? | The connection pool: long transactions or slow calls hold connections | [Connection pool](/docs/spring/connection-pool) |
+| How do you stop user A reading user B's account? | Check ownership on every object access (BOLA), not only the role | [Object-level authorization](/docs/spring/object-level-authorization) |
+| How does a JWT reach your controller? | A filter in the security filter chain validates it and sets the authentication | [Security filter chain](/docs/spring/security-filter-chain) |
+| How do you return validation errors? | Bean Validation on the request, then RFC 9457 problem details | [Validation and problem details](/docs/spring/validation-and-problem-details) |
+| How do you change a table safely? | Versioned Flyway migrations; expand, then contract | [Flyway migrations](/docs/spring/flyway-migrations) |
+
+### SQL
+
+| Question | Key point to hit | Page |
+|---|---|---|
+| `WHERE` vs `HAVING`? | `WHERE` filters rows before grouping; `HAVING` filters groups | [Joins and grouping](/docs/sql/joins-and-grouping) |
+| Running balance per account? | `SUM(amount) OVER (PARTITION BY account_id ORDER BY booked_at, id)` | [Window functions](/docs/sql/window-functions) |
+| How does a deadlock happen, and how do you avoid it? | Two transactions lock rows in opposite order; lock in a fixed order and retry | [Deadlocks](/docs/sql/deadlocks) |
+| Why is `OFFSET` slow on page 5,000? | The database still reads and skips the earlier rows; use keyset pagination | [Keyset pagination](/docs/sql/keyset-pagination) |
+| How do you find why a query is slow? | `EXPLAIN (ANALYZE, BUFFERS)`: compare estimated and actual rows, look for big scans | [Reading EXPLAIN](/docs/sql/reading-explain) |
+| Which constraints protect money? | `NOT NULL`, `CHECK`, `UNIQUE` on idempotency keys, foreign keys, `numeric` amounts | [Constraints and schema](/docs/sql/constraints-and-schema) |
+| The bank uses Oracle. What changes? | Sequences, `NUMBER`, empty string is `NULL`, different locking syntax details | [Oracle for PostgreSQL users](/docs/sql/oracle-for-postgres-users) |
+
+### Design
+
+| Question | Key point to hit | Page |
+|---|---|---|
+| Explain one SOLID principle with code | Pick one (for example open/closed), show the change it makes cheap | [SOLID](/docs/design/solid) |
+| Composition or inheritance? | Prefer composition; inherit only for a true "is-a" with a stable base | [Composition vs inheritance](/docs/design/composition-vs-inheritance) |
+| Fee rules differ by channel. Which pattern? | Strategy: one interface, one class per rule, chosen at runtime | [Strategy](/docs/design/strategy) |
+| How do you model payment statuses? | A state machine with allowed transitions; reject illegal moves | [State machines](/docs/design/state-machines) |
+| Why do people avoid Singleton? | Hidden global state, hard to test; let the container manage one instance | [Singleton and why not](/docs/design/singleton-and-why-not) |
+
+### Architecture
+
+| Question | Key point to hit | Page |
+|---|---|---|
+| What does each isolation level prevent? | Read committed, repeatable read, serializable; what anomalies stay | [Transactions and isolation](/docs/architecture/transactions-isolation) |
+| How do you publish an event only if the transfer commits? | Transactional outbox: write the event row in the same transaction | [Event-driven and outbox](/docs/architecture/event-driven-outbox) |
+| A partner is slow. How do you protect your service? | Timeouts, limited retries with backoff, circuit breaker, bulkhead | [Failure modes and resilience](/docs/architecture/failure-modes-resilience) |
+| Which index for "transactions of one account, newest first"? | Composite index `(account_id, booked_at DESC)` | [Database indexing](/docs/architecture/database-indexing) |
+| Microservices for a new core feature? | Start with a modular monolith unless teams and scale need more | [Monolith vs microservices](/docs/architecture/monolith-vs-microservices) |
+| Can you cache account balances? | Rarely: stale balances are dangerous; cache reference data instead | [Caching and Redis](/docs/architecture/caching-redis) |
+
+### Security
+
+| Question | Key point to hit | Page |
+|---|---|---|
+| Authentication vs authorization? | Who you are vs what you may do; both on every request | [AuthN vs AuthZ](/docs/security/authn-vs-authz) |
+| How do you prevent SQL injection in Java? | Bind parameters (`PreparedStatement`, JPA parameters); never concatenate input | [SQL injection](/docs/security/sql-injection) |
+| Sessions or JWTs for a banking web app? | Trade-offs: revocation, storage, size; say which and why | [Sessions vs JWT](/docs/security/sessions-vs-jwt) |
+| How should passwords be stored? | A slow, salted hash such as Argon2id or bcrypt; never encrypt or log them | [Passwords](/docs/security/passwords) |
+| How do you slow down login guessing? | Rate limits per account and per IP, plus MFA | [Rate limiting](/docs/security/rate-limiting) |
+| Name three OWASP Top 10 risks for an API | Broken access control, injection, security misconfiguration (check the 2025 list) | [OWASP Top 10](/docs/security/owasp-top-10) |
+
+## Scoring rubric
+
+Score a recorded practice answer (0–2 each, aim for 8+):
 
 | Criterion | 0 | 1 | 2 |
 |---|---|---|---|
@@ -67,15 +169,32 @@ Interviewers want to know: **can you be trusted with other people's money?** Eve
 - **Guessing in the written test.** Write the query, check it against a small example, then move on.
 - **Claiming code you didn't write.** Agent-drafted pages and labs help you learn; explain only what you can rebuild yourself.
 
+## Practice: solve it, then explain it
+
+**Problem.** The panel says: "Your transfer service calls the other bank's API. The call times out after 10 seconds. The customer taps 'Send' again. What do you do?" Answer out loud in under two minutes, then score yourself with the rubric.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **State:** a timeout doesn't mean failure. The other bank may have booked the money. I mark the payment `UNKNOWN`, not `FAILED`.
+2. **No double payment:** the retry from the app carries the same idempotency key, so my service returns the existing payment instead of creating a new one.
+3. **Resolve:** a job asks the partner for the status, using our reference, and moves the payment to `COMPLETED` or `FAILED`. Anything still unknown goes to reconciliation.
+4. **Customer:** the app shows "pending", not "failed", so the customer doesn't send it a third way.
+5. **Test:** a fake partner that times out, then reports success; the test checks exactly one ledger posting.
+
+Pages: [payment states and timeouts](/docs/banking/payment-states-and-timeouts), [idempotency keys](/docs/banking/idempotency-keys), [reconciliation](/docs/banking/reconciliation).
+
+</details>
+
 ## Production checklist
 - [ ] Ten SQL exercises done without help, timed
-- [ ] Each Spring page's quiz answered out loud
+- [ ] Every question in the bank answered out loud once
 - [ ] Fund-transfer design explained in 30 minutes
 - [ ] Three incident stories in the story bank
 - [ ] One mock interview scored with the rubric
 
 <KeyTakeaways items={[
-  "Definition, why it matters for money, your own example.",
+  "Definition, why it matters for money, your own example, the trade-off.",
   "Practise every round without AI, out loud.",
   "Score yourself; fix the lowest criterion first.",
 ]} />
@@ -86,7 +205,24 @@ Interviewers want to know: **can you be trusted with other people's money?** Eve
     question: "The panel asks how you'd stop double payments when a mobile client retries. Best first sentence?",
     options: [
       { label: "The client sends an idempotency key; the server stores it with a UNIQUE constraint and returns the first result on repeats", description: "Mechanism, guarantee and behaviour in one sentence.", correct: true },
-      { label: "I'd make the network more reliable", description: "Networks fail; the design must expect it." }
+      { label: "I'd make the network more reliable", description: "Networks fail; the design must expect it." },
+      { label: "I'd disable the button after the first tap", description: "Helps the user, but a lost response or a second device still retries. The server must be safe on its own." }
+    ]
+  },
+  {
+    question: "Your app runs on three instances. Does `synchronized` on the withdraw method prevent a lost update?",
+    options: [
+      { label: "No: it only locks inside one JVM. Use a conditional update or a row lock", description: "The database is the one place all instances share.", correct: true },
+      { label: "Yes: synchronized locks the method everywhere", description: "Each instance has its own JVM and its own monitor." },
+      { label: "Yes, if the method is also @Transactional", description: "The transaction doesn't stop two instances from reading the same old balance under read committed." }
+    ]
+  },
+  {
+    question: "Which answer to 'Why not double for money?' scores highest on the rubric?",
+    options: [
+      { label: "Binary floats can't store 0.10 exactly, so sums drift. I use BigDecimal with scale 2 and a set RoundingMode, and a test checks 0.10 + 0.20", description: "Correct, money-safe, with evidence and a check.", correct: true },
+      { label: "double is too small for big amounts", description: "Range isn't the problem; exactness is." },
+      { label: "BigDecimal is the standard, so I use it", description: "True but no reason, no example: about 2 out of 10." }
     ]
   }
 ]} />

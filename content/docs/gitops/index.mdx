@@ -1,12 +1,25 @@
 ---
 title: GitOps
-description: Git as the source of truth for what runs.
+description: "Git (or another versioned store) as the source of truth for what runs, with an agent that pulls and reconciles it."
 type: explanation
 level: beginner
 status: stable
-updated: 2026-11-27
+updated: "2026-12-16"
 ---
 
-Git as the source of truth for what runs.
+## TL;DR
+GitOps means the desired state of a system lives in a versioned store, and an agent **pulls** it and keeps the live system **reconciled** to it.
+The four principles come from [OpenGitOps v1.0.0](https://opengitops.dev/). Argo CD and Flux are the two CNCF graduated agents.
+The running example: MiniBank's transfer API deployed to Kubernetes, with every change reviewed as a pull request.
+
+## Suggested order
+
+| Step | Page | You will be able to say |
+|---|---|---|
+| 1 | [What is GitOps? (pull vs push)](/docs/gitops/what-is-gitops) | The four principles, word for word, and why pull is safer |
+| 2 | [Drift and reconciliation](/docs/gitops/drift-reconciliation) | What happens to a manual `kubectl edit` |
+| 3 | [Argo CD vs Flux](/docs/gitops/argocd-vs-flux) | Which agent you would pick, and why |
+
+Before this section: [what happens on kubectl apply](/docs/kubernetes/kubectl-apply) and [pipeline anatomy](/docs/ci-cd/pipeline-anatomy). Interview practice: [DevOps and SRE interview](/docs/career/devops-sre-interview).
 
 <LearningMap section="gitops" />

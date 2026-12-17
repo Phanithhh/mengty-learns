@@ -1,54 +1,100 @@
 ---
 title: The double-entry ledger
-description: Every movement is two or more entries that sum to zero; balances are derived and history is never edited. MiniBank's schema and checks.
+description: Every posting has debits and credits that balance; balances are derived and history is never edited. The bank's view, MiniBank's schema and the checks.
 updated: "2026-12-16"
 verified: "2026-12-16"
 kind: concept
 type: explanation
 level: beginner
-tags: [banking, ledger, accounting, schema]
+tags: [banking, ledger, accounting, schema, interview]
 tested_with:
-  postgresql: "18 (postgres:18-alpine)"
+  postgresql: "18.7 (postgres:18-alpine)"
 cards:
-  - q: "What is double-entry bookkeeping in one sentence?"
-    a: "Every movement debits at least one account and credits another by the same total, so all entries of a posting sum to zero."
+  - q: "What is the one rule every posting in a double-entry ledger must pass?"
+    a: "Total debits equal total credits. In a signed form, all entries of the posting sum to zero."
+  - q: "Why does a bank statement say CREDIT when money comes into your account?"
+    a: "Your deposit is a liability on the bank's books, and a credit increases a liability."
   - q: "How do you fix a wrong ledger entry?"
     a: "Never edit it. Add a reversing posting, then post the correct one."
-  - q: "Where does money for a customer's opening balance come from in MiniBank?"
-    a: "From an internal cash account, which goes negative. Every posting still balances."
-  - q: "Why store balance_after on each entry?"
-    a: "Statements can show running balances quickly, and a gap in the sequence reveals tampering or bugs."
+  - q: "A customer deposits 100.00 cash at a branch. Which two entries does the bank post?"
+    a: "Debit Cash (an asset goes up) 100.00 and credit the customer's deposit account (a liability goes up) 100.00."
+  - q: "Why store amounts as NUMERIC(19,2) or BigDecimal and never as double?"
+    a: "Binary floating point can't hold 0.10 exactly, so cents drift. Decimal types keep the exact minor units."
 related:
   - banking/reconciliation
-  - sql/constraints-and-schema
   - banking/safe-money-transfer
+  - java/money-with-bigdecimal
+  - sql/constraints-and-schema
 sources:
   - title: "Martin Fowler: Accounting narrative"
     url: https://martinfowler.com/eaaDev/AccountingNarrative.html
+  - title: "Bank of England: Money creation in the modern economy (Quarterly Bulletin 2014 Q1)"
+    url: https://www.bankofengland.co.uk/quarterly-bulletin/2014/q1/money-creation-in-the-modern-economy
   - title: "PostgreSQL docs: Constraints"
     url: https://www.postgresql.org/docs/current/ddl-constraints.html
+  - title: "PostgreSQL docs: Numeric types"
+    url: https://www.postgresql.org/docs/current/datatype-numeric.html
 ---
 
 ## TL;DR
-Money is never created or destroyed: each **posting** has entries whose debits and credits **sum to zero**.
-History is **append-only**. A mistake is fixed with a **reversal**, never an `UPDATE`.
+Every **posting** has entries whose **debits equal credits**. Balances are **derived** from entries; the stored balance is only a cache.
+History is **append-only**: a mistake is fixed with a **reversal**, never an `UPDATE`.
 
-## Intent
-<Intent>
-Record every movement so the books always balance and every number can be traced to its cause.
-</Intent>
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Ledger** | A record of accounts that lists every entry in date order, so that each balance can be traced to its causes | Fowler, Accounting narrative |
+| **Entry** | A line in the ledger that debits or credits one account by one amount, so that one side of a movement is recorded | Fowler |
+| **Posting** (journal entry) | A group of entries for one business event whose debits equal its credits, so that the books stay balanced | Fowler |
+| **Debit / credit** | The two sides of an entry; whether each one increases or decreases a balance depends on the account type | Table below |
+| **Reversal** | A posting with the same amounts and opposite sides of an earlier posting, so that a mistake is cancelled without deleting history | Fowler |
+| **Minor unit** | The smallest amount a currency is counted in (USD and KHR: 2 decimals in ISO 4217) | [Money with BigDecimal](/docs/java/money-with-bigdecimal) |
+
+## Example first: Dara pays Sophea 25.00
+Dara and Sophea both bank with you. Dara sends 25.00 USD. On the **bank's** books, both customer accounts are **liabilities** (the bank owes the money to them):
+
+| Account | Type | Debit | Credit |
+|---|---|---|---|
+| Dara's deposit account | Liability | 25.00 | |
+| Sophea's deposit account | Liability | | 25.00 |
+| **Total** | | **25.00** | **25.00** |
+
+Now Dara brings 100.00 in cash to a branch:
+
+| Account | Type | Debit | Credit |
+|---|---|---|---|
+| Cash in vault | Asset | 100.00 | |
+| Dara's deposit account | Liability | | 100.00 |
+
+Both postings balance, and **Assets = Liabilities + Equity** still holds: cash +100, deposits +100.
+
+## Debits and credits by account type
+
+| Account type | Bank example | Debit | Credit |
+|---|---|---|---|
+| Asset | Cash, loans to customers | Increases | Decreases |
+| Liability | Customer deposits | Decreases | Increases |
+| Equity | Shareholders' capital | Decreases | Increases |
+| Income | Fees, interest earned | Decreases | Increases |
+| Expense | Salaries, interest paid | Increases | Decreases |
+
+That is why your statement says "credit" when money arrives: it is the bank's book, and your money is its liability.
+
+**"Money is never created" is wrong.** When a bank lends 1,000.00 it debits *Loans* (asset) and credits the borrower's deposit (liability): new deposit money appears (Bank of England, 2014). The real rule is narrower: **every posting balances**.
 
 ## Problem
-A table with just `balance` can't answer "why is this 845.00?" An `UPDATE balance = ...` bug leaves no trace, and nobody can prove the totals are right.
+A table with just `balance` can't answer "why is this 820.00?" An `UPDATE balance = ...` bug leaves no trace, and nobody can prove the totals are right.
 
 ## Solution
 1. One **posting** per business event (a transfer), with a `posting_id`.
 2. Two or more **entries**: `DEBIT` or `CREDIT`, a positive amount, the account, `balance_after`.
-3. For each posting, credits minus debits equals **zero**.
+3. For each posting, debits equal credits.
 4. The stored `account.balance` is a cache; the ledger is the truth, checked by [reconciliation](/docs/banking/reconciliation).
 5. Entries can't be updated or deleted (trigger + database role).
+6. Amounts are exact decimals: `NUMERIC(19,2)` in SQL, `BigDecimal` with a fixed scale in Java ([Money with BigDecimal](/docs/java/money-with-bigdecimal)).
 
-MiniBank keeps one direction convention for every account: **credit increases** the balance, **debit decreases** it. Real accounting flips this by account type (an asset vs a liability); say so in an interview.
+**MiniBank's shortcut.** It uses one direction for every account: **credit increases**, **debit decreases**. That is the liability view, right for customer deposits. So its internal cash account shows **-845.00** after funding an opening balance, where a real ledger would show cash as an **asset** with a debit balance of 845.00. Say this in an interview.
 
 ## Real-world analogy
 <Analogy>
@@ -63,7 +109,7 @@ A shop till: each sale writes "cash +5" and "stock −5" in the same line of the
     { id: 'svc', label: 'Transfer', subtitle: '25.00 USD', icon: 'service', category: 'service', rank: 0, order: 0 },
     { id: 'debit', label: 'Entry: DEBIT', subtitle: 'Dara  -25.00', icon: 'db', category: 'data', rank: 1, order: 0 },
     { id: 'credit', label: 'Entry: CREDIT', subtitle: 'Sophea  +25.00', icon: 'db', category: 'data', rank: 1, order: 1 },
-    { id: 'check', label: 'Posting check', subtitle: 'Sum = 0', icon: 'class', category: 'abstraction', rank: 2, order: 0 },
+    { id: 'check', label: 'Posting check', subtitle: 'Debits = credits', icon: 'class', category: 'abstraction', rank: 2, order: 0 },
   ]}
   steps={[
     { edge: 'svc->debit', title: 'Write the debit', text: 'Same posting_id, balance_after = 820.00.', label: 'DEBIT' },
@@ -96,7 +142,7 @@ GROUP BY posting_id
 HAVING SUM(CASE direction WHEN 'CREDIT' THEN amount ELSE -amount END) <> 0;   -- expect no rows
 ```
 
-`JobsTest.aPostingWithOnlyOneSideIsFound` plants a one-sided posting and checks this query finds it.
+Run on PostgreSQL 18.7: after an opening balance and the 25.00 transfer, the query returned no rows and all balances summed to 0.00. A planted one-sided credit of 10.00 came back as one row, and an `UPDATE` on `ledger_entry` was refused by the append-only trigger. In the lab, `JobsTest.aPostingWithOnlyOneSideIsFound` tests the same thing.
 
 ## When you DON'T need this
 Non-money counters (likes, stock in a demo app) don't need double entry. Anything a regulator or auditor might ask about does.
@@ -118,9 +164,49 @@ Non-money counters (likes, stock in a demo app) don't need double entry. Anythin
 <Relations
   items={[
     { name: 'Reconciliation', href: '/docs/banking/reconciliation', summary: 'Checking the cached balances against the ledger.' },
+    { name: 'Money with BigDecimal', href: '/docs/java/money-with-bigdecimal', summary: 'Scale, rounding and minor units for USD and KHR.' },
     { name: 'Constraints and schema', href: '/docs/sql/constraints-and-schema', summary: 'The triggers and grants that keep history append-only.' },
   ]}
 />
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Double entry means every posting has debits equal to credits, so the books always balance. It lets you explain every balance and catch bugs: a one-sided posting shows up in one `GROUP BY` query. In MiniBank a 25.00 transfer is one posting with a debit to Dara and a credit to Sophea, written in the same transaction, and entries are append-only, so a mistake gets a reversal. The cost is more rows and reversals instead of edits, so I'd skip it for counters that aren't money."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Debit means minus, credit means plus." | "It depends on the account type. Customer deposits are liabilities, so a credit increases them; cash is an asset, so a debit does." |
+| "Money is never created." | "Every posting balances. A bank does create deposit money when it lends, but that posting balances too: loan asset up, deposit liability up." |
+| "We store the balance." | "The ledger is the truth; the balance is a cache that reconciliation checks every day." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Why keep `balance_after` on each entry? | Fast running balances for statements, and a gap or jump in the sequence shows a bug or tampering. |
+| How do you handle USD and KHR? | One currency per account and per posting; FX is two postings through an FX position account at a recorded rate. |
+| Why not `double` for amounts? | It can't hold 0.10 exactly. Use `NUMERIC` and `BigDecimal` with a fixed scale. |
+| What is the accounting equation? | Assets = Liabilities + Equity. Every balanced posting keeps it true. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A fee job charges a 1.50 USD monthly fee. The code does `UPDATE account SET balance = balance - 1.50` and then inserts one `DEBIT` entry for the customer. No entry goes to an income account.
+1. What will the posting check report?
+2. Which entries should the job write, from the bank's view?
+3. One customer's fee was charged twice. How do you fix it?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Every fee posting appears in the check: it has a debit of 1.50 and no credit, so it doesn't sum to zero.
+2. Debit the customer's deposit account 1.50 (the liability goes down) and credit *Fee income* 1.50 (income goes up), with the same `posting_id`, in one transaction.
+3. Don't delete or edit. Post a reversal of the second fee (credit the customer, debit fee income), with a reason, through [maker-checker](/docs/banking/maker-checker).
+
+**Say it:** "The job wrote one side, so money left the customer and arrived nowhere. Each fee needs a balanced posting to fee income. The double charge gets a reviewed reversal, never an edit."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
@@ -128,7 +214,32 @@ Non-money counters (likes, stock in a demo app) don't need double entry. Anythin
     question: "A transfer of 25.00 was posted to the wrong account. How do you fix it?",
     options: [
       { label: "Post a reversal of the wrong posting, then post the correct one", description: "History stays complete and balanced.", correct: true },
-      { label: "UPDATE the entry's account_id", description: "History is lost, and the append-only trigger refuses it anyway." }
+      { label: "UPDATE the entry's account_id", description: "History is lost, and the append-only trigger refuses it anyway." },
+      { label: "DELETE both entries and insert new ones", description: "Deleting removes evidence that auditors need, and the trigger refuses it." }
+    ]
+  },
+  {
+    question: "From the bank's view, Sophea receives 25.00 into her deposit account. Which side is her entry on?",
+    options: [
+      { label: "Credit, because her deposit is a liability of the bank", description: "A credit increases a liability.", correct: true },
+      { label: "Debit, because her balance goes up", description: "A debit increases an asset, not a liability." },
+      { label: "Either side, as long as the bank is consistent", description: "Consistency helps inside one system, but the accounting meaning is fixed by the account type." }
+    ]
+  },
+  {
+    question: "A posting has DEBIT 25.00 and CREDIT 24.99. What is the most likely cause?",
+    options: [
+      { label: "A rounding or scale bug, such as double arithmetic or a lost cent in a split", description: "Postings must balance exactly; never tolerate a 'small' difference.", correct: true },
+      { label: "Normal: small differences are allowed", description: "There is no tolerance in a ledger. Any difference is a break." },
+      { label: "The partner charged a fee", description: "A fee is its own entry to a fee account; it doesn't unbalance the posting." }
+    ]
+  },
+  {
+    question: "Earlier topic: why must both entries be written in one database transaction?",
+    options: [
+      { label: "A crash between them would leave a one-sided posting", description: "All or nothing: see @Transactional.", correct: true },
+      { label: "For speed only", description: "One transaction is about atomicity, not speed." },
+      { label: "So both rows get the same id", description: "They share posting_id by design, not because of the transaction." }
     ]
   }
 ]} />

@@ -1,14 +1,14 @@
 ---
 title: Docker Cheatsheet
 description: Everyday Docker CLI commands for images, containers, logs, volumes, networks, and cleanup.
-updated: "2026-11-26"
-verified: "2026-11-26"
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: cheatsheet
 type: reference
 level: beginner
 tags: [docker, containers, cli]
 tested_with:
-  docker: "29.4.3"
+  docker: "29.10.1 (JVM and inspect lines); 29.4.3 (rest)"
 cards:
   - q: "How do you run a container in the background, publish port 3000, and auto-remove it on stop?"
     a: "docker run --rm -d -p 3000:3000 <image>"
@@ -34,7 +34,8 @@ sources:
 ---
 
 ## TL;DR
-A quick reference for the Docker commands you reach for daily: building images, running and inspecting containers, tailing logs, managing Compose stacks, and reclaiming disk space.
+The Docker commands you use every day: build, run, inspect, logs, Compose and cleanup.
+Plus how to check what a Java app sees inside a container, and why it was killed.
 
 ## Images and builds
 
@@ -64,6 +65,18 @@ docker rm -f api                      # force-stop and remove a container
   Use `--rm` on one-off `docker run` commands so exited containers do not pile up on disk.
 </Tip>
 
+## Java in a container: limits and kills
+
+```bash
+docker run --rm --memory=512m --cpus=1 minibank:1.0.0                       # cgroup limits the JVM reads
+docker run --rm -e JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75 minibank:1.0.0 # heap = 75% of the limit
+docker run --rm --entrypoint id minibank:1.0.0                              # check the UID (non-root?)
+docker inspect api --format 'exit={{.State.ExitCode}} oom={{.State.OOMKilled}}'
+docker stats --no-stream                                                    # live CPU and memory use
+```
+
+Exit code **137** with `OOMKilled=true` means the kernel killed the process for passing the memory limit. A Java `OutOfMemoryError` is different: the heap is full, but the container stayed inside its limit. Both were seen in a test on Docker 29.10.1.
+
 ## Compose and cleanup
 
 ```bash
@@ -75,7 +88,7 @@ docker system prune                   # remove stopped containers, dangling imag
 ```
 
 <Gotcha>
-  `docker compose down -v` and `docker system prune --volumes` delete anonymous and named volumes — double-check before running them near a local database you want to keep.
+  `docker compose down -v` deletes the named volumes in the Compose file, so a local database is gone. `docker volume prune -a` removes every unused volume. Check twice before running them.
 </Gotcha>
 
 ## Check yourself
@@ -95,6 +108,14 @@ docker system prune                   # remove stopped containers, dangling imag
       { label: "Automatically deletes the container when it exits", description: "Keeps one-off runs from leaving stopped containers behind.", correct: true },
       { label: "Removes the image after the container starts", description: "Images are not removed by docker run --rm." },
       { label: "Deletes all named volumes attached to the container", description: "--rm only removes the container filesystem, not named volumes." }
+    ]
+  },
+  {
+    question: "docker inspect shows exit=137 oom=true for the MiniBank container. What happened?",
+    options: [
+      { label: "The kernel killed it for using more memory than its limit", description: "Heap plus non-heap memory went over the cgroup limit.", correct: true },
+      { label: "Java threw OutOfMemoryError", description: "That ends with a Java stack trace and usually exit code 1, not an OOM kill." },
+      { label: "Someone ran docker stop", description: "docker stop sends SIGTERM first; OOMKilled would be false." }
     ]
   }
 ]} />

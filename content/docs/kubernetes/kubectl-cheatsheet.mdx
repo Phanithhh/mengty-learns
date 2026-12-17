@@ -6,8 +6,8 @@ type: reference
 level: intermediate
 tags: [kubernetes, kubectl, cli]
 status: stable
-updated: "2026-11-26"
-verified: "2026-11-26"
+updated: "2026-12-17"
+verified: "2026-12-17"
 tested_with:
   kubernetes: "1.35.10"
 cards:
@@ -35,7 +35,8 @@ sources:
 ---
 
 ## TL;DR
-Daily `kubectl` commands for inspecting cluster state (`get`, `describe`, `explain`), applying manifests (`apply`, `delete`), debugging containers (`logs`, `exec`, `port-forward`), and watching deployments (`rollout status`).
+Daily `kubectl` commands: inspect (`get`, `describe`, `explain`), apply, debug (`logs`, `exec`, `port-forward`, `debug`) and roll out.
+The troubleshooting table maps the six common Pod problems to the first command to run.
 
 ## Inspecting resources
 
@@ -82,7 +83,21 @@ kubectl rollout status deployment/web   # watch a rolling update until complete
 kubectl rollout history deployment/web  # list past ReplicaSet revisions
 kubectl rollout undo deployment/web     # roll back to the previous revision
 kubectl get events --sort-by=.metadata.creationTimestamp
+kubectl logs <pod> --previous           # logs of the crashed container, not the new one
 ```
+
+## Troubleshooting: first command for each symptom
+
+| Symptom | Usual cause | First command |
+|---|---|---|
+| `Pending` | Not enough CPU/memory requested capacity, taints, affinity | `kubectl describe pod` (Events) |
+| `ImagePullBackOff` | Wrong tag, private registry without credentials | `kubectl describe pod` |
+| `CrashLoopBackOff` | App exits on start (bad config, DB unreachable), or liveness kills it | `kubectl logs <pod> --previous` |
+| `OOMKilled`, exit 137 | Memory over the limit; for Java, heap too close to the limit | `kubectl describe pod` (Last State) |
+| Running but 503 | Service selector doesn't match, or Pods not Ready | `kubectl get endpointslices -l kubernetes.io/service-name=<svc>` |
+| Can't resolve a Service name | Wrong namespace, or CoreDNS problem | `kubectl exec <pod> -- nslookup <svc>.<ns>` |
+
+More detail: [probes](/docs/kubernetes/probes), [requests and limits](/docs/kubernetes/requests-limits-oom), [Service routing](/docs/kubernetes/service-routing).
 
 ## Check yourself
 
@@ -101,6 +116,14 @@ kubectl get events --sort-by=.metadata.creationTimestamp
       { label: "kubectl describe pod <pod-name>", description: "describe prints the Pod's Events table and container state reasons.", correct: true },
       { label: "kubectl explain pod", description: "explain prints API field documentation, not live Pod events." },
       { label: "kubectl rollout history", description: "rollout history lists Deployment revisions, not Pod-level events." }
+    ]
+  },
+  {
+    question: "A MiniBank Pod is in CrashLoopBackOff. kubectl logs shows only a fresh start-up banner. What next?",
+    options: [
+      { label: "kubectl logs <pod> --previous", description: "It shows the log of the container that crashed, where the real error is.", correct: true },
+      { label: "kubectl rollout history", description: "Lists revisions; it doesn't show why the container died." },
+      { label: "kubectl delete pod and hope", description: "The ReplicaSet creates the same failing Pod again." }
     ]
   }
 ]} />

@@ -1,12 +1,26 @@
 ---
 title: Containers
-description: Images, layers, caching and Dockerfiles that stay small.
+description: Images, layers, Dockerfiles, Compose, networking, storage and hardening, with a Spring Boot bank service as the running example.
 type: explanation
 level: beginner
 status: stable
-updated: 2026-11-27
+updated: "2026-12-17"
 ---
 
-Images, layers, caching and Dockerfiles that stay small.
+## TL;DR
+A container is an isolated Linux process started from an image. Learn how images are built and cached, how containers talk and store data, and how to run them safely.
+Every page uses the MiniBank Spring Boot service and ends with a 30-second interview answer.
+
+## Suggested order
+
+| Step | Pages | You will be able to say |
+|---|---|---|
+| 1. What a container is | [Docker basics](/docs/containers/docker-basics) | Namespaces, cgroups, and what the JVM sees |
+| 2. Building images | [Image layers and cache](/docs/containers/image-layers-cache), [Multi-stage builds](/docs/containers/multi-stage-nextjs), [Dockerfile best practices](/docs/containers/dockerfile-best-practices) | Why order, stages and exec form matter |
+| 3. Running several | [Compose](/docs/containers/compose), [Networking](/docs/containers/docker-networking), [Volumes vs bind mounts](/docs/containers/volumes-vs-bind-mounts) | How services find each other and keep data |
+| 4. Running safely | [Non-root and scanning](/docs/containers/non-root-and-scanning) | Least privilege and CVE gates |
+| 5. Quick reference | [Docker cheatsheet](/docs/containers/docker-cheatsheet) | The everyday commands |
+
+Next: [Kubernetes](/docs/kubernetes) runs these images on many machines. Supply-chain topics (SBOM, signing, digest pins) are in [supply chain](/docs/security/supply-chain).
 
 <LearningMap section="containers" />

@@ -1,53 +1,102 @@
 ---
 title: "Pipeline Anatomy: Triggers, Jobs, Cache, Artifacts"
-description: How a CI/CD pipeline turns a git push into parallel jobs, cached dependencies, build artifacts, and a deployment gate.
-updated: "2026-11-26"
-verified: "2026-11-26"
+description: What CI, continuous delivery and continuous deployment mean, and how triggers, jobs, caches, artifacts and gates build once and promote one Java artifact.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: concept
 type: explanation
 level: beginner
-tags: [ci-cd, github-actions, pipeline, caching, artifacts]
+tags: [ci-cd, github-actions, pipeline, caching, artifacts, dora, interview]
 tested_with:
-  pnpm: "11.6.0"
-  node: "22.22.3"
+  pnpm: "11.6.0 (this site's ci.yml)"
 cards:
-  - q: "In GitHub Actions, do separate jobs in the same workflow share a filesystem by default?"
-    a: "No. Each job runs on a fresh runner VM/container, so files must be passed via artifacts or caches."
-  - q: "What is the difference between a CI cache and a CI artifact?"
-    a: "A cache speeds up future runs by reusing dependencies (like the pnpm store), whereas an artifact preserves build outputs or test reports from a specific run."
-  - q: "Why should a deploy job sit behind a gate (needs + environment protection)?"
-    a: "It ensures lint, typecheck, tests, and build all pass before any artifact is promoted to production."
-  - q: "What does actions/setup-node with cache: pnpm do in .github/workflows/ci.yml?"
-    a: "It restores the pnpm store keyed by pnpm-lock.yaml before install and saves new entries after the job finishes."
+  - q: "Continuous delivery vs continuous deployment?"
+    a: "Delivery: every change that passes the pipeline is ready to release, and a person decides when. Deployment: every passing change goes to production automatically."
+  - q: "What does 'build once, promote the same artifact' mean?"
+    a: "Build the jar or image one time, then deploy that exact artifact (by digest) to test and prod. Never rebuild per environment."
+  - q: "Do jobs in one GitHub Actions workflow share files?"
+    a: "No. Each job gets a fresh runner; pass files with artifacts (this run) or caches (future runs)."
+  - q: "What are DORA's five software delivery metrics?"
+    a: "Change lead time, deployment frequency, failed deployment recovery time, change fail rate, and deployment rework rate."
 related:
   - ci-cd/github-actions
+  - ci-cd/caching
+  - ci-cd/deploy-and-rollback
   - ci-cd/this-site-pipeline
+  - security/supply-chain
 sources:
-  - title: "GitHub Docs: Understanding GitHub Actions"
-    url: https://docs.github.com/en/actions/get-started/understand-github-actions
+  - title: "Martin Fowler: Continuous Integration"
+    url: https://martinfowler.com/articles/continuousIntegration.html
+  - title: "Martin Fowler: Continuous Delivery"
+    url: https://martinfowler.com/bliki/ContinuousDelivery.html
+  - title: "DORA: Software delivery performance metrics"
+    url: https://dora.dev/guides/dora-metrics/
   - title: "GitHub Docs: Workflow syntax for GitHub Actions"
     url: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
-  - title: "GitHub Docs: Caching dependencies to speed up workflows"
-    url: https://docs.github.com/en/actions/using-workflows/caching-dependencies-to-speed-up-workflows
   - title: "GitHub Docs: Storing and sharing data from a workflow"
     url: https://docs.github.com/en/actions/tutorials/store-and-share-data
 ---
 
 ## TL;DR
-A CI/CD pipeline is an event-driven DAG: a **trigger** (`push`, `pull_request`) spawns **jobs** on clean runners, **caches** restore unchanged dependencies, **artifacts** carry build outputs across stages, and a **deploy gate** promotes only verified builds.
+A pipeline turns a push into checked, releasable software: a **trigger** starts **jobs** on clean runners, **caches** skip repeated downloads, **artifacts** carry outputs, and **gates** decide what may go to production.
+**Build once** and promote that same artifact through every environment.
 
-## Intent
-<Intent>
-Understand the five building blocks of every modern CI/CD pipeline—triggers, parallel jobs, caching, artifacts, and deploy gates—using this repository's own `.github/workflows/ci.yml` as a concrete reference.
-</Intent>
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Continuous integration (CI)** | A practice where each developer merges into the mainline at least daily, and each merge is verified by an automated build and tests, so that integration problems are found within minutes | Fowler, Continuous Integration |
+| **Continuous delivery** | A practice where software is kept releasable at all times, so that deploying to production is a business decision made with one click | Fowler, Continuous Delivery |
+| **Continuous deployment** | Continuous delivery where every change that passes the pipeline goes to production automatically, so that no manual release step remains | Fowler, Continuous Delivery |
+| **Artifact** | A file produced by a pipeline run (jar, image digest, test report), kept so that later jobs deploy exactly what was tested | GitHub docs, Store and share data |
+| **Gate** | A check that must pass before the pipeline moves on (tests, approval, environment rule), so that unsafe changes stop early | GitHub docs, Environments |
+
+## Example: one MiniBank change, start to finish
+
+| Stage | What runs | Output |
+|---|---|---|
+| Trigger | Pull request to `main` | Workflow starts |
+| Build and test | `mvn verify` (unit + Testcontainers tests), cached `~/.m2` | Test report |
+| Package | `docker build`, push | Image `minibank@sha256:…` (the artifact) |
+| Scan | Image and dependency scan, SBOM | Pass or fail |
+| Deploy to test | Same digest, `values-test.yaml` | Smoke test result |
+| Gate | Environment approval for `prod` | Approved |
+| Deploy to prod | **Same digest**, `values-prod.yaml` | Release |
+
+Only configuration changes between test and prod. The image is built once; prod runs the exact bytes test ran. Signing and SBOMs are in [supply chain](/docs/security/supply-chain).
+
+```yaml title="minibank-ci.yml (excerpt, not run)"
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: maven
+      - run: mvn -B verify
+```
+
+The two `uses:` lines are copied from this repo's `labs.yml`: actions are pinned to a full commit SHA, with the version as a comment.
 
 ## Problem
-Treating CI as one opaque bash script makes builds slow and brittle. Installing packages from scratch on every commit wastes minutes, running lint/test/build sequentially delays feedback, and deploying without a gate lets broken commits reach users.
+One long script that installs everything from scratch, runs every check in sequence and deploys straight away is slow and unsafe. Rebuilding per environment is worse: prod then runs something nobody tested.
+
+## Solution
+1. **Trigger (`on:`):** `pull_request`, `push` to `main`, or a tag.
+2. **Jobs (`jobs:`):** independent checks run in parallel unless linked with `needs:`.
+3. **Cache:** dependency stores (Maven `~/.m2`, pnpm store) restored by lockfile hash. See [caching](/docs/ci-cd/caching).
+4. **Artifacts:** the jar or image digest and reports, passed to later jobs.
+5. **Gates:** required checks and environment protection before deploy.
 
 <Diagram
   id="pipeline-cache-vs-artifact"
   ariaLabel="Caches flow across workflow runs while artifacts flow between jobs in the same run"
-  caption="Caches speed up future runs; artifacts pass outputs (such as out/ or test reports) between jobs in one run."
+  caption="Caches speed up future runs; artifacts pass outputs (an image digest, test reports) between jobs in one run."
   layout="tree"
   nodes={[
     { id: 'job', label: 'Build Job', subtitle: 'Install & build', icon: 'ci', category: 'service', rank: 0, order: 0 },
@@ -60,44 +109,30 @@ Treating CI as one opaque bash script makes builds slow and brittle. Installing 
   ]}
 />
 
-## Solution
-Every healthy pipeline separates five responsibilities:
-
-1. **Trigger (`on:`):** Declarative rules (`push` to `main`, `pull_request`) decide when the workflow starts.
-2. **Parallel Jobs (`jobs:`):** Independent checks (lint, typecheck, unit tests, build) run concurrently on separate runners unless linked by `needs:`.
-3. **Cache Restore / Save:** Package stores (like `pnpm` store keyed by `pnpm-lock.yaml`) are restored before `pnpm install --frozen-lockfile` and saved afterward.
-4. **Artifacts:** Build outputs (`out/`), Playwright traces, or coverage reports are uploaded so downstream jobs or reviewers can inspect or deploy them.
-5. **Deploy Gate:** Branch protection and environment rules require all check jobs to succeed before the deploy step runs.
-
-## Real-world analogy
-<Analogy>
-Think of an airport security and boarding line: your ticket scan (**trigger**) starts the process; baggage screening and passport check (**parallel jobs**) happen at separate lanes; TSA PreCheck (**cache**) lets frequent flyers skip unpacking; your boarding pass (**artifact**) is handed to the **deploy gate** agent before you step onto the plane.
-</Analogy>
-
 ## ▶ Flow: watch it work
 <Flow
   id="pipeline-anatomy"
-  title="CI/CD Pipeline: Trigger → Cache → Jobs → Artifacts → Gate"
+  title="Trigger → Jobs (with cache) → Artifact → Gate"
   nodes={[
     { id: 'trigger', label: 'Push / PR Trigger', subtitle: 'Matches on: rules', icon: 'git', category: 'external', rank: 0, order: 0 },
-    { id: 'cache', label: 'Cache Store', subtitle: 'Restore/save pnpm', icon: 'db', category: 'data', rank: 1, order: 0 },
-    { id: 'jobs', label: 'Parallel Jobs', subtitle: 'Lint / Test / Build', icon: 'ci', category: 'service', rank: 2, order: 0 },
-    { id: 'artifacts', label: 'Artifacts', subtitle: 'Save out/ & logs', icon: 'pod', category: 'concrete', rank: 3, order: 0 },
-    { id: 'deploy', label: 'Deploy Gate', subtitle: 'Checks pass → prod', icon: 'gateway', category: 'edge', rank: 4, order: 0 },
+    { id: 'jobs', label: 'Parallel Jobs', subtitle: 'Test / Build / Scan', icon: 'ci', category: 'service', rank: 1, order: 0 },
+    { id: 'cache', label: 'Cache Store', subtitle: '~/.m2, pnpm store', icon: 'db', category: 'data', rank: 2, order: 0 },
+    { id: 'artifacts', label: 'Artifact', subtitle: 'Image digest', icon: 'pod', category: 'concrete', rank: 2, order: 1 },
+    { id: 'deploy', label: 'Deploy Gate', subtitle: 'Checks pass → prod', icon: 'gateway', category: 'edge', rank: 3, order: 0 },
   ]}
   steps={[
-    { edge: 'trigger->cache', title: 'Trigger restores pnpm cache', text: 'A push or pull_request event starts the workflow and restores the pnpm store.' },
-    { edge: 'cache->jobs', title: 'Run lint, typecheck, build', text: 'Parallel jobs run pnpm install --frozen-lockfile, lint, typecheck, and build.' },
-    { edge: 'jobs->cache', title: 'Save updated cache', text: 'New packages from a changed lockfile are saved back to the cache.', kind: 'response' },
-    { edge: 'jobs->artifacts', title: 'Upload build artifacts', text: 'The build job packages out/ or test reports as workflow artifacts.' },
-    { edge: 'artifacts->deploy', title: 'Pass deploy gate & promote', text: 'Branch protection verifies all required checks passed before deploying.' },
+    { edge: 'trigger->jobs', title: 'Event starts the jobs', text: 'A push or pull_request starts the workflow; each job gets a clean runner.', label: 'start' },
+    { edge: 'jobs->cache', title: 'Restore dependencies', text: 'Each job asks for the cache keyed by the lockfile hash.', label: 'restore' },
+    { edge: 'cache->jobs', title: 'Cache hit', text: 'Dependencies come back, so the job skips downloads and runs tests and the build.', kind: 'response', label: 'hit' },
+    { edge: 'jobs->artifacts', title: 'Publish the artifact once', text: 'The build job pushes the image and records its digest.', label: 'digest' },
+    { edge: 'artifacts->deploy', title: 'Promote the same digest', text: 'After all checks and approvals, the gate deploys that digest; nothing is rebuilt.', label: 'promote' },
   ]}
 />
 
-## Code
-Here is the real `.github/workflows/ci.yml` from this repository:
+## This site's real `ci.yml`
+Copied from `.github/workflows/ci.yml` on 2026-12-17. If it differs from the file, the file wins:
 
-```yaml
+```yaml title=".github/workflows/ci.yml"
 name: CI
 
 on:
@@ -105,15 +140,18 @@ on:
     branches: [main, mengtylearns-mvp]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 11.6.0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: pnpm
@@ -123,84 +161,119 @@ jobs:
       - run: pnpm build
 ```
 
+Note the two safety lines: `permissions: contents: read` (the token can only read) and actions pinned to commit SHAs.
+
+## Measure it: DORA's five metrics
+
+| Metric | Question it answers |
+|---|---|
+| Change lead time | How long from commit to running in production? |
+| Deployment frequency | How often do we deploy? |
+| Failed deployment recovery time | How fast do we recover from a bad deploy? |
+| Change fail rate | What share of deploys need an immediate fix? |
+| Deployment rework rate | What share of deploys are unplanned fixes for production problems? |
+
+Source: [dora.dev](https://dora.dev/guides/dora-metrics/). Older material lists four; rework rate is the fifth.
+
 ## When to use / when to avoid
 <Checklist
   use={[
-    'You want fast feedback by running independent checks (lint, unit tests, build) in parallel.',
-    'You need reproducible builds using --frozen-lockfile and cached dependency stores.',
+    'Run independent checks (tests, lint, scan) in parallel for fast feedback.',
+    'Build the artifact once and promote it by digest.',
   ]}
   avoid={[
-    'Splitting a 20-second workflow into 6 tiny jobs where runner boot + checkout overhead exceeds the work saved.',
-    'Storing secrets inside caches or artifacts—both are accessible to workflow runs and should never hold credentials.',
+    'Splitting a 20-second workflow into many jobs where runner start-up costs more than it saves.',
+    'Storing secrets in caches or artifacts: other runs can read them.',
   ]}
 />
-
-## How to implement
-<Steps>
-  <Step>
-    ### Define narrow triggers
-    Trigger on `pull_request` and pushes to `main` so every merge candidate is checked.
-  </Step>
-  <Step>
-    ### Cache dependencies by lockfile hash
-    Use `actions/setup-node` with `cache: pnpm` and `pnpm install --frozen-lockfile`.
-  </Step>
-  <Step>
-    ### Gate deployment on check jobs
-    Require `lint`, `typecheck`, `test`, and `build` to pass before deploying artifacts.
-  </Step>
-</Steps>
 
 ## Pros / Cons
 <ProsCons
   pros={[
-    'Parallel jobs cut wall-clock feedback time for developers.',
-    'Immutable artifacts guarantee you deploy the exact bits that passed tests.',
+    'Parallel jobs cut feedback time.',
+    'Promoting one artifact means prod runs exactly what was tested.',
   ]}
   cons={[
-    'Cache misses or oversized artifacts can still slow runners down if not scoped carefully.',
-    'Runner startup overhead means very small scripts can be faster in one combined job.',
+    'Cache misses and large artifacts still slow runs down.',
+    'More stages and gates mean more YAML to maintain and secure.',
   ]}
 />
 
-## Relations
-<Relations
-  items={[
-    {
-      name: 'This Site Pipeline',
-      href: '/docs/ci-cd/this-site-pipeline',
-      summary: 'Walkthrough of all workflows in this repository (ci.yml, labs.yml, inbox.yml).',
-    },
-    {
-      name: 'Write a GitHub Actions Workflow',
-      href: '/docs/ci-cd/github-actions',
-      summary: 'Hands-on guide to writing and linting GitHub Actions YAML.',
-    },
-  ]}
-/>
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"CI means everyone merges to main often and every merge is built and tested automatically. Continuous delivery keeps main always releasable, so release is a button; continuous deployment presses the button automatically. For MiniBank the pipeline runs `mvn verify` with Testcontainers, builds the image once, scans it, deploys the same digest to test and then, after approval, to prod. In a bank I'd usually stop at continuous delivery with an approval gate, because change control needs a record; the trade-off is slower lead time, which I track with DORA metrics."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "CI/CD means GitHub Actions." | "CI is a practice: small, frequent merges verified automatically. The tool is just how." |
+| "We build for each environment." | "Build once, promote the same digest; only config differs." |
+| "DORA has four metrics." | "Five now: lead time, deploy frequency, recovery time, change fail rate, and rework rate." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Cache vs artifact? | Cache: speeds up future runs, may be missing. Artifact: output of this run that later jobs rely on. |
+| Where do security checks go? | Early and cheap ones on every PR (SAST, dependency scan, secrets scan); image scan after build. |
+| How do you keep prod changes audited? | Protected environments with approvers, and the pipeline log links commit, digest and approver. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A bank's pipeline runs `mvn package` and `docker build` separately in the `deploy-test` and `deploy-prod` jobs. Prod had a bug test never showed; it turned out a SNAPSHOT dependency changed between the two builds. Redesign the pipeline.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. One `build` job: `mvn verify`, `docker build`, push, and output the **image digest**.
+2. `deploy-test` and `deploy-prod` both `needs: build` and deploy **that digest**. No build steps in deploy jobs.
+3. Ban SNAPSHOT dependencies in release builds (Maven Enforcer) and keep a lockfile-like pinned version list.
+4. `deploy-prod` uses a protected environment with approvers.
+
+**Say it:** "Two builds made two different artifacts. I build once, pass the digest, and promote it, so prod runs exactly what test ran."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
-    question: "Why does .github/workflows/ci.yml pass --frozen-lockfile to pnpm install?",
+    question: "Why does ci.yml pass --frozen-lockfile to pnpm install?",
     options: [
-      { label: "To fail the build if pnpm-lock.yaml is out of sync with package.json, ensuring reproducible installs", description: "CI should never silently mutate the lockfile during a check run.", correct: true },
-      { label: "To skip downloading any packages", description: "Packages are still installed from cache or registry." },
-      { label: "To upload node_modules as an artifact", description: "--frozen-lockfile only controls lockfile verification during install." }
+      { label: "To fail if pnpm-lock.yaml doesn't match package.json, so installs are repeatable", description: "CI must never silently change the lockfile.", correct: true },
+      { label: "To skip downloading packages", description: "Packages are still installed from cache or registry." },
+      { label: "To upload node_modules as an artifact", description: "It only controls lockfile checking." }
     ]
   },
   {
-    question: "When should you use a GitHub Actions artifact instead of a cache?",
+    question: "When do you use an artifact instead of a cache?",
     options: [
-      { label: "When passing build outputs (like out/ or test reports) from a build job to a deploy job or reviewer", description: "Artifacts preserve outputs from a specific run; caches speed up future runs.", correct: true },
-      { label: "When storing the pnpm dependency store across unrelated PRs", description: "Cross-run dependency reuse is what caches are designed for." },
-      { label: "When storing production API keys", description: "Secrets belong in encrypted repository/environment secrets, never artifacts." }
+      { label: "To pass this run's build output (image digest, test report) to a later job", description: "Artifacts belong to one run; caches speed up future runs.", correct: true },
+      { label: "To keep the Maven repository between unrelated PRs", description: "That is a cache." },
+      { label: "To store production API keys", description: "Secrets go in encrypted secrets or OIDC, never artifacts." }
+    ]
+  },
+  {
+    question: "Every passing change goes to production with no human step. Which practice is this?",
+    options: [
+      { label: "Continuous deployment", description: "Delivery keeps it releasable; deployment releases automatically.", correct: true },
+      { label: "Continuous delivery", description: "Delivery still has a person decide when to release." },
+      { label: "Continuous integration", description: "CI is about merging and verifying, not releasing." }
+    ]
+  },
+  {
+    question: "Earlier topic: why copy pom.xml before src in the Dockerfile that this pipeline builds?",
+    options: [
+      { label: "So code-only commits reuse the cached dependency layer", description: "Faster builds in CI and locally.", correct: true },
+      { label: "Maven requires it", description: "Maven doesn't care about Docker layer order." },
+      { label: "It makes the image non-root", description: "Copy order has nothing to do with the user." }
     ]
   }
 ]} />
 
 ## Sources
-- [GitHub Docs: Understanding GitHub Actions](https://docs.github.com/en/actions/get-started/understand-github-actions)
-- [GitHub Docs: Workflow syntax for GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax)
-- [GitHub Docs: Caching dependencies to speed up workflows](https://docs.github.com/en/actions/using-workflows/caching-dependencies-to-speed-up-workflows)
+- [Martin Fowler: Continuous Integration](https://martinfowler.com/articles/continuousIntegration.html)
+- [Martin Fowler: Continuous Delivery](https://martinfowler.com/bliki/ContinuousDelivery.html)
+- [DORA: Software delivery performance metrics](https://dora.dev/guides/dora-metrics/)
+- [GitHub Docs: Workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax)
 - [GitHub Docs: Storing and sharing data from a workflow](https://docs.github.com/en/actions/tutorials/store-and-share-data)

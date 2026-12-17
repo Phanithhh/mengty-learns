@@ -1,14 +1,12 @@
 ---
 title: "ELK Logging: Pipelines, ILM & Log Hygiene"
 description: Centralize structured JSON logs with Filebeat/Fluent Bit, Elasticsearch data streams, Index Lifecycle Management (ILM), KQL queries, and PII redaction.
-updated: "2026-11-27"
-verified: "2026-11-27"
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: cheatsheet
 type: reference
 level: intermediate
-tags: [elk, elasticsearch, kibana, logging, observability, ilm]
-tested_with:
-  elasticsearch: "9.x (docs)"
+tags: [elk, elasticsearch, kibana, logging, observability, ilm, audit, interview]
 cards:
   - q: "Why should applications write structured JSON to stdout instead of shipping raw unstructured text lines for Logstash grok parsing?"
     a: "Structured JSON avoids fragile, CPU-heavy regex grok patterns and gives every log event consistent fields (timestamp, level, service, trace_id, request_id) immediately."
@@ -22,6 +20,7 @@ related:
   - foundations/observability
   - architecture/error-handling-logging
   - platform/prometheus-grafana
+  - banking/audit-trail
 sources:
   - title: "Elastic Docs: Index Lifecycle Management (ILM)"
     url: https://www.elastic.co/guide/en/elasticsearch/reference/current/index-lifecycle-management.html
@@ -29,12 +28,18 @@ sources:
     url: https://www.elastic.co/guide/en/kibana/current/kuery-query.html
   - title: "Elastic Docs: Data Streams"
     url: https://www.elastic.co/guide/en/elasticsearch/reference/current/data-streams.html
+  - title: "Elastic: open source licence for Elasticsearch and Kibana (AGPL, 2024-08-29)"
+    url: https://www.businesswire.com/news/home/20240829537786/en/Elastic-Announces-Open-Source-License-for-Elasticsearch-and-Kibana-Source-Code
+  - title: "Elasticsearch LICENSE.txt"
+    url: https://github.com/elastic/elasticsearch/blob/main/LICENSE.txt
   - title: "learn-devops: ELK / Kibana Cheat Sheet (author's notes)"
     url: https://github.com/limme-learning/learn-devops/blob/main/cheatsheets/08-elk-kibana/README.md
 ---
 
 ## TL;DR
-Emit **structured JSON to `stdout`**, ship with a lightweight collector (Filebeat or Fluent Bit), parse/redact in an ingest pipeline, and store in **Elasticsearch data streams** managed by **ILM** (`hot → warm → cold → delete`). Correlate every log with `trace_id` and `request_id`, and mask PII/tokens before they ever hit disk.
+Apps write **structured JSON to stdout**; a collector ships it, an ingest pipeline **redacts**, and **data streams with ILM** store it (`hot → warm → cold → delete`).
+Correlate with `trace_id`. Keep MiniBank's **audit logs** (who moved money, who changed a limit) in a separate, append-only stream with longer retention.
+Licence: since 2024 Elasticsearch and Kibana source can be used under **AGPL v3**, as well as SSPL and Elastic License 2.0.
 
 ## Pipeline & KQL quick reference
 
@@ -50,6 +55,17 @@ trace_id: "4bf92f3577b34da6a3ce929d0e0e4736"
 log.level: "error" and not error.type: "ValidationError"
 http.response.status_code: 504 and event.duration > 5000000000
 ```
+
+## Licence and versions (checked 2026-12-16)
+
+| Fact | Detail | Source |
+|---|---|---|
+| 2021 | Elastic moved from Apache 2.0 to SSPL + Elastic License 2.0; AWS forked OpenSearch | Coverage of the 2024 announcement |
+| August 2024 | Elastic added **AGPL v3** as a third option for the free source code | Elastic press release, 2024-08-29 |
+| Today | Default repo licence is a triple licence: AGPL v3, SSPL 1.0 or ELv2; `x-pack` code is ELv2 only | `LICENSE.txt` in elastic/elasticsearch |
+| Latest release | Elasticsearch and Kibana v9.6.0 (GitHub) | GitHub releases |
+
+For a bank, the practical question is which features you use: many features (security, ML, alerting) live in the ELv2-only `x-pack` code, and some of them need a paid subscription. Check the current subscription page and ask legal.
 
 ## ILM & retention tiers
 - **Hot:** Active writes on fast SSD/NVMe; rollover at size/age threshold (e.g. `50GB` or `1d`) so shards stay 20–50 GB.
@@ -85,10 +101,20 @@ http.response.status_code: 504 and event.duration > 5000000000
       { label: "Using Kibana Query Language (KQL) with wildcards", description: "Wildcard queries affect search latency, not index field mappings." },
       { label: "Enabling ILM delete phases", description: "ILM delete removes old indices and reduces cluster state." }
     ]
+  },
+  {
+    question: "MiniBank must keep audit events (who approved a transfer) for years and prove nobody edited them. Where do they go?",
+    options: [
+      { label: "A separate append-only stream with its own ILM retention, restricted write access and snapshots", description: "Audit logs have different retention and integrity needs than debug logs.", correct: true },
+      { label: "The same app-logs stream, deleted after 7 days", description: "Debug retention is far too short for audit evidence." },
+      { label: "Only in Kibana dashboards", description: "Dashboards show data; they are not a storage or integrity control." }
+    ]
   }
 ]} />
 
 ## Sources
+- [Elastic: AGPL option announcement (2024-08-29)](https://www.businesswire.com/news/home/20240829537786/en/Elastic-Announces-Open-Source-License-for-Elasticsearch-and-Kibana-Source-Code)
+- [Elasticsearch `LICENSE.txt`](https://github.com/elastic/elasticsearch/blob/main/LICENSE.txt), read 2026-12-16
 - [Elastic Docs: Index Lifecycle Management](https://www.elastic.co/guide/en/elasticsearch/reference/current/index-lifecycle-management.html)
 - [Elastic Docs: Kibana Query Language (KQL)](https://www.elastic.co/guide/en/kibana/current/kuery-query.html)
 - [Elastic Docs: Data Streams](https://www.elastic.co/guide/en/elasticsearch/reference/current/data-streams.html)

@@ -1,15 +1,12 @@
 ---
 title: "API Gateway Choice: Kong vs Gravitee"
 description: Decide between Kong (programmable DB-less API gateway) and Gravitee (full API management with developer portal, plans, and subscriptions).
-updated: "2026-11-27"
-verified: "2026-11-27"
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: decision
 type: explanation
 level: intermediate
-tags: [api-gateway, kong, gravitee, architecture, decision]
-tested_with:
-  kong: "3.x (docs)"
-  gravitee: "4.x (docs)"
+tags: [api-gateway, kong, gravitee, architecture, decision, interview]
 cards:
   - q: "Why should authentication (JWT/OIDC validation) live at the API gateway rather than at both the edge proxy and the API gateway?"
     a: "Two separate JWT validators inevitably drift on clock skew, allowed algorithms, or key rotation, creating a security gap where one accepts tokens the other rejects."
@@ -23,6 +20,7 @@ related:
   - platform/nginx-edge
   - security/oauth21-oidc-pkce
   - kubernetes/service-routing
+  - career/devops-sre-interview
 sources:
   - title: "Kong Docs: DB-less and Declarative Configuration"
     url: https://docs.konghq.com/gateway/latest/production/deployment-topologies/db-less-and-declarative-configuration/
@@ -35,7 +33,31 @@ sources:
 ---
 
 ## TL;DR
-Use **Nginx/Ingress** for TLS termination and volumetric IP limits, and put **one API gateway** behind it for auth, consumer quotas, and transformations. Pick **Kong** (DB-less + `decK`/KIC) for fast, GitOps-managed internal/partner APIs; pick **Gravitee APIM** when APIs are external products needing a developer portal, tiered plans, and subscription workflows.
+Put **one API gateway** behind the edge proxy: it does auth, per-client quotas and transformations, in one place only.
+Pick **Kong** (DB-less, config in Git) for internal and partner APIs; pick **Gravitee** when APIs are products with a developer portal, plans and subscriptions.
+Both are open core: the free editions are Apache 2.0, and paid editions add features.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **API gateway** | A reverse proxy that applies API policies (auth, quotas, transforms) per route and per consumer, so that services do not repeat them | Kong and Gravitee docs |
+| **Consumer** | A gateway record for one client app or partner, so that keys, quotas and logs belong to someone | Kong docs |
+| **Plan** | A Gravitee contract of policies (auth type, rate limit) that a consumer subscribes to, so that access is self-service and tiered | Gravitee docs |
+| **DB-less mode** | A Kong mode that loads all config from a declarative file at start-up, so that nodes are stateless and config lives in Git | Kong docs |
+
+## Example first: MiniBank's partner API
+A fintech partner wants to start transfers through MiniBank. The gateway checks the partner's OAuth client-credentials token, applies 50 requests per minute for its plan, adds a correlation ID, and blocks `retries` on `POST /transfers`. The transfer service then only checks business rules and object-level access.
+
+## Editions (checked 2026-12-16)
+
+| | Kong Gateway | Gravitee APIM |
+|---|---|---|
+| Free edition | Open source, Apache 2.0 (GitHub `Kong/kong`, latest tag 3.9.5) | Community Edition, Apache 2.0 |
+| Paid editions | Kong Enterprise (self-managed) and Konnect (SaaS control plane) | Enterprise Edition, needs a licence key |
+| Typical paid-only items | Check the current feature matrix: features move between tiers | Gravitee docs list event-native (MQTT, TCP) APIs and some portal features as Enterprise |
+
+Never assume a plugin is free: check the edition table before you design around it.
 
 ## Context
 An edge reverse proxy (Nginx) routes hosts and paths, but lacks consumer identity, per-client quotas, API key lifecycle, and developer onboarding. An API gateway fills that gap—provided authentication happens in **one** place only.
@@ -70,6 +92,39 @@ Default to **DB-less Kong** for internal platform APIs—zero database to back u
 - [ ] Distributed rate limiting uses Redis with `fault_tolerant: true` so a Redis blip does not take down APIs.
 - [ ] Gateway config lives in Git (KIC CRDs, `decK`, or Gravitee Operator), not manual UI/Admin API edits.
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"An API gateway is a reverse proxy that applies API policies per route and per consumer: authentication, quotas, transformations. It keeps those rules in one place instead of in every service. For MiniBank's partner API, the gateway validates the partner's token, enforces its quota and turns off retries on `POST /transfers`, so a timeout can't create a second transfer. Kong fits Git-managed internal APIs; Gravitee fits APIs sold as products with a portal. The trade-off is one more hop and a critical component, and auth must live only there, or two validators drift apart."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "The gateway does security." | "It does authentication and coarse authorization; object-level checks (is this your account?) stay in the service. See [object-level authorization](/docs/spring/object-level-authorization)." |
+| "Kong is faster, Gravitee has more features." | "I choose by product need: Git-managed DB-less config vs portal, plans and subscriptions. And I check which features are in the free edition." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Nginx and a gateway: what does each do? | Nginx: TLS, routing, per-IP limits. Gateway: consumer identity, per-client quotas, API policies. |
+| How do you avoid double charges through the gateway? | `retries: 0` on non-idempotent routes, and idempotency keys in the service. |
+| How is gateway config deployed? | As code: `decK` or Kong Ingress Controller CRDs, or the Gravitee Kubernetes Operator, via GitOps. |
+
+## Practice: solve it, then explain it
+
+**Problem.** MiniBank validates JWTs in Nginx (with a Lua module) **and** in Kong. After a key rotation, some mobile requests get 401 from Nginx while Kong would accept them. Partners also complain that their quota is shared across all their apps. What do you change?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Remove JWT validation from Nginx; keep it only in Kong, with keys fetched from the identity provider so rotation is automatic.
+2. Create one Kong consumer per partner **app** (or map the token's `client_id` to a consumer) and attach the rate-limit plugin to the consumer, so quotas are per app.
+3. Keep per-IP limits at Nginx for abuse; they are not business quotas.
+
+**Say it:** "One validator, one source of keys, and quotas tied to the consumer, not the IP."
+</details>
+
 ## Check yourself
 
 <Quiz questions={[
@@ -87,6 +142,14 @@ Default to **DB-less Kong** for internal platform APIs—zero database to back u
       { label: "A timeout does not prove the backend failed to process the request, so automatic retries risk double-charging", description: "Non-idempotent endpoints should rely on application idempotency keys rather than gateway retries.", correct: true },
       { label: "Kong DB-less mode crashes if retries is non-zero", description: "Kong allows retries in DB-less mode; the risk is duplicate side effects." },
       { label: "retries: 0 disables upstream health checks", description: "Upstream active/passive health checks are configured independently of request retries." }
+    ]
+  },
+  {
+    question: "The gateway checks a partner's token. Does the transfer service still need to check that the source account belongs to that partner's customer?",
+    options: [
+      { label: "Yes: the gateway proves who is calling; only the service knows who owns account 123", description: "Object-level authorization (BOLA) stays in the service.", correct: true },
+      { label: "No: a valid token is enough", description: "That is exactly the BOLA bug." },
+      { label: "Only for GET requests", description: "Writes are even more sensitive." }
     ]
   }
 ]} />

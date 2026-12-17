@@ -1,14 +1,14 @@
 ---
 title: Nginx Edge & Reverse Proxy
-description: Production Nginx patterns—graceful reloads, upstream keepalive pools, proxy_pass trailing-slash rules, security headers, rate limiting, and 499/502/504 triage.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: "Nginx at the edge: safe reloads, keepalive pools, proxy_pass slash rules, header inheritance, rate limits and 499/502/504 triage."
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: cheatsheet
 type: reference
 level: intermediate
-tags: [nginx, reverse-proxy, tls, rate-limiting, ingress]
+tags: [nginx, reverse-proxy, tls, rate-limiting, ingress, interview]
 tested_with:
-  nginx: "1.30.8 / 1.31.10 (docs)"
+  nginx: "1.30.9 (nginx:stable-alpine: nginx -t, proxy_pass slash, add_header inheritance)"
 cards:
   - q: "What is the difference between `proxy_pass http://backend;` and `proxy_pass http://backend/;` inside a location block?"
     a: "Adding a URI or trailing slash to proxy_pass strips the matched location prefix from the upstream path; omitting it forwards the original request URI unchanged."
@@ -34,12 +34,14 @@ sources:
 ---
 
 ## TL;DR
-Nginx handles **edge TLS termination, routing, security headers, and volumetric per-IP rate limiting**—leave JWT/business auth to your API gateway so validation logic never drifts. Always test with `nginx -t` before `nginx -s reload`, configure upstream `keepalive` pools, and watch out for `add_header` inheritance and `proxy_pass` trailing slashes.
+Nginx at MiniBank's edge does **TLS, routing, security headers and per-IP rate limits**; token checks belong to the API gateway behind it.
+Run `nginx -t` before every reload. Watch two traps we reproduced on 1.30.9: `proxy_pass` trailing slashes and `add_header` inheritance.
+In Kubernetes, the `ingress-nginx` controller was retired in March 2026: use a Gateway API controller.
 
 ## Operations
 
 ```bash
-# Always validate before reloading (not run)
+# Always validate before reloading (nginx -t run)
 nginx -t                          # syntax + file check
 nginx -T                          # dump full resolved config across includes
 nginx -s reload                   # graceful reload: drains in-flight requests
@@ -85,10 +87,21 @@ server {
 
         proxy_connect_timeout 3s;
         proxy_read_timeout    30s;
-        # Disable retries for non-idempotent payment/write endpoints:
-        # proxy_next_upstream off;
+        # POST is not retried on another upstream by default; never add non_idempotent
+        # to proxy_next_upstream on payment routes.
     }
 }
+```
+
+## What we saw on nginx 1.30.9
+
+```text
+location /keep/  { proxy_pass http://127.0.0.1:8081;  }   -> upstream saw: /keep/transfers
+location /strip/ { proxy_pass http://127.0.0.1:8081/; }   -> upstream saw: /transfers
+
+server: add_header Strict-Transport-Security ... always;
+/keep/x response: Strict-Transport-Security present
+/api/x  response (location has its own add_header Cache-Control): only Cache-Control, HSTS gone
 ```
 
 ## Gotchas
@@ -96,7 +109,7 @@ server {
 - **`add_header` inheritance:** Adding a single `add_header` inside a `location` block silently drops all `add_header` directives from the parent `server` block. Put shared headers in an `include` snippet.
 - **Trusted proxy IPs:** Without `real_ip_module` (`set_real_ip_from`), clients behind a load balancer share the LB's IP or can spoof `X-Forwarded-For`, breaking per-IP rate limits.
 - **Caching authenticated responses:** Never enable `proxy_cache` on endpoints that read `Authorization` or `Cookie` unless the identity is explicitly part of `proxy_cache_key`.
-- **Snippet annotations in `ingress-nginx`:** Disable `allow-snippet-annotations` in multi-tenant Kubernetes clusters so Ingress authors cannot inject arbitrary Nginx directives.
+- **`ingress-nginx` is retired:** Kubernetes retired the community `ingress-nginx` controller in March 2026 (no more releases or security fixes). New clusters should use a Gateway API implementation; existing ones need a migration plan. See [service routing](/docs/kubernetes/service-routing).
 
 ## Production checklist
 - [ ] `nginx -t` runs in CI and as an Ansible `validate:` step before every reload.
@@ -122,6 +135,14 @@ server {
       { label: "Clients closed the connection before Nginx finished sending the response", description: "499 is Nginx's non-standard code for client-initiated disconnect, often caused by slow upstreams or mismatched client timeouts.", correct: true },
       { label: "The upstream returned an invalid HTTP header", description: "Invalid upstream responses produce 502 Bad Gateway." },
       { label: "The client hit the limit_req rate limit", description: "Rate-limited requests return 429 (or 503 by default)." }
+    ]
+  },
+  {
+    question: "MiniBank's POST /transfers sometimes runs twice when one backend is slow. Which Nginx setting is the usual cause?",
+    options: [
+      { label: "proxy_next_upstream with the non_idempotent flag, which lets Nginx resend a POST to another server", description: "By default Nginx does not resend POST once it reached an upstream; non_idempotent turns that on. A timeout does not prove the first server did nothing, so keep it off and use idempotency keys.", correct: true },
+      { label: "keepalive 64 in the upstream block", description: "Keepalive reuses connections; it does not resend requests." },
+      { label: "server_tokens off", description: "It only hides the version string." }
     ]
   }
 ]} />

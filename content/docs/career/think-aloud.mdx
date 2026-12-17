@@ -5,7 +5,7 @@ kind: note
 type: how-to
 level: intermediate
 tags: [career, interviews, coding, communication]
-updated: "2026-11-28"
+updated: "2026-12-17"
 status: stable
 cards:
   - q: "Why do interviewers ask candidates to think aloud?"
@@ -116,6 +116,21 @@ Getting stuck is normal. What matters is that the interviewer can see you work.
 - **Coding before planning.** A fast start on the wrong approach wastes the time you need to recover.
 - **Skipping the test.** Untested code is a claim, not a result.
 
+## Practice: solve it, then explain it
+
+**Problem.** The prompt: "Given a list of transactions for one account (amount, timestamp), return the highest balance the account ever reached, starting from zero." Say aloud what you would say in the **Understand** and **Plan** steps, before any code. Then reveal the model.
+
+<details>
+<summary>Show a model answer</summary>
+
+**Understand:** "So I get transactions for one account, credits positive and debits negative, and I return the maximum running balance, starting at zero. Are they already sorted by timestamp? Can two have the same timestamp, and if so, how do I order them? Are amounts in cents or decimals?" (Assume: sorted, ties broken by id, amounts in cents as `long`.)
+
+**Plan:** "This is a running sum with a maximum: one pass, keep the current balance and the best so far. O(n) time, O(1) space. If the list weren't sorted, I'd sort first, which makes it O(n log n). I'll test an empty list, which returns 0; only debits, which returns 0 because we start at zero; and a peak in the middle."
+
+**Why it works:** the interviewer hears the contract (sorting, ties, money type), the approach and its cost, and the test plan before a single line of code. That is where most of the score is.
+
+</details>
+
 ## Key takeaways
 
 <KeyTakeaways
@@ -144,6 +159,14 @@ Getting stuck is normal. What matters is that the interviewer can see you work.
       { label: "It lets the interviewer correct a bad approach early", description: "A plan is cheaper to fix than a half-written implementation.", correct: true },
       { label: "It proves you memorized the Big-O table", description: "The goal is reasoning, not recall." },
       { label: "It is required by the compiler", description: "Complexity is not part of the code." }
+    ]
+  },
+  {
+    question: "The interviewer gives you a hint. What is the best response?",
+    options: [
+      { label: "Say what the hint changes in your plan, then continue out loud", description: "Shows you can take input and update your approach visibly.", correct: true },
+      { label: "Ignore it to show you can solve it alone", description: "Ignoring a hint looks like you can't take feedback." },
+      { label: "Silently switch to a new approach", description: "The interviewer can't follow why you changed." }
     ]
   }
 ]} />

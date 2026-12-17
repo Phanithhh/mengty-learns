@@ -1,156 +1,188 @@
 ---
 title: CI/CD for This Site
-description: How Mengty Learns validates the Next.js static build, tests hands-on labs, and collects weekly RSS inbox items using three GitHub Actions workflows.
-updated: "2026-11-26"
-verified: "2026-11-26"
+description: The five GitHub Actions workflows behind Mengty Learns, from PR checks and MiniBank Maven tests to tag-only deploys to Cloudflare Workers with a GitHub Release.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: intermediate
-tags: [ci-cd, github-actions, nextjs, labs, automation]
+tags: [ci-cd, github-actions, nextjs, labs, cloudflare-workers, interview]
 tested_with:
-  node: "22.22.3"
-  pnpm: "11.6.0"
+  pnpm: "11.6.0 (ci.yml pin)"
+  wrangler: "4.168.0 (package.json)"
 cards:
-  - q: "What three checks does .github/workflows/ci.yml run on every push and pull request?"
-    a: "pnpm lint, pnpm typecheck, and pnpm build (after pnpm install --frozen-lockfile)."
-  - q: "How does .github/workflows/labs.yml avoid running Docker or OpenTofu jobs when no matching lab files exist?"
-    a: "Each job runs a discovery step using bash globbing and sets has_files=true/false in GITHUB_OUTPUT, gating subsequent steps with if: steps.find.outputs.has_files == 'true'."
-  - q: "Why does .github/workflows/inbox.yml request only issues: write permission?"
-    a: "Least privilege: the workflow only needs to create or update the weekly GitHub issue ('Inbox week NN') and never pushes commits to the repo."
+  - q: "How many workflows does this repo have, and which one deploys?"
+    a: "Five: ci, quality, labs, inbox, deploy. Only deploy.yml deploys, and only on a vX.Y.Z tag."
+  - q: "What does a pull request get from deploy.yml?"
+    a: "The checks and, for same-repo PRs, a preview Worker version with its own URL. It is not live."
+  - q: "Which workflow runs the MiniBank Java tests?"
+    a: "labs.yml, job java: Maven on Temurin 25, with Testcontainers using the runner's Docker."
+  - q: "How do you roll back a bad production release of this site?"
+    a: "wrangler rollback to the previous Worker version (RUNBOOK section 3), then ship a PATCH release."
 related:
+  - ci-cd/pipeline-anatomy
+  - ci-cd/deploy-and-rollback
   - ci-cd/github-actions
-  - containers/dockerfile-best-practices
-  - security/owasp-top-10
+  - security/supply-chain
 sources:
   - title: "GitHub Actions Documentation"
     url: https://docs.github.com/en/actions
+  - title: "Cloudflare Workers: Versions and deployments"
+    url: https://developers.cloudflare.com/workers/configuration/versions-and-deployments/
   - title: "pnpm: Continuous Integration"
     url: https://pnpm.io/continuous-integration
 ---
 
 ## TL;DR
-This repository runs three focused GitHub Actions workflows: `ci.yml` gates every PR on `lint`, `typecheck`, and static `build`; `labs.yml` lints and builds `labs/**` only when lab files or workflows change; and `inbox.yml` creates a weekly GitHub issue from RSS feeds.
+Five workflows: `ci.yml` and `quality.yml` check every PR, `labs.yml` tests the labs (including MiniBank in Java), `inbox.yml` opens a weekly reading issue, and `deploy.yml` makes previews for PRs.
+Production deploys happen **only** when a `vX.Y.Z` tag is pushed; the same run then creates the GitHub Release.
 
-## Why it exists
-A learning site with real code labs and an RSS reading inbox needs fast feedback without mixing concerns: PRs that edit a Markdown note should not rebuild Docker images, and an automated RSS job should never have write access to repository contents.
+## Key terms
 
-## Mental model
-Each workflow has a single trigger scope and minimal permissions:
-
-| Workflow | Trigger | What it runs |
+| Term | Standard meaning, in plain words | Source |
 |---|---|---|
-| `.github/workflows/ci.yml` | `push` (`main`, `mengtylearns-mvp`) & `pull_request` | `pnpm install --frozen-lockfile`, `lint`, `typecheck`, `build` |
-| `.github/workflows/labs.yml` | `push` (`main`) & `pull_request` on `labs/**` or `labs.yml` | `hadolint` + `docker build`, `tofu fmt/validate` + `tflint`, `kubeconform`, `actionlint` |
-| `.github/workflows/inbox.yml` | Weekly `cron: '0 9 * * 1'` & `workflow_dispatch` | `node scripts/inbox.mjs` → creates/updates `"Inbox week $WEEK"` issue |
+| **Workflow** | A configurable automated process in `.github/workflows/`, made of jobs, so that events in the repo run checks or deploys | GitHub docs |
+| **Worker version** | An immutable upload of a Cloudflare Worker's code and config, so that it can be previewed or deployed and rolled back to | Cloudflare docs, Versions and deployments |
+| **Release tag** | A SemVer git tag (`vX.Y.Z`) that marks a commit as a release, so that deploys are tied to a version | AGENTS.md section 8 |
+
+## Example: one change to this site, end to end
+1. You open a PR. `ci.yml` and `quality.yml` run lint, typecheck, build, Lighthouse and axe. `deploy.yml` builds the Worker and uploads a **preview version** with a `pr-<n>` alias. Nothing is live.
+2. The PR is merged into `main`. Checks run again; nothing deploys.
+3. The lead bumps `package.json` to `0.4.2`, commits `chore(release): v0.4.2`, and pushes tag `v0.4.2`.
+4. `deploy.yml` checks that the tag matches `package.json` and is on `main`, runs the checks, deploys to `learn.limmengty.com`, then the `release` job creates GitHub Release `v0.4.2`.
+
+The same shape fits a bank service: PR checks, merge, then a **tagged** release that deploys one tested artifact and leaves an audit record.
+
+## The five workflows
+
+| Workflow | Trigger | What it does |
+|---|---|---|
+| `ci.yml` | `push` to `main` or `mengtylearns-mvp`, `pull_request` | `pnpm install --frozen-lockfile`, lint, typecheck, build |
+| `quality.yml` | `push` to `main`, `pull_request`, manual | OpenNext build, Lighthouse CI and axe against the Worker preview |
+| `labs.yml` | Changes under `labs/**` | `hadolint` + `docker build`, OpenTofu + `tflint`, `kubeconform`, `actionlint`, and Maven tests for Java labs |
+| `inbox.yml` | Monday 09:00 UTC, manual | `scripts/inbox.mjs`, then creates or updates the "Inbox week NN" issue |
+| `deploy.yml` | `pull_request`, tags `vX.Y.Z` | PR: preview Worker version. Tag: production deploy, then GitHub Release |
+
+All five set `permissions: contents: read` at the top and pin every action to a 40-character commit SHA. Only two jobs get more: `inbox` (`issues: write`) and `release` (`contents: write`).
 
 ## Do it
 
-### 1. Site build gate (`ci.yml`)
-Every push to `main` or PR runs the exact same three commands we run locally, using pinned `pnpm` `11.6.0` and Node `22`:
-
-```yaml
-# .github/workflows/ci.yml
-- uses: pnpm/action-setup@v4
-  with:
-    version: 11.6.0
-- uses: actions/setup-node@v4
-  with:
-    node-version: 22
-    cache: pnpm
-- run: pnpm install --frozen-lockfile
-- run: pnpm lint
-- run: pnpm typecheck
-- run: pnpm build
-```
-
-You can run the same gate locally before committing:
+### 1. Run the PR gate locally
 
 ```bash
-pnpm lint && pnpm typecheck && pnpm build
+pnpm lint && pnpm typecheck && pnpm test && pnpm build
 ```
 
-### 2. Path-filtered lab validation (`labs.yml`)
-`labs.yml` only triggers when `labs/**` or `.github/workflows/labs.yml` changes, and drops token permissions to `contents: read`. Each job (`docker`, `tofu`, `kubernetes`, `workflows`) checks whether matching files exist before installing tools:
+### 2. Path-filtered lab checks (`labs.yml`)
+Each job first checks whether matching files exist, so it skips tools it doesn't need:
 
-```yaml
-# .github/workflows/labs.yml
-- name: Find Dockerfiles
+```yaml title=".github/workflows/labs.yml (excerpt)"
+- name: Find Maven labs
   id: find
   shell: bash
   run: |
     shopt -s nullglob
-    files=(labs/*/Dockerfile)
+    files=(labs/*/pom.xml)
     echo "has_files=$([[ ${#files[@]} -gt 0 ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
-- name: Build Docker images (no push)
+- uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
   if: steps.find.outputs.has_files == 'true'
-  shell: bash
-  run: |
-    shopt -s nullglob
-    for df in labs/*/Dockerfile; do
-      dir="$(dirname "$df")"
-      name="$(basename "$dir")"
-      echo "::group::docker build $dir"
-      docker build --no-cache -t "lab-${name}:ci" "$dir"
-      echo "::endgroup::"
-    done
+  with:
+    distribution: temurin
+    java-version: 25
+    cache: maven
 ```
 
-The `tofu` job runs `tofu fmt -check -recursive labs/`, `tofu init -backend=false && tofu validate`, and `tflint`; `kubernetes` runs `kubeconform -strict -summary labs/**/k8s/*.yaml`; and `workflows` runs `actionlint` on `.github/workflows/*.yml`.
+### 3. Tag-only production deploy (`deploy.yml`)
 
-### 3. Weekly RSS inbox (`inbox.yml`)
-`inbox.yml` runs every Monday at 09:00 UTC (`'0 9 * * 1'`) with `permissions: issues: write`. It executes `scripts/inbox.mjs` and uses `gh` CLI to open or update one issue per ISO week so nothing is committed or published automatically:
+```yaml title=".github/workflows/deploy.yml (excerpt)"
+on:
+  pull_request:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
-```yaml
-# .github/workflows/inbox.yml
-- name: Fetch feeds
-  run: node scripts/inbox.mjs --out inbox-report.md
-
-- name: Create or update weekly inbox issue
-  env:
-    GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-  run: |
-    WEEK=$(date +%V)
-    TITLE="Inbox week $WEEK"
-    EXISTING=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title --jq ".[0].number // empty")
-    if [ -n "$EXISTING" ]; then
-      gh issue edit "$EXISTING" --body-file inbox-report.md
-    else
-      gh issue create --title "$TITLE" --body-file inbox-report.md
-    fi
+permissions:
+  contents: read
 ```
+
+Production deploys never overlap and are never cancelled half-way (`concurrency` group `deploy-production`). Deploy credentials are repository secrets (`CLOUDFLARE_API_TOKEN`), and fork PRs get none, so they stop after the checks. See [OIDC, not keys](/docs/ci-cd/oidc-not-keys) for the keyless alternative where the cloud supports it.
 
 ## Gotchas
-- **Lockfile drift:** `ci.yml` and `inbox.yml` both pass `--frozen-lockfile`; updating `package.json` without committing `pnpm-lock.yaml` fails immediately.
-- **Unpinned actions vs pinned versions:** `labs.yml` pins `actions/checkout@v4.2.2` and `hadolint/hadolint-action@v3.5.0`, whereas `ci.yml` uses `@v4` tags — prefer full version tags or commit SHAs for supply-chain hardening.
-- **`labs.yml` path filter:** If you add a new lab tool that touches files outside `labs/**`, `labs.yml` will not trigger unless you update its `paths:` list.
+- **Lockfile drift:** changing `package.json` without `pnpm-lock.yaml` fails `--frozen-lockfile` at once.
+- **Mixed pin comments:** `ci.yml` and `inbox.yml` comment their SHAs as `# v4`, while `deploy.yml` and `quality.yml` use `# v7.0.1`. Both are SHA-pinned; the comment is only a label for people and Renovate.
+- **Path filters:** a lab tool that reads files outside `labs/**` won't trigger `labs.yml` unless you widen `paths:`.
+- **Tag must match:** a tag that differs from `package.json` `version`, or isn't on `main`, is rejected.
 
 ## Production checklist
-- [ ] Run `pnpm lint && pnpm typecheck && pnpm build` locally before pushing.
-- [ ] Keep `permissions` scoped per workflow (`contents: read` for checks, `issues: write` for the inbox bot).
-- [ ] Pin `pnpm` and Node versions across all workflows so local and CI builds match.
+- [ ] Every workflow keeps `contents: read` at the top; extra permissions only per job.
+- [ ] Every `uses:` is SHA-pinned, updated by Renovate.
+- [ ] Production deploys only from a SemVer tag, with a GitHub Release.
+- [ ] Rollback steps written down and tried (`docs/deploy/RUNBOOK.md`).
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"My learning site has five GitHub Actions workflows. PRs run lint, typecheck, build, Lighthouse and accessibility checks, and get a preview deploy that isn't live. Production deploys only from a SemVer tag that must match `package.json` and be on main; the same run creates the GitHub Release, so every deploy is a release. Every action is SHA-pinned and the token is read-only by default. The trade-off is ceremony: a one-line fix still needs a version bump and a tag, but I always know what's live and can roll back by version."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Merging to main deploys." | "Merging only checks. A tag deploys, and the deploy creates the release, so audit and rollback map to a version." |
+| "CI has write access so it can do things." | "Read-only by default; write only for the one job that needs it." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Why a preview per PR? | Reviewers see the real build on the real platform before merge, without touching production. |
+| What if the deploy fails after the tag? | No release is created; fix and re-create the tag on the fix (allowed only before a release exists). |
+| How would this look for a bank API? | Same stages, plus an approval environment, image signing and a change record. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A teammate wants `deploy.yml` to deploy on every push to `main` "to save time", and to give the whole workflow `contents: write` so the release step works. What do you answer?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Keep tag-only deploys.** Pushing to `main` would deploy unversioned code with no release record, and rollback would no longer map to a version.
+2. **Keep write access per job.** Only the `release` job needs `contents: write`. If the build or a third-party action is compromised, a read-only token can't push code or move tags.
+3. To save time, make the release steps easy (a script for bump + tag), not less safe.
+
+**Say it:** "Tags give us versioned, auditable deploys, and least privilege per job limits the damage of a bad action. Speed comes from tooling, not from removing the gate."
+
+</details>
 
 ## Check yourself
 
 <Quiz questions={[
   {
-    question: "Why does .github/workflows/labs.yml check has_files before running Docker, OpenTofu, or kubeconform steps?",
+    question: "You merge a PR into main. What does deploy.yml do?",
     options: [
-      { label: "To skip installing heavy tools and avoid empty-glob errors when a job has no matching lab files", description: "Each job gates tool setup and execution on steps.find.outputs.has_files == 'true'.", correct: true },
-      { label: "Because GitHub Actions refuses to run bash scripts without GITHUB_OUTPUT", description: "GITHUB_OUTPUT is optional; it is used here to pass the boolean flag between steps." },
-      { label: "To push built Docker images to Docker Hub only when files exist", description: "labs.yml explicitly builds with --no-cache and does not push images." }
+      { label: "Nothing: production deploys only on a vX.Y.Z tag", description: "Pushes to main run checks in ci.yml and quality.yml only.", correct: true },
+      { label: "Deploys to production", description: "That would skip the release rule." },
+      { label: "Creates a GitHub Release", description: "The release is created only after a tag deploy succeeds." }
     ]
   },
   {
-    question: "What does .github/workflows/inbox.yml do with the fetched RSS items?",
+    question: "Why does labs.yml check has_files before installing tools?",
     options: [
-      { label: "Creates or updates a single weekly GitHub issue named 'Inbox week NN'", description: "Nothing is committed to the repo or published to the site automatically.", correct: true },
-      { label: "Commits new MDX files directly to main", description: "The workflow only has issues: write permission and never pushes commits." },
-      { label: "Deploys a new version of the Next.js site", description: "Deployment is separate from the weekly RSS inbox workflow." }
+      { label: "To skip tools and avoid empty-glob errors when no matching lab files exist", description: "Each job gates on steps.find.outputs.has_files.", correct: true },
+      { label: "GitHub refuses bash without GITHUB_OUTPUT", description: "GITHUB_OUTPUT just passes the flag between steps." },
+      { label: "To push images only when files exist", description: "labs.yml builds without pushing." }
+    ]
+  },
+  {
+    question: "Which job in this repo gets contents: write?",
+    options: [
+      { label: "Only the release job in deploy.yml", description: "It needs it to create the GitHub Release.", correct: true },
+      { label: "Every job, to be safe", description: "The default is read-only on purpose." },
+      { label: "The inbox job", description: "It gets issues: write, not contents: write." }
     ]
   }
 ]} />
 
 ## Sources
 - [GitHub Actions Documentation](https://docs.github.com/en/actions)
+- [Cloudflare Workers: Versions and deployments](https://developers.cloudflare.com/workers/configuration/versions-and-deployments/)
 - [pnpm: Continuous Integration](https://pnpm.io/continuous-integration)

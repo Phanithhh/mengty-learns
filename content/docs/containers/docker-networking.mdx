@@ -1,8 +1,8 @@
 ---
 title: Docker Networking & Embedded DNS
 description: Compare bridge, host, and none network drivers, user-defined bridge DNS resolution, container-to-container traffic, and safe port publishing.
-updated: "2026-11-27"
-verified: "2026-11-27"
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: concept
 type: explanation
 level: intermediate
@@ -21,6 +21,8 @@ cards:
 related:
   - containers/compose
   - foundations/networking-basics
+  - foundations/firewall-basics
+  - kubernetes/service-routing
 sources:
   - title: "Docker Docs: Networking Overview"
     url: https://docs.docker.com/engine/network/
@@ -31,7 +33,26 @@ sources:
 ---
 
 ## TL;DR
-Put containers that talk to each other on a **user-defined `bridge` network** so they resolve names via Docker's **embedded DNS (`127.0.0.11`)** instead of fragile IP addresses. Use **`none`** for offline jobs, **`host`** only when NAT overhead matters, and publish internal ports to **`127.0.0.1`** so they don't leak to the public internet.
+Put containers that talk to each other on a **user-defined bridge**: they find each other by name through Docker's DNS (`127.0.0.11`).
+Publish only what outsiders need, and bind it to **`127.0.0.1`** behind a host proxy. `host` and `none` are special cases.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Network driver** | A Docker plugin that decides how a container's network namespace is connected (`bridge`, `host`, `none`, `overlay`), so that you choose the isolation you need | Docker docs, Networking overview |
+| **User-defined bridge** | A bridge network you create, which adds name-based DNS and isolates its containers from other networks, so that services find each other by name | Docker docs, Bridge driver |
+| **Published port** | A host IP and port forwarded by Docker to a container port (`-p host:container`), so that callers outside Docker can reach it | Docker docs, Port publishing |
+| **Network namespace** | A kernel feature that gives a process its own interfaces, routes and `localhost`, so that each container's network is separate | `network_namespaces(7)` |
+
+## Example: MiniBank publishes one port
+In `labs/minibank/compose.yaml`, PostgreSQL has **no** `ports:` entry. The app reaches it as `db:5432` inside the project network. Only Nginx is published, and only on loopback: `127.0.0.1:8080:80`. From the internet, the database does not exist; from the laptop, you open `http://localhost:8080`.
+
+| Service | Published? | Reached as |
+|---|---|---|
+| `db` (PostgreSQL) | No | `db:5432`, from other containers only |
+| `app` (Spring Boot) | No | `app:8080`, from Nginx |
+| `nginx` | `127.0.0.1:8080` | `http://localhost:8080` on the host |
 
 ## Intent
 <Intent>
@@ -88,7 +109,7 @@ Creating an isolated user-defined bridge and publishing only the app port on loo
 docker network create app-net
 
 # Run Postgres with zero published host ports (only reachable on app-net) (not run)
-docker run -d --name db --network app-net -e POSTGRES_PASSWORD=dev postgres:19
+docker run -d --name db --network app-net -e POSTGRES_PASSWORD=dev postgres:18-alpine
 
 # Run API on the same bridge, binding host port 3000 to loopback only (not run)
 docker run -d --name api --network app-net -p 127.0.0.1:3000:3000 my-api:1.0
@@ -155,6 +176,38 @@ docker run -d --name api --network app-net -p 127.0.0.1:3000:3000 my-api:1.0
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Each container gets its own network namespace. On a user-defined bridge, Docker runs a DNS server so containers reach each other by name without publishing ports. Publishing with `-p` is only for callers outside Docker. In MiniBank, PostgreSQL is never published; the app uses `db:5432`, and only Nginx is published on `127.0.0.1`. The trade-off: bridges are single-host, so across machines you need an overlay or Kubernetes networking."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I publish the DB port so the app can reach it." | "Containers on the same network don't need `-p`. Publishing the DB only adds exposure." |
+| "UFW blocks it anyway." | "Docker's NAT rules are evaluated before UFW's input rules, so `-p 5432:5432` can be public. Bind `127.0.0.1` or don't publish." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Why doesn't name DNS work on the default bridge? | It's the legacy network; only user-defined networks get embedded DNS. |
+| What does `--internal` do? | The network gets no route out, so a database on it can't call the internet. |
+| How is this different in Kubernetes? | Every Pod gets its own IP and a Service gives a stable name; see [Service routing](/docs/kubernetes/service-routing). |
+
+## Practice: solve it, then explain it
+
+**Problem.** A security scan of a bank's test VPS finds PostgreSQL open to the internet on 5432. The host firewall (UFW) denies all inbound traffic. The Compose file has `ports: ["5432:5432"]` on `db` "so the app can connect".
+
+<details>
+<summary>Show a model answer</summary>
+
+`"5432:5432"` binds `0.0.0.0`, and Docker's own NAT rules forward the traffic before UFW's input rules see it. The app doesn't need the published port at all: it reaches `db:5432` on the project network. Remove `ports:`; if a developer needs access, use `127.0.0.1:5432:5432` or an SSH tunnel. Then rotate the database password, since it was exposed.
+
+**Say it:** "Publishing was never needed for container-to-container traffic, and Docker's NAT bypassed UFW. I removed the port, kept the DB on an internal network, and rotated the credential."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
@@ -171,6 +224,14 @@ docker run -d --name api --network app-net -p 127.0.0.1:3000:3000 my-api:1.0
       { label: "It binds 0.0.0.0 and Docker's NAT rules can expose the port publicly despite UFW default-deny", description: "Always bind internal services to 127.0.0.1 or don't publish them at all.", correct: true },
       { label: "It automatically switches the container to the 'none' network", description: "-p publishes a bridge port; it does not use the 'none' driver." },
       { label: "It disables Docker's embedded DNS", description: "Port publishing does not disable 127.0.0.11 DNS." }
+    ]
+  },
+  {
+    question: "Earlier topic: in Compose, the app's depends_on waits for db with condition: service_healthy. What does the app use to reach db?",
+    options: [
+      { label: "The service name db, resolved by Docker's DNS", description: "Compose puts both on one project network with name DNS.", correct: true },
+      { label: "localhost:5432", description: "localhost is the app container itself." },
+      { label: "The db container's IP, copied from docker inspect", description: "IPs change on restart; names don't." }
     ]
   }
 ]} />

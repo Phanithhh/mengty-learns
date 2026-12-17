@@ -1,25 +1,27 @@
 ---
-title: "Take‑home assignments"
-description: "A 45‑minute framework for approaching a take‑home engineering exercise, from reading the prompt to submission."
+title: "Take-home assignments"
+description: "Plan a take-home exercise: read the prompt, write assumptions, timebox the code and tests, and submit a README that explains your trade-offs."
 kind: note
 type: how-to
 level: intermediate
 tags: [career, interviews, take-home]
-updated: "2026-11-28"
+updated: "2026-12-17"
 status: stable
 cards:
-  - q: "What is the first thing you should do when you receive a take‑home prompt?"
+  - q: "What is the first thing you should do when you receive a take-home prompt?"
     a: "Read the entire prompt once, then reread it to highlight requirements, constraints, and evaluation criteria."
   - q: "Why is it important to write down your assumptions?"
     a: "Explicit assumptions let the reviewer understand your reasoning and give you a sheet to refer back to if you get stuck."
   - q: "How should you structure your solution code?"
     a: "Organise into a clear project layout, add a README with your approach, and commit early so the diff is readable."
   - q: "What should you include in the final submission package?"
-    a: "Running instructions, a short write‑up of trade‑offs, and any known limitations or next steps."
+    a: "Running instructions, a short write-up of trade-offs, and any known limitations or next steps."
 related:
   - career/negotiating-an-offer
   - career/first-90-days
-  - ci-cd/pipeline-anatomy
+  - career/interview-loop
+  - spring/testing-with-testcontainers
+  - craft/writing-a-good-pr
 sources:
   - title: "Tech Interview Handbook"
     url: https://www.techinterviewhandbook.org/
@@ -29,13 +31,14 @@ sources:
 
 ## TL;DR
 
-A take‑home assignment is a chance to show your engineering practice, not just a correct answer. Read the prompt carefully, state your assumptions, write clean code, and document your trade‑offs. Treat it like a mini‑project that you would ship to production.
+A take-home shows how you work, not only whether the code runs. Read the prompt twice, write your assumptions, and timebox: core path and tests first.
+Finish with a README that explains how to run it, your trade-offs and what you left out.
 
 ## You will learn
 
 <YouWillLearn
   items={[
-    "Parse a take‑home prompt into requirements, constraints, and success criteria",
+    "Parse a take-home prompt into requirements, constraints, and success criteria",
     "Make your assumptions explicit so the reviewer can follow your logic",
     "Structure code and write a short README that explains your approach",
   ]}
@@ -45,8 +48,8 @@ A take‑home assignment is a chance to show your engineering practice, not just
 
 <OnePicture
   id="career-takehome-flow"
-  title="Take‑home assignment flow"
-  caption="Four standard phases, each with a focus and typical duration."
+  title="Take-home assignment flow"
+  caption="Four phases; split your time budget across them."
   nodes={[
     { id: 'read', label: 'Read prompt', subtitle: 'Highlight requirements', category: 'client', rank: 0, order: 0 },
     { id: 'assume', label: 'Assume', subtitle: 'Write assumptions', category: 'service', rank: 1, order: 0 },
@@ -60,56 +63,94 @@ A take‑home assignment is a chance to show your engineering practice, not just
   ]}
 />
 
-| Minutes | Phase | Focus |
+| Share of your time | Phase | Focus |
 |---|---|---|
-| 0‑5 | Read prompt | Identify requirements, constraints, evaluation criteria |
-| 5‑10 | Assume | Write down assumptions; note what you will not implement |
-| 10‑30 | Code | Implement the solution; keep code readable and modular |
-| 30‑45 | Submit | Package code, add README, note known limitations |
+| About 10% | Read prompt | Requirements, constraints, how it is evaluated |
+| About 10% | Assume | Assumptions; what you will not implement |
+| About 60% | Code and test | Core path first, with tests; then edge cases |
+| About 20% | Submit | README, run instructions, known limitations |
+
+If the company suggests a time (for example "about 4 hours"), respect it and say how long you spent. Ask before you go far beyond it.
 
 ## 2. Read the prompt
 
 - Read it through once without editing.
 - Reread and highlight:
   - **What the system must do** (functional requirements).
-  - **Non‑functional constraints** (performance, language, framework).
+  - **Non-functional constraints** (performance, language, framework).
   - **How you will be evaluated** (tests, manual review, specific features).
-- Write a one‑sentence summary in your own words; this becomes the mental model for the rest of the exercise.
+- Write a one-sentence summary in your own words; this becomes the mental model for the rest of the exercise.
 
 ## 3. Make assumptions explicit
 
-Write a short assumptions section (3‑5 bullets) that covers:
+Write a short assumptions section (3-5 bullets) that covers:
 
 - **Input format** – what data structures or APIs you expect.
 - **Output format** – what the solution must return.
 - **Edge cases you will not handle** – e.g. "I will not handle concurrent writes".
-- **Language or library choices** – e.g. "I will use Python 3.11 with the standard library only".
+- **Language or library choices** – e.g. "Java 25 and Spring Boot, with an in-memory H2 database for simplicity; PostgreSQL in production".
 
 If the interviewer or reviewer disagrees with an assumption, you can adjust quickly because it is documented.
 
 ## 4. Code the solution
 
 - **Project layout**: `src/` for implementation, `tests/` for unit tests, `README.md` for overview.
-- **Readability**: use meaningful variable names, split functions into small units, add brief comments for non‑obvious logic.
-- **Testing**: write at least one happy‑path test and one edge‑case test. If time runs short, prioritize the happy path.
+- **Readability**: use meaningful variable names, split functions into small units, add brief comments for non-obvious logic.
+- **Testing**: write at least one happy-path test and one edge-case test. If time runs short, prioritize the happy path.
 - **Known limitations**: add a "TODO" or a short paragraph at the bottom of the README.
 
 ## 5. Submit the package
 
 - Create a compressed archive (zip/tar.gz) or push to a git repo the reviewer can access.
 - The README should contain:
-  - The one‑sentence summary.
+  - The one-sentence summary.
   - The assumptions list.
-  - How to run the solution (`python3 main.py` or `npm start`).
-  - The trade‑offs you made.
+  - How to run the solution (for example `./mvnw spring-boot:run` and `./mvnw test`).
+  - The trade-offs you made.
   - Any known limitations or next steps.
 - Send the link or upload the file before the deadline.
+
+## Worked example: a bank take-home
+
+Prompt: "Build a REST API to transfer money between two accounts. Use Java. You have one week; we expect about 4 hours."
+
+**Assumptions written in the README:**
+
+- One currency; amounts as `BigDecimal` with 2 decimals.
+- Accounts are created by a seed script; no account API.
+- No authentication (out of scope); I would check account ownership in a real system.
+- Concurrency matters: two transfers from one account must not overdraw it.
+
+**What to put the 4 hours into:**
+
+| Priority | Item | Why the reviewer cares |
+|---|---|---|
+| 1 | `POST /transfers` with validation and a single transaction | The core path |
+| 2 | Tests: happy path, insufficient funds, same account, negative amount | Shows you think about failure |
+| 3 | A concurrency test: 10 parallel transfers from one account | The bank-specific risk |
+| 4 | Idempotency key on the request | Safe retries |
+| 5 | README with trade-offs and "what I'd do next" | Lets the reviewer follow your thinking |
+
+Leave out a UI, Docker orchestration and microservices unless asked. They cost hours and add little signal.
+
+## Practice: solve it, then explain it
+
+**Problem.** You are 3 hours into the transfer take-home above. The core API and unit tests work. You have about 1 hour left. Choose between (a) adding a React UI, (b) adding the concurrency test, or (c) refactoring to hexagonal architecture. Choose and write the README line that explains it.
+
+<details>
+<summary>Show a model answer</summary>
+
+**Choose (b), the concurrency test.** It proves the most important property for a bank (no overdraft under parallel requests) and the reviewer will likely ask about it.
+
+**README line:** "I spent the last hour on a parallel transfer test (10 threads, one account) rather than a UI, because overdraft under concurrency is the main risk. With more time I'd add idempotency keys and a hexagonal split between the transfer logic and the web layer."
+
+</details>
 
 ## Check yourself
 
 <Quiz questions={[
   {
-    question: "What is the most important part of a take‑home assignment?",
+    question: "What is the most important part of a take-home assignment?",
     options: [
       { label: "Clear assumptions and a concise README", description: "The reviewer can follow your reasoning and see what you chose not to do.", correct: true },
       { label: "Writing the most performant solution possible", description: "Premature optimisation can obscure the design.", correct: false },
@@ -122,6 +163,14 @@ If the interviewer or reviewer disagrees with an assumption, you can adjust quic
       { label: "As soon as you have read the prompt", description: "Keeps your reasoning visible and lets you adjust if needed.", correct: true },
       { label: "Only if you get stuck during coding", description: "Too late; the reviewer already lost the thread.", correct: false },
       { label: "Never – the code should speak for itself", description: "Assumptions are part of the design story.", correct: false }
+    ]
+  },
+  {
+    question: "The company says 'about 4 hours'. You need 8 to finish everything you planned. What do you do?",
+    options: [
+      { label: "Finish the core path and tests within the time, and list the rest as next steps in the README", description: "Respects the time box and shows you can prioritise.", correct: true },
+      { label: "Spend 8 hours and say it took 4", description: "Dishonest, and the interview will expose it." },
+      { label: "Submit half-done code without explanation", description: "The reviewer can't tell what you chose to leave out." }
     ]
   }
 ]} />

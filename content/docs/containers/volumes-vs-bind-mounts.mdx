@@ -1,8 +1,8 @@
 ---
 title: Volumes vs Bind Mounts vs tmpfs
 description: Choose the right Docker storage mount—named volumes, bind mounts, or tmpfs—avoid UID permission mismatches, and back up persistent volumes safely.
-updated: "2026-11-26"
-verified: "2026-11-26"
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: explanation
 level: beginner
@@ -22,6 +22,8 @@ related:
   - containers/docker-basics
   - containers/compose
   - containers/dockerfile-best-practices
+  - foundations/backups-and-dr
+  - kubernetes/configmaps-secrets
 sources:
   - title: "Docker Docs: Storage overview"
     url: https://docs.docker.com/engine/storage/
@@ -34,7 +36,25 @@ sources:
 ---
 
 ## TL;DR
-Container filesystems are ephemeral. Use **named volumes** for persistent app/database state managed by Docker, **bind mounts** for sharing host source code or config files in development, and **tmpfs** for fast, non-persistent secrets or `/tmp` scratch space.
+A container's own writes vanish with it. Use a **named volume** for data that must survive (databases), a **bind mount** to share a host file or folder (config, source code in dev), and **tmpfs** for scratch data kept only in RAM.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Named volume** | Storage that Docker creates and manages outside any container, so that data survives `docker rm` and can move between containers | Docker docs, Volumes |
+| **Bind mount** | A mount of an existing host file or folder into a container, so that both sides see the same files | Docker docs, Bind mounts |
+| **tmpfs mount** | A mount backed only by host memory, so that temporary data is fast and never written to disk | Docker docs, tmpfs mounts |
+| **Writable layer** | The thin per-container layer on top of the image layers, so that a container can change files without changing the image | Docker docs, Storage drivers |
+
+## Example: MiniBank storage
+| Path | Mount | Why |
+|---|---|---|
+| PostgreSQL data | Named volume (`pgdata:/var/lib/postgresql/data`) | Balances and ledger rows must survive a restart |
+| `deploy/postgres/01-app-role.sh` | Bind mount, read-only (`:ro`) | A host script the database runs once at first start |
+| App `/tmp` | `tmpfs` | The root filesystem is read-only; Tomcat needs scratch space |
+
+All three are in `labs/minibank/compose.yaml` (the lab database has no volume, so its data is lost on `down`; fine for a demo, never for a bank).
 
 ## Why it exists
 Writing inside a container's default writable layer ties data to that container's lifecycle (`docker rm` destroys it) and goes through the union filesystem (Copy-on-Write), which is slower for heavy database I/O. Mounts bypass the writable layer and map a path inside the container to storage outside it.
@@ -97,7 +117,7 @@ docker run --rm \
 ```
 
 ## When you DON'T need this
-- **Stateless apps and static sites:** A Next.js static export or stateless API holding state in a managed database needs **zero** local Docker volumes. Keeping containers stateless makes scaling and replacement trivial.
+- **Stateless apps:** an API that keeps its state in a managed database needs no volume. Stateless containers are easy to replace and scale.
 - **Multi-node clusters:** Local Docker volumes live on one host's disk. In Kubernetes or multi-host deployments, use managed cloud databases or CSI PersistentVolumes instead of host-local volumes.
 - **Cost / complexity trade-off:** Named volumes are free and simple on one server, but you own backups, disk space monitoring, and host migration. Managed object storage (S3/R2) or managed Postgres costs money per GB/hour in exchange for automated replication and snapshots.
 
@@ -111,6 +131,39 @@ docker run --rm \
 - [ ] Bind mounts for config files use `readonly` (`ro`).
 - [ ] Container `USER` UID matches volume ownership on Linux hosts.
 - [ ] Backups of stateful volumes are automated and periodically restored into a test container.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Docker has three mount types. A named volume is storage Docker manages outside the container, so data survives `docker rm`; a bind mount shares a host path; tmpfs keeps data in RAM only. In MiniBank, PostgreSQL data would go on a named volume, the init script is a read-only bind mount, and the app's `/tmp` is tmpfs because its root filesystem is read-only. The trade-off: a volume lives on one host, so it is not a backup and not HA; for production money data I'd use a managed database with backups."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "A volume keeps the data safe." | "It survives the container, not the disk or the host. I still need backups and tested restores." |
+| "Bind-mount the code in prod too." | "Bind mounts tie the container to a host path and UID. In prod the code is in the image." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do you back up a Postgres volume? | `pg_dump` (logical) from the running DB, or stop writes and archive the volume. Test the restore. |
+| Why "permission denied" on a bind mount? | The host folder's owner UID doesn't match the container's UID. |
+| What is the Kubernetes version of a volume? | A PersistentVolumeClaim; `emptyDir` is like tmpfs or scratch space. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A developer runs `docker compose down -v` to "clean up" a test bank stack, and all test accounts disappear. Another week, the app container fails with `Permission denied` writing to a bind-mounted `./uploads`.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. `-v` deletes the named volumes in the Compose file, so the database data is gone. Use `docker compose down` without `-v`, and keep a seed script or a `pg_dump` to restore.
+2. The app runs as UID 10001, but `./uploads` belongs to the developer's UID. Change the folder owner (`chown 10001:10001 uploads`), or use a named volume, which Docker creates for the container.
+
+**Say it:** "`down -v` is a delete, not a stop. The permission error is a UID mismatch between host and container."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
@@ -128,6 +181,14 @@ docker run --rm \
       { label: "Compose stops the containers and deletes the named volumes declared in the Compose file", description: "The -v flag removes named volumes; omit -v to preserve database data across restarts.", correct: true },
       { label: "Compose backs up the volume to /var/backups before stopping", description: "Docker Compose never creates automatic backups." },
       { label: "Only tmpfs mounts are removed", description: "tmpfs mounts already vanish when a container stops; -v deletes named volumes." }
+    ]
+  },
+  {
+    question: "Earlier topic: MiniBank's app has read_only: true. Tomcat must write temp files. Which mount fits?",
+    options: [
+      { label: "tmpfs at /tmp", description: "Scratch data in RAM; the rest of the filesystem stays read-only.", correct: true },
+      { label: "A named volume at /", description: "That would make the whole root writable and persistent." },
+      { label: "A bind mount of the host's /tmp", description: "It shares host files with the container for no reason." }
     ]
   }
 ]} />

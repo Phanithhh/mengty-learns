@@ -1,94 +1,158 @@
 ---
 title: "Argo CD vs Flux: Picking a GitOps Controller"
-description: Compare Argo CD and Flux CD across architecture, web UI, multi-tenancy, Helm/Kustomize support, and team fit.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Compare Argo CD and Flux on architecture, UI, multi-tenancy and Helm handling, and pick one for a bank platform team.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: decision
 type: explanation
 level: intermediate
-tags: [gitops, argocd, flux, kubernetes, decision]
-tested_with:
-  argocd: "3.6 (docs)"
-  flux: "2.10 (docs)"
+tags: [gitops, argocd, flux, kubernetes, decision, interview]
 cards:
   - q: "What is the main architectural difference between Argo CD and Flux?"
-    a: "Argo CD is a centralized application controller with a built-in API server and web UI; Flux is a composable set of Kubernetes-native toolkit controllers (source, kustomize, helm) with no built-in UI."
+    a: "Argo CD is one application controller with an API server and web UI. Flux is a set of small controllers (source, kustomize, helm, notification) with no built-in UI."
   - q: "How do Argo CD and Flux handle Helm charts differently?"
-    a: "Argo CD renders Helm charts via helm template and applies the manifests itself; Flux's helm-controller runs native Helm releases with Helm's upgrade/rollback lifecycle."
-  - q: "Which tool fits teams that want a visual resource tree and SSO dashboard out of the box?"
-    a: "Argo CD, because it ships with a rich web UI, RBAC, and SSO/OIDC integration built in."
+    a: "Argo CD renders the chart (like helm template) and applies the manifests itself. Flux's helm-controller runs real Helm releases with Helm's upgrade and rollback."
+  - q: "What is the CNCF status of Argo and Flux?"
+    a: "Both are CNCF graduated projects (Flux in November 2022, Argo in December 2022)."
   - q: "When is Flux a better fit than Argo CD?"
-    a: "When you want lightweight, modular Kubernetes-native CRDs, native Helm release management, or GitOps-per-namespace without running a central web UI."
+    a: "When you want light, Kubernetes-native CRDs, native Helm releases, and per-namespace tenancy through service accounts, with no central UI."
 related:
   - gitops/what-is-gitops
   - gitops/drift-reconciliation
   - kubernetes/helm-basics
+  - career/devops-sre-interview
 sources:
-  - title: "Argo CD Docs: Architecture"
-    url: https://argo-cd.readthedocs.io/en/latest/operator-manual/architecture/
-  - title: "Flux Docs: Core Concepts & Architecture"
+  - title: "Argo CD documentation: architecture"
+    url: https://argo-cd.readthedocs.io/en/stable/operator-manual/architecture/
+  - title: "Flux documentation: core concepts"
     url: https://fluxcd.io/flux/concepts/
-  - title: "Flux Docs: Helm Controller"
+  - title: "Flux documentation: Helm controller"
     url: https://fluxcd.io/flux/components/helm/
+  - title: "CNCF: Flux graduates (2022-11-30)"
+    url: https://www.cncf.io/announcements/2022/11/30/flux-graduates-from-cncf-incubator/
+  - title: "CNCF: Argo graduates (2022-12-06)"
+    url: https://www.cncf.io/announcements/2022/12/06/the-cloud-native-computing-foundation-announces-argo-has-graduated/
 ---
 
 ## TL;DR
-Both **Argo CD** and **Flux** are graduated CNCF GitOps pull controllers. Pick **Argo CD** if you want a **built-in web UI, SSO, and visual resource diffing** for app teams; pick **Flux** if you prefer **lightweight modular CRDs, native Helm release lifecycle, and Kubernetes-native RBAC** with no UI overhead.
+Both are **CNCF graduated** pull-based GitOps controllers, under Apache 2.0.
+Pick **Argo CD** for a built-in **web UI, SSO and visual diffs** for app teams. Pick **Flux** for **small modular controllers, native Helm releases and Kubernetes-native RBAC**.
+Switching later is real work, because their CRDs differ.
 
-## Context
-Once you adopt pull-based GitOps (`gitops/what-is-gitops`), you need an in-cluster controller to watch Git and reconcile Kubernetes manifests. Argo CD and Flux are the two standard choices, and migrating later is non-trivial because their CRDs (`Application`/`ApplicationSet` vs `GitRepository`/`Kustomization`/`HelmRelease`) differ.
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Argo CD `Application`** | A custom resource that links one source (repo, path, revision) to one destination (cluster, namespace), so that Argo CD knows what to reconcile | Argo CD docs |
+| **`AppProject`** | An Argo CD resource that limits which repos, clusters and namespaces a group of Applications may use, so that teams are isolated | Argo CD docs |
+| **Flux `Kustomization`** | A Flux custom resource that applies a path from a source on an interval, so that plain YAML or Kustomize overlays stay reconciled | Flux docs |
+| **`HelmRelease`** | A Flux custom resource that runs a real Helm install or upgrade, so that Helm hooks, tests and rollback work as in the Helm CLI | Flux docs |
+
+## Example first: two MiniBank teams
+- The **transfer team** wants to see why a deploy is stuck without `kubectl` access. Argo CD's UI shows the resource tree, the live diff and Pod logs, behind SSO.
+- The **platform team** runs 30 Helm-installed operators (cert-manager, External Secrets, Kyverno). Flux's `HelmRelease` keeps Helm's own release history and rollback.
+
+Many banks pick one tool for both; a few run Argo CD for apps and Flux for the platform layer. One tool is simpler to secure and audit.
 
 ## Comparison
 
-| Dimension | Argo CD (v3.6) | Flux CD (v2.10) |
+Versions checked on GitHub releases on 2026-12-16: Argo CD **v3.6.7**, Flux **v2.10.2** (not run here).
+
+| Dimension | Argo CD | Flux |
 |---|---|---|
-| **Architecture** | Monolithic control plane (API server, repo-server, application-controller) | Composable GitOps Toolkit controllers (`source`, `kustomize`, `helm`, `notification`) |
-| **Web UI** | Rich built-in UI (resource tree, live diff, sync buttons, logs) | None built-in (CLI `flux`, or optional third-party/Headlamp plugins) |
-| **Multi-tenancy** | `AppProject` + built-in RBAC + OIDC/SSO | Native Kubernetes `ServiceAccount` + `Namespace` RBAC |
-| **Helm support** | Renders via `helm template` and tracks manifests directly | `helm-controller` executes real Helm releases (`HelmRelease` CRD) |
-| **Kustomize support** | Built-in via repo-server | Dedicated `kustomize-controller` with health checks & dependencies |
-| **Footprint** | Heavier (Redis + API server + repo-server + controller) | Lighter; install only the controllers you need |
+| **Architecture** | API server, repo-server, application controller, Redis | Separate controllers: `source`, `kustomize`, `helm`, `notification` |
+| **Web UI** | Built in: resource tree, live diff, sync buttons, logs | None built in; CLI `flux` or third-party UIs |
+| **Multi-tenancy** | `AppProject` + Argo CD RBAC + OIDC SSO | Namespaces + `ServiceAccount` impersonation |
+| **Helm** | Renders the chart and applies manifests | `helm-controller` runs real Helm releases |
+| **Footprint** | Heavier | Lighter; install only what you need |
 
 ## Decision criteria
-1. **Do developers need a self-service UI?** If non-k8s-expert developers debug deploys via a browser, Argo CD's UI saves hours of `kubectl` support.
-2. **Do you rely heavily on Helm hooks, tests, and native Helm releases?** Flux's `helm-controller` runs real Helm SDK upgrades/rollbacks rather than `helm template` + `kubectl apply`.
-3. **How do you model multi-tenancy?** Argo CD manages its own `AppProject` RBAC layer; Flux delegates directly to Kubernetes `ServiceAccount` impersonation per namespace.
+1. **Do developers need a self-service UI?** If yes, Argo CD saves support time.
+2. **Do you depend on Helm hooks, tests and rollback?** Flux runs the Helm SDK; Argo CD maps hooks to its own sync hooks.
+3. **How do you model tenants?** Argo CD has its own RBAC layer; Flux uses Kubernetes RBAC directly.
 
 <MyTake>
-For most product teams starting with GitOps, I pick **Argo CD** because the visual resource tree and live diff immediately answer "why is my deploy stuck?" without giving everyone `kubectl` access. For platform-heavy clusters running dozens of Helm operators, **Flux** is cleaner and lighter.
+For product teams new to GitOps, I pick **Argo CD**: the UI answers "why is my deploy stuck?" without giving everyone `kubectl`. For a platform layer full of Helm operators, **Flux** is lighter.
 </MyTake>
 
 ## Gotchas
-- **Argo CD Helm hooks:** because Argo CD uses `helm template`, Helm lifecycle hooks are mapped to Argo CD sync waves/hooks—some complex third-party charts behave slightly differently than `helm upgrade`.
-- **Flux `Kustomization` vs Kustomize:** Flux's `Kustomization` CRD wraps Kustomize *and* plain YAML directories, which confuses newcomers expecting a `kustomization.yaml` requirement.
-- **Secret decryption:** neither tool decrypts secrets magically—both require a plugin or controller (ESO, SOPS, or SealedSecrets).
+- **Argo CD and Helm hooks:** hooks become Argo CD sync hooks and waves; some charts behave differently from `helm upgrade`.
+- **Flux `Kustomization` is not `kustomization.yaml`:** the CRD also applies plain YAML folders.
+- **Secrets:** neither decrypts secrets by itself. Use SOPS, Sealed Secrets or External Secrets.
+- **Argo CD UI is an attack surface:** put it behind SSO and keep the admin account disabled.
 
 ## Production checklist
-- [ ] Pin controller versions in your bootstrap repo
-- [ ] Enable automated drift detection and alerts (Slack/webhook) for failed syncs
-- [ ] Scope tenant permissions (`AppProject` in Argo CD; `spec.serviceAccountName` in Flux) so one team cannot deploy into another team's namespace
-- [ ] Store Git credentials with read-only deploy keys or GitHub App tokens
+- [ ] Pin controller versions in the bootstrap repo.
+- [ ] Alert on failed syncs and on OutOfSync.
+- [ ] Scope tenants: `AppProject` in Argo CD, `spec.serviceAccountName` in Flux.
+- [ ] Read-only deploy keys or GitHub App tokens for repo access.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Argo CD and Flux are both CNCF graduated GitOps controllers that pull from Git and reconcile Kubernetes. Argo CD is one product with a UI, SSO and its own RBAC; Flux is a toolkit of small controllers that uses Kubernetes RBAC and real Helm releases. For MiniBank's app teams I'd pick Argo CD because the UI lets developers debug deploys without cluster access. The trade-off is a heavier control plane and a UI to secure; for a Helm-heavy platform layer, Flux is lighter."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Argo CD has a UI, Flux doesn't." | "Also: Argo CD renders Helm itself, Flux runs Helm releases; Argo CD has its own RBAC, Flux impersonates service accounts." |
+| "Argo CD is more popular." | "I choose by team needs: self-service UI and SSO vs a light, Helm-native toolkit. Migration is costly, so I decide once." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do you stop team A deploying into team B's namespace? | Argo CD: `AppProject` destinations. Flux: per-tenant service account with namespace RBAC. |
+| How do you manage many clusters? | Argo CD `ApplicationSet` generators; Flux bootstrap per cluster from one repo. |
+| Do they replace CI? | No. CI builds, tests and pushes images; the controller deploys. |
+
+## Practice: solve it, then explain it
+
+**Problem.** MiniBank has 3 clusters (dev, staging, prod), 6 app teams with little Kubernetes experience, and a platform team of 2. Auditors want proof that app teams cannot touch the `vault` namespace. Choose a controller and describe the tenancy setup in 4 lines.
+
+<details>
+<summary>Show a model answer</summary>
+
+Argo CD, because app teams need a UI and SSO.
+1. One `AppProject` per team; `destinations` list only that team's namespaces in each cluster.
+2. SSO groups map to Argo CD roles: teams can sync their own apps, only platform can edit projects.
+3. Platform components (Vault, ESO, Kyverno) live in a `platform` project that only the platform group can change.
+4. Evidence for auditors: the project YAML in Git plus Argo CD's audit events.
+
+**Say it:** "The UI decided the tool; the `AppProject` boundaries are the actual control."
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
-    question: "Which statement accurately describes how Argo CD and Flux handle Helm charts?",
+    question: "How do Argo CD and Flux handle Helm charts?",
     options: [
-      { label: "Argo CD renders charts with helm template; Flux runs native Helm releases via helm-controller", description: "This is a core difference when dealing with Helm hooks, rollbacks, and release Secrets.", correct: true },
-      { label: "Neither tool supports Helm without converting charts to Kustomize first", description: "Both Argo CD and Flux have first-class Helm support." },
-      { label: "Flux only supports Helm v2, while Argo CD supports Helm v4", description: "Both support modern Helm." }
+      { label: "Argo CD renders the chart and applies manifests; Flux runs real Helm releases", description: "This matters for hooks, rollback and release Secrets.", correct: true },
+      { label: "Neither supports Helm without converting to Kustomize", description: "Both support Helm directly." },
+      { label: "Only Argo CD supports Helm", description: "Flux has a dedicated helm-controller." }
     ]
   },
   {
-    question: "A platform team wants minimal cluster overhead, no web UI, and strict enforcement via Kubernetes ServiceAccount impersonation per namespace. Which is the stronger fit?",
+    question: "A platform team wants low overhead, no web UI and tenancy through Kubernetes ServiceAccount impersonation. Which fits better?",
     options: [
-      { label: "Flux CD", description: "Flux is modular, has no built-in UI, and uses native Kubernetes ServiceAccount impersonation for multi-tenancy.", correct: true },
-      { label: "Argo CD", description: "Argo CD includes a full API server, Redis, and web UI by default." }
+      { label: "Flux", description: "Modular controllers, no built-in UI, native impersonation.", correct: true },
+      { label: "Argo CD", description: "It ships an API server, Redis and a UI, and uses its own RBAC layer." },
+      { label: "Either is identical here", description: "Their tenancy models differ: AppProject vs ServiceAccount impersonation." }
+    ]
+  },
+  {
+    question: "Which piece of Argo CD stops the transfer team from deploying into the vault namespace?",
+    options: [
+      { label: "The AppProject's allowed destinations", description: "Projects limit repos, clusters and namespaces.", correct: true },
+      { label: "selfHeal: true", description: "Self-heal re-applies Git; it does not restrict where." },
+      { label: "The Application's targetRevision", description: "That picks a Git revision, not a namespace boundary." }
     ]
   }
 ]} />
 
 ## Sources
-- [Argo CD Docs: Architecture](https://argo-cd.readthedocs.io/en/latest/operator-manual/architecture/)
-- [Flux Docs: Core Concepts](https://fluxcd.io/flux/concepts/)
-- [Flux Docs: Helm Controller](https://fluxcd.io/flux/components/helm/)
+- [Argo CD documentation: architecture](https://argo-cd.readthedocs.io/en/stable/operator-manual/architecture/)
+- [Flux documentation: core concepts](https://fluxcd.io/flux/concepts/)
+- [Flux documentation: Helm controller](https://fluxcd.io/flux/components/helm/)
+- [CNCF: Flux graduates](https://www.cncf.io/announcements/2022/11/30/flux-graduates-from-cncf-incubator/) and [Argo graduates](https://www.cncf.io/announcements/2022/12/06/the-cloud-native-computing-foundation-announces-argo-has-graduated/)
+- Versions: [Argo CD releases](https://github.com/argoproj/argo-cd/releases), [Flux releases](https://github.com/fluxcd/flux2/releases) (checked 2026-12-16)

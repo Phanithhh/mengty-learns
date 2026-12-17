@@ -1,25 +1,27 @@
 ---
 title: "Frontend interview flow"
-description: "A 45‑minute walkthrough of a typical frontend interview, from phone screen to culture fit."
+description: "The usual rounds of a frontend interview, what each checks, and how a full-stack developer shows frontend skill with a worked example."
 kind: concept
 type: explanation
 level: intermediate
 tags: [career, interviews, frontend]
-updated: "2026-11-28"
+updated: "2026-12-17"
 status: stable
 cards:
   - q: "What is the first round of a frontend interview usually focused on?"
     a: "A phone screen with a recruiter or engineer to verify basic qualifications and communication style."
   - q: "What kind of coding question appears in the technical screen?"
     a: "A data-structure or algorithm problem, often on a shared editor, lasting 30-45 minutes."
-  - q: "What should you prepare for the system‑design portion?"
-    a: "A small service or UI system (e.g. a comment feed, a modal library) and be ready to discuss trade‑offs, state management, and performance."
-  - q: "What do interviewers look for in the culture‑fit conversation?"
+  - q: "What should you prepare for the system-design portion?"
+    a: "A small service or UI system (e.g. a comment feed, a modal library) and be ready to discuss trade-offs, state management, and performance."
+  - q: "What do interviewers look for in the culture-fit conversation?"
     a: "Alignment with the team's values, communication style, and willingness to learn."
 related:
   - career/think-aloud
   - career/system-design-framework
   - frontend/react-component-architecture
+  - frontend/accessibility-wcag-basics
+  - frontend/data-fetching-tanstack-query
 sources:
   - title: "Front End Interview Handbook"
     url: https://www.frontendinterviewhandbook.com/
@@ -29,7 +31,8 @@ sources:
 
 ## TL;DR
 
-A frontend interview follows a predictable path: phone screen, technical coding, system design, and culture fit. Knowing the structure helps you allocate your time and present your thinking clearly.
+A frontend loop usually has a screen, a coding round, a UI or system design round, and a behavioural round. Each is a separate session.
+Show working UI code, state and data-fetching choices, and accessibility; as a full-stack developer, connect them to the API.
 
 ## You will learn
 
@@ -37,7 +40,7 @@ A frontend interview follows a predictable path: phone screen, technical coding,
   items={[
     "Navigate the four standard rounds of a frontend interview",
     "Articulate your thought process while coding on a shared editor",
-    "Prepare a concise system‑design story that touches on trade‑offs",
+    "Prepare a concise system-design story that touches on trade-offs",
   ]}
 />
 
@@ -46,7 +49,7 @@ A frontend interview follows a predictable path: phone screen, technical coding,
 <OnePicture
   id="career-frontend-flow"
   title="Frontend interview flow"
-  caption="Four standard rounds, each with a focus and typical duration."
+  caption="Four common rounds; companies vary in order and length."
   nodes={[
     { id: 'phone', label: 'Phone screen', subtitle: 'Recruiter call', category: 'client', rank: 0, order: 0 },
     { id: 'tech', label: 'Technical screen', subtitle: 'Coding test', category: 'service', rank: 1, order: 0 },
@@ -60,52 +63,90 @@ edges={[
 ]}
 />
 
-| Minutes | Round | Focus |
+| Round | What it checks | Prepare with |
 |---|---|---|
-| 0‑5 | Phone screen | Verify basics; note communication style |
-| 5‑30 | Technical screen | Code a data‑structure or algorithm problem |
-| 30‑45 | System design | Design a small frontend‑oriented service |
-| 40‑45 | Culture fit | Discuss values, team dynamics, growth areas |
+| Screen | Background, motivation, communication | A 60-second pitch ([interview loop](/docs/career/interview-loop)) |
+| Coding | JavaScript or TypeScript, DOM or React, small algorithms | [Coding patterns](/docs/career/coding-interview-patterns), [think aloud](/docs/career/think-aloud) |
+| UI or system design | Components, state, data fetching, performance, accessibility | [React component architecture](/docs/frontend/react-component-architecture), [accessibility](/docs/frontend/accessibility-wcag-basics) |
+| Behavioural | Working with designers, product and backend | [Story bank](/docs/career/story-bank) |
+
+Each round is its own session; ask the recruiter for the length and format of each.
 
 ## 2. Phone screen
 
-- Usually 5–10 minutes with a recruiter or engineer.
+- A short call with a recruiter or an engineer; ask how long it is.
 - They ask about your resume, notice any gaps, and check communication.
-- Prepare a one‑minute "elevator pitch" that highlights your frontend experience and a project you're proud of.
-- Be ready to discuss notice periods, relocation, or salary expectations.
+- Prepare a one-minute "elevator pitch" that highlights your frontend experience and a project you're proud of.
+- Be ready to discuss notice period and salary expectations; see [negotiating an offer](/docs/career/negotiating-an-offer) for scripts.
 
 ## 3. Technical screen
 
 - Conducted on a shared editor (VS Code Live Share, CoderPad, or similar).
 - Typical problem: reverse a linked list, find the first unique character in a string, or implement a shallow copy of an object.
-- **Think out loud**: state the brute‑force approach, then optimise.
+- **Think out loud**: state the brute-force approach, then optimise.
 - **Complexity**: state time and space before you write code.
 - **Edge cases**: mention at least one (null input, empty string, large input).
 
 ## 4. System design
 
-- You may design a small frontend‑related system: a comment widget, a modal library, a real‑time chat component, or a static‑site generator.
+- You may design a small frontend-related system: a comment widget, a modal library, a real-time chat component, or a static-site generator.
 - **Scope**: agree on what is in and out of scope up front.
-- **Trade‑offs**: discuss state management (Redux, Zustand, React Context), performance (virtual DOM, memoisation), and SEO if relevant.
+- **Trade-offs**: discuss state management (Redux, Zustand, React Context), performance (virtual DOM, memoisation), and SEO if relevant.
 - **Wrap**: summarise the main design decision and one risk you would monitor.
+
+## Worked example: design a transfer form
+
+Prompt: "Design the 'send money' form in a mobile banking web app."
+
+| Concern | What to say |
+|---|---|
+| Components | `TransferForm` (fields, validation), `AccountPicker`, `ConfirmDialog`, `ResultScreen` |
+| State | Form state stays local; the account list is server state from a query cache |
+| Validation | Amount > 0 with at most 2 decimals, client-side for speed; the server validates again and is the authority |
+| Double submit | Disable the button while sending **and** send an idempotency key, because a lost response can still cause a retry |
+| Errors | Distinguish "failed" from "pending": a timeout shows "we are checking", never "failed" |
+| Accessibility | Labels on every field, errors linked to inputs, focus moves to the result |
+
+A full-stack candidate scores well by linking the UI to the backend: "The idempotency key is generated when the form opens, so a retry sends the same key and the server returns the first result."
+
+## Practice: solve it, then explain it
+
+**Problem.** In the transfer form, users on slow networks tap "Send" twice and sometimes see two transfers. The team proposes "just disable the button". Is that enough? Explain in under a minute.
+
+<details>
+<summary>Show a model answer</summary>
+
+"Disabling the button helps, but it isn't enough. If the response is lost, the user may reload and send again, or the client library may retry. The real fix is end to end: the form creates an idempotency key once, sends it with every attempt, and the server stores it with a unique constraint and returns the first result for repeats. The UI shows 'pending' on a timeout instead of 'failed', so the user doesn't try again."
+
+Backend side: [idempotency keys](/docs/banking/idempotency-keys).
+
+</details>
 
 ## Check yourself
 
 <Quiz questions={[
   {
-    question: "What is the typical duration of a frontend technical screen?",
+    question: "A recruiter says the loop has four rounds. What should you ask?",
     options: [
-      { label: "30–45 minutes", description: "A coded problem on a shared editor.", correct: true },
-      { label: "5–10 minutes", description: "That is the phone screen.", correct: false },
-      { label: "60–90 minutes", description: "Too long for a single coding question.", correct: false }
+      { label: "The format and length of each round, and the language or framework expected", description: "Formats vary by company; asking lets you prepare the right way.", correct: true },
+      { label: "Nothing: all frontend loops are the same", description: "Rounds, lengths and tools differ between companies." },
+      { label: "Only the salary range", description: "Useful, but it doesn't help you prepare for the rounds." }
     ]
   },
   {
-    question: "When designing a small frontend system, which trade‑off should you always mention?",
+    question: "In a UI design round, where should the list of the user's accounts live?",
     options: [
-      { label: "State management vs. component reusability", description: "Different stores suit different patterns.", correct: true },
-      { label: "Font rendering vs. colour contrast", description: "Not a typical design trade‑off.", correct: false },
-      { label: "Server vs. client rendering", description: "Important, but not the only one.", correct: false }
+      { label: "In a server-state cache (for example a query library), not copied into global UI state", description: "It is server data: it needs caching, refetching and invalidation.", correct: true },
+      { label: "In a global store, loaded once at login", description: "It goes stale after a transfer and needs manual invalidation." },
+      { label: "Hard-coded in the component", description: "Accounts change per user and over time." }
+    ]
+  },
+  {
+    question: "Why must the server validate the transfer amount if the form already does?",
+    options: [
+      { label: "Anyone can call the API without the form, so client checks are only for user experience", description: "The server is the only place you control.", correct: true },
+      { label: "The server doesn't need to; the form is enough", description: "An attacker or a buggy client can skip the form." },
+      { label: "Only to format the number", description: "Formatting is not the reason; trust is." }
     ]
   }
 ]} />

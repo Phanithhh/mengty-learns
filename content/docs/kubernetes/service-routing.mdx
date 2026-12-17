@@ -1,30 +1,31 @@
 ---
 title: "Service Routing: Ingress → Service → Pod"
-description: How a Kubernetes request travels from a user's browser through Ingress and Service to a healthy Pod and back.
+description: How a request reaches a healthy Pod through Gateway API or Ingress, a Service and its EndpointSlices, and why ingress-nginx is retired.
 kind: concept
 type: explanation
 level: intermediate
-tags: [kubernetes, networking, ingress, service]
+tags: [kubernetes, networking, ingress, gateway-api, service, interview]
 tested_with:
-  kubernetes: "1.35.10"
+  kubernetes: "1.35.10 (lab); 1.37 (docs)"
 status: stable
-updated: "2026-11-26"
-verified: "2026-11-26"
+updated: "2026-12-17"
+verified: "2026-12-17"
 cards:
   - q: "What is the role of Ingress vs Service in Kubernetes?"
     a: "Ingress handles L7 HTTP/HTTPS routing (host, path, TLS) and forwards to a Service; Service provides a stable virtual ClusterIP and L4 load balancing across Ready Pods."
   - q: "How does a Service avoid sending traffic to a Pod that is still starting or failing?"
-    a: "An EndpointSlice only includes Pods whose readinessProbe succeeds; unready Pods are removed from the Service's endpoints."
+    a: "The EndpointSlice lists every matching Pod but marks unready ones ready=false; kube-proxy sends traffic only to ready endpoints."
   - q: "What happens if Pod IPs change during a rolling deployment?"
     a: "Clients and Ingress target the Service's stable ClusterIP/DNS name, while kube-proxy updates DNAT rules from the updated EndpointSlice."
   - q: "How does a Service match which Pods receive its traffic?"
     a: "Via spec.selector matching the Pod's metadata.labels (for example app: web)."
-  - q: "Is a Kubernetes ClusterIP Service an L7 proxy process?"
-    a: "No. It is a stable virtual IP implemented in the kernel by kube-proxy using DNAT and conntrack, not a running proxy server."
+  - q: "What should a new cluster use instead of ingress-nginx?"
+    a: "Gateway API (Gateway + HTTPRoute) with a maintained controller. ingress-nginx was retired in March 2026: no more releases or security fixes."
 related:
   - kubernetes/kubectl-cheatsheet
   - kubernetes/pods-deployments
-  - containers/multi-stage-nextjs
+  - kubernetes/probes
+  - containers/docker-networking
 sources:
   - title: "Kubernetes Docs: Service"
     url: https://kubernetes.io/docs/concepts/services-networking/service/
@@ -32,9 +33,54 @@ sources:
     url: https://kubernetes.io/docs/concepts/services-networking/ingress/
   - title: "Kubernetes Docs: EndpointSlices"
     url: https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/
+  - title: "Kubernetes Docs: Gateway API"
+    url: https://kubernetes.io/docs/concepts/services-networking/gateway/
+  - title: "Kubernetes Docs: Virtual IPs and Service proxies"
+    url: https://kubernetes.io/docs/reference/networking/virtual-ips/
+  - title: "Kubernetes Blog: Ingress NGINX retirement"
+    url: https://kubernetes.io/blog/2025/11/11/ingress-nginx-retirement/
 ---
 
 import { K8S_REQUEST_FLOW } from '@/lib/flows/k8s-request';
+
+## TL;DR
+A **Service** gives changing Pods one stable name and virtual IP; its **EndpointSlices** mark which Pods are ready. A **Gateway** (or the older **Ingress**) routes outside HTTP traffic by host and path to Services.
+`ingress-nginx` was retired in March 2026, so new clusters should use **Gateway API** with a maintained controller.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Service** | An API object that exposes a set of Pods (chosen by labels) behind one stable name and virtual IP, so that clients don't track Pod IPs | kubernetes.io glossary |
+| **EndpointSlice** | An object that lists the network endpoints of a Service with conditions such as `ready`, so that proxies know where to send traffic | Kubernetes docs, EndpointSlices |
+| **kube-proxy** | A node agent that programs packet rules (iptables or nftables) for Service virtual IPs, so that traffic to a ClusterIP reaches a Pod | Kubernetes docs, Virtual IPs |
+| **Ingress** | An API object that maps outside HTTP(S) hosts and paths to Services, so that many Services share one entry point (frozen; Gateway API is its successor) | Kubernetes docs, Ingress |
+| **Gateway API** | A set of role-based API objects (GatewayClass, Gateway, HTTPRoute…) for routing traffic into and inside a cluster, so that platform and app teams own separate parts | Kubernetes docs, Gateway API |
+
+## Example: reaching the MiniBank API
+A customer app calls `https://api.minibank.example/transfers`. The **Gateway** (owned by the platform team) terminates TLS. The **HTTPRoute** (owned by the MiniBank team) sends `/transfers` to the `minibank` Service on port 80. The Service's EndpointSlice has three Pods; one is still starting, so it is marked `ready: false`, and kube-proxy sends the request to one of the other two on port 8080.
+
+```yaml title="minibank-route.yaml (not run)"
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: minibank
+spec:
+  parentRefs:
+    - name: public-gateway        # the platform team's Gateway
+      namespace: infra
+  hostnames: ["api.minibank.example"]
+  rules:
+    - matches:
+        - path: { type: PathPrefix, value: /transfers }
+      backendRefs:
+        - name: minibank          # the Service
+          port: 80
+```
+
+<Gotcha>
+**ingress-nginx is retired.** Kubernetes retired the `ingress-nginx` controller in March 2026: no more releases or security fixes. Existing `Ingress` objects still work with other controllers, but for new work use Gateway API. This page's lab still uses `ingressClassName: nginx`; treat it as legacy practice.
+</Gotcha>
 
 ## 1. Intent
 
@@ -65,8 +111,8 @@ Pods in Kubernetes are ephemeral—they get rescheduled, scaled up, or replaced 
 
 Kubernetes inserts two stable abstractions between external callers and Pods:
 
-1. **Ingress** terminates TLS and inspects HTTP host/path rules (e.g. `shop.example.com/cart`), routing the request to the matching **Service** (`web`).
-2. **Service** (`ClusterIP`) owns a stable virtual IP and DNS name (`web.default.svc.cluster.local`). An `EndpointSlice` continuously tracks only **Ready** Pods matching the Service's label selector (`app: web`), and `kube-proxy` (via iptables/IPVS/eBPF) distributes traffic to a healthy Pod.
+1. **Gateway + HTTPRoute** (or the older **Ingress**) terminates TLS and matches HTTP host/path rules (e.g. `shop.example.com/cart`), sending the request to the matching **Service** (`web`).
+2. **Service** (`ClusterIP`) owns a stable virtual IP and DNS name (`web.default.svc.cluster.local`). Its `EndpointSlice` lists the Pods matching the selector (`app: web`) and marks each one `ready` or not. **kube-proxy** (iptables or nftables mode; IPVS mode is deprecated since 1.35) sends traffic only to ready endpoints. Some clusters replace kube-proxy entirely with an eBPF data plane such as Cilium.
 
 ## 4. Real-world analogy
 
@@ -99,44 +145,8 @@ Think of **Ingress** as the building's front-desk directory ("Accounting is on F
 
 ## 7. Code
 
-<Tabs items={['TypeScript (kubectl-style config)', 'YAML']}>
-  <Tab value="TypeScript (kubectl-style config)">
-```ts
-// Declarative representation of a Service + Ingress routing pair
-interface ServiceSpec {
-  name: string;
-  selector: Record<string, string>;
-  port: number;
-  targetPort: number;
-}
-
-interface IngressRule {
-  host: string;
-  path: string;
-  serviceName: string;
-  servicePort: number;
-}
-
-const webService: ServiceSpec = {
-  name: 'web',
-  selector: { app: 'web' },
-  port: 80,
-  targetPort: 8080,
-};
-
-const webIngress: IngressRule = {
-  host: 'shop.example.com',
-  path: '/cart',
-  serviceName: webService.name,
-  servicePort: webService.port,
-};
-
-console.log(
-  `Route https://${webIngress.host}${webIngress.path} -> ${webIngress.serviceName}:${webIngress.servicePort} -> Pod:${webService.targetPort}`,
-);
-```
-  </Tab>
-  <Tab value="YAML">
+<Tabs items={['Service + Ingress (legacy lab)']}>
+  <Tab value="Service + Ingress (legacy lab)">
 ```yaml
 apiVersion: v1
 kind: Service
@@ -171,7 +181,7 @@ spec:
 
 <LabLink
   name="k8s-service-routing"
-  description="Apply the Service and Ingress manifests in a local kind or minikube cluster."
+  description="Apply the Service and Ingress manifests in a local kind or minikube cluster (uses the retired ingress-nginx class; legacy)."
   command="kubectl apply -f labs/k8s-service-routing/k8s/"
 />
 
@@ -186,7 +196,7 @@ spec:
   avoid={[
     'You only need internal cluster-to-cluster communication (use a ClusterIP Service directly).',
     'You need non-HTTP TCP/UDP routing (consider Gateway API TCPRoute/UDPRoute or a LoadBalancer Service).',
-    'You are starting a brand-new cluster that already standardizes on Kubernetes Gateway API.',
+    'You are starting a new cluster: use Gateway API instead of Ingress.',
   ]}
 />
 
@@ -220,7 +230,7 @@ spec:
     'Automatic zero-downtime endpoint updates during rolling deployments.',
   ]}
   cons={[
-    'Requires an Ingress controller (e.g. ingress-nginx, Traefik, Envoy) installed in the cluster.',
+    'Requires a maintained controller (a Gateway API implementation such as Envoy Gateway or Cilium); ingress-nginx is retired.',
     'Ingress is L7 HTTP/HTTPS only; custom annotations vary between controllers.',
   ]}
 />
@@ -245,6 +255,39 @@ spec:
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Pods come and go with new IPs, so a Service gives them one stable name and virtual IP, chosen by labels. EndpointSlices list the Pods and mark which are ready, and kube-proxy, in iptables or nftables mode, only sends traffic to ready ones. For MiniBank, a Gateway terminates TLS and an HTTPRoute sends `/transfers` to the Service. The trade-off is one more layer to debug; and since ingress-nginx was retired in March 2026, I'd use Gateway API for anything new."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Ingress with nginx." | "Gateway API: the platform team owns the Gateway, app teams own HTTPRoutes. ingress-nginx is retired." |
+| "kube-proxy uses IPVS for speed." | "iptables or nftables today; IPVS mode is deprecated. Cilium can replace kube-proxy with eBPF." |
+| "Unready Pods are removed from the Service." | "They stay in the EndpointSlice with `ready: false`; proxies skip them." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| ClusterIP vs NodePort vs LoadBalancer? | Inside only; a port on every node; a cloud load balancer in front. |
+| How does a Pod find a Service by name? | Cluster DNS (CoreDNS): `minibank.default.svc.cluster.local`. |
+| Service has no endpoints. First checks? | Selector vs Pod labels, then readiness, then `targetPort`. |
+
+## Practice: solve it, then explain it
+
+**Problem.** After a release, `https://api.minibank.example/transfers` returns 503 for every request. `kubectl get pods -l app=minibank` shows 3 Running Pods, `READY 1/1`. `kubectl get endpointslices -l kubernetes.io/service-name=minibank` shows no endpoints. The new Deployment's Pod labels are `app.kubernetes.io/name: minibank`.
+
+<details>
+<summary>Show a model answer</summary>
+
+The Service selector is still `app: minibank`, but the new Pods only carry `app.kubernetes.io/name: minibank`. No Pod matches, so the EndpointSlice is empty and the Gateway gets 503. Fix: make the Service selector and the Pod labels agree (add the old label back to the Pod template, or change the Service selector). Then add a CI check that renders manifests and compares selectors with template labels.
+
+**Say it:** "Pods were healthy, but no Pod matched the Service selector, so there were no endpoints. Empty endpoints is the first thing I check on a 503."
+
+</details>
+
 ## 12. Check yourself
 
 <MyTake>
@@ -255,7 +298,7 @@ When a Service returns `502` or `503` behind an Ingress, my first command is alw
   {
     question: "A Deployment scales from 2 Pods to 3, and the new Pod's readinessProbe is failing. What does the Service do?",
     options: [
-      { label: "Excludes the new Pod from its EndpointSlice until readiness passes", description: "EndpointSlice only marks Ready Pods as ready endpoints, so kube-proxy will not route traffic to unready Pods.", correct: true },
+      { label: "Marks the new Pod not ready in its EndpointSlice, so it gets no traffic until readiness passes", description: "The endpoint stays listed with ready=false; kube-proxy routes only to ready endpoints.", correct: true },
       { label: "Terminates the Pod immediately", description: "Failing a readinessProbe removes the Pod from Service endpoints; livenessProbe triggers container restarts." },
       { label: "Buffers requests in the Service until the Pod becomes ready", description: "ClusterIP Services do not buffer HTTP requests; traffic is only routed to ready endpoints." }
     ]
@@ -265,7 +308,15 @@ When a Service returns `502` or `503` behind an Ingress, my first command is alw
     options: [
       { label: "Ingress", description: "Ingress operates at Layer 7 for HTTP/HTTPS host, path, and TLS rules.", correct: true },
       { label: "ClusterIP Service", description: "ClusterIP Services operate at Layer 4 (IP/port) and do not inspect HTTP paths." },
-      { label: "EndpointSlice", description: "EndpointSlice tracks the IP:port pairs of Ready Pods backing a Service." }
+      { label: "EndpointSlice", description: "EndpointSlice tracks the IP:port pairs of the Pods backing a Service." }
+    ]
+  },
+  {
+    question: "You are starting a new cluster for a bank in 2026. Which edge routing should you choose?",
+    options: [
+      { label: "Gateway API with a maintained controller", description: "It is the successor to Ingress and actively developed.", correct: true },
+      { label: "ingress-nginx, because most tutorials use it", description: "It was retired in March 2026: no releases or security fixes." },
+      { label: "A NodePort Service on every node", description: "No TLS, host or path routing, and every node port is exposed." }
     ]
   }
 ]} />

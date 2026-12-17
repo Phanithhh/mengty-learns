@@ -1,14 +1,12 @@
 ---
 title: Ansible Essentials
 description: Agentless host configuration and rolling VM deployments—inventory, variable precedence, idempotency, handlers, and safe rollouts.
-updated: "2026-11-27"
-verified: "2026-11-27"
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: cheatsheet
 type: reference
 level: intermediate
-tags: [ansible, automation, linux, vm, configuration-management]
-tested_with:
-  ansible-core: "2.22 (docs)"
+tags: [ansible, automation, linux, vm, configuration-management, interview]
 cards:
   - q: "In Ansible variable precedence, why should overridable role parameters live in defaults/main.yml instead of vars/main.yml?"
     a: "role vars/main.yml has higher precedence than inventory group_vars and host_vars, so inventory overrides silently fail; defaults/main.yml has the lowest precedence."
@@ -36,7 +34,9 @@ sources:
 ---
 
 ## TL;DR
-Ansible is **agentless push over SSH** with no state file: it owns **host configuration and VM rollouts**, while Terraform/OpenTofu owns infrastructure lifecycle. Always dry-run with `--check --diff`, put overridable variables in `defaults/main.yml`, bound rollouts with `serial` + `max_fail_percentage: 0`, and test roles for idempotency.
+Ansible pushes configuration over SSH with no agent and no state file; OpenTofu owns infrastructure, Ansible owns what runs on the hosts.
+Dry-run with `--check --diff`, put overridable values in role `defaults/`, and roll out with `serial` plus `max_fail_percentage: 0`.
+Example: MiniBank's 8 transfer-API VMs are updated 2 at a time, drained from the load balancer first. (Commands not run here; ansible-core v2.22.1 is the latest release on GitHub, checked 2026-12-16.)
 
 ## Daily commands
 
@@ -126,6 +126,14 @@ From lowest to highest (the layers that matter daily):
       { label: "Handlers normally run at the end of a play, so the service would still be running the old version during the health check", description: "Flushing handlers ensures the service restarts before the health check verifies it.", correct: true },
       { label: "It clears failed tasks so the play can continue", description: "flush_handlers only executes pending notified handlers immediately." },
       { label: "It enables Ansible pipelining over SSH", description: "Pipelining is configured in ansible.cfg, not via meta tasks." }
+    ]
+  },
+  {
+    question: "A rollout with serial: \"25%\" and max_fail_percentage: 0 fails the health check on the first batch. What happens next?",
+    options: [
+      { label: "Ansible stops the play; the other 75% of hosts keep the old version", description: "That is the point of bounded batches: one bad batch, not the whole fleet.", correct: true },
+      { label: "Ansible continues with the next batch", description: "max_fail_percentage: 0 aborts on any failure." },
+      { label: "Ansible rolls back the failed hosts automatically", description: "Ansible has no automatic rollback; you write it (or redeploy the old version)." }
     ]
   }
 ]} />

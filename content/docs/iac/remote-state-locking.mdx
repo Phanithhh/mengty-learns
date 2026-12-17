@@ -1,14 +1,14 @@
 ---
 title: Remote State and Locking in OpenTofu / Terraform
 description: Why local tfstate breaks in teams, how to configure S3 or GCS remote backends with state locking, and how OpenTofu encrypts state client-side.
-updated: "2026-11-27"
-verified: "2026-11-27"
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: note
 type: how-to
 level: intermediate
-tags: [iac, opentofu, terraform, state, locking, s3]
+tags: [iac, opentofu, terraform, state, locking, s3, interview]
 tested_with:
-  opentofu: "1.13 (docs only)"
+  opentofu: "1.13.11 (local backend locking only; S3 backend not run)"
 cards:
   - q: "Why does local terraform.tfstate break as soon as a second engineer or CI joins?"
     a: "Local state lives on one laptop; concurrent runs overwrite infrastructure without knowing each other's changes, and state files contain sensitive outputs."
@@ -22,6 +22,7 @@ related:
   - iac/first-project
   - iac/plan-apply
   - iac/terraform-vs-opentofu
+  - career/devops-sre-interview
 sources:
   - title: "OpenTofu Docs: Backends — State Storage and Locking"
     url: https://opentofu.org/docs/language/settings/backends/configuration/
@@ -34,10 +35,46 @@ sources:
 ---
 
 ## TL;DR
-Never store `terraform.tfstate` on a laptop or in Git. Put state in a **remote backend** (S3 or GCS) with **versioning** and **locking** (`use_lockfile = true` on S3, or DynamoDB for legacy setups), and enable **OpenTofu client-side state encryption** so secrets in state stay unreadable at rest.
+Keep state in a **remote backend** with **versioning** and **locking**, never on a laptop or in Git.
+On S3 use `use_lockfile = true`; DynamoDB locking is the old way. Add **OpenTofu client-side encryption** so a bucket reader cannot read secrets in state.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Backend** | A setting that decides where state is stored and how it is locked, so that a team shares one state | OpenTofu docs, backends |
+| **State locking** | A mutual-exclusion mechanism on state, so that two runs cannot write it at the same time | OpenTofu docs, state locking |
+| **Force-unlock** | A command that removes a lock by ID, so that work can continue after a crashed run; it does not check that the run is dead | OpenTofu docs, `force-unlock` |
+| **State encryption** | Client-side encryption of state and plan files before they are stored, so that storage access alone does not expose secrets | OpenTofu docs, state encryption (since 1.7) |
+
+## Example first: two applies at once
+MiniBank's CI starts an apply for the network stack. Two minutes later an engineer runs `tofu plan` against the same state. With a lock, the second run stops at once. We reproduced this with the local backend on OpenTofu 1.13.11:
+
+```text
+$ tofu plan -lock-timeout=0s     # while another apply is running
+Error: Error acquiring the state lock
+```
+
+Without a lock, both runs read the same old state, and the second write wins: resources are duplicated or forgotten.
+
+<Diagram
+  id="tofu-state-lock"
+  ariaLabel="Two runners try to change the same remote state; only the one holding the lock can write"
+  caption="Only the run holding the lock may write state; the other fails fast."
+  layout="tree"
+  nodes={[
+    { id: 'ci', label: 'CI apply', subtitle: 'Holds the lock', icon: 'ci', category: 'service', rank: 0, order: 0 },
+    { id: 'dev', label: 'Laptop plan', subtitle: 'Waits or fails', icon: 'user', category: 'client', rank: 0, order: 1, variant: 'problem' },
+    { id: 's3', label: 'State bucket', subtitle: 'state + .tflock', icon: 'db', category: 'data', rank: 1, order: 0 },
+  ]}
+  edges={[
+    { from: 'ci', to: 's3', kind: 'request', label: 'lock, write' },
+    { from: 'dev', to: 's3', kind: 'error', dashed: true, label: 'locked' },
+  ]}
+/>
 
 ## Why it exists
-OpenTofu and Terraform track every managed resource ID in a JSON state file. If Alice runs `tofu apply` from her laptop and Bob runs it from CI using separate or stale local files, they silently destroy or duplicate cloud resources—and committing `.tfstate` to Git leaks database passwords and private keys in plaintext.
+OpenTofu and Terraform track every managed resource ID in a JSON state file. If Alice applies from her laptop and Bob from CI with separate or stale files, they silently destroy or duplicate resources. Committing `.tfstate` to Git leaks database passwords and private keys in plain text.
 
 ## Mental model
 A remote backend splits state into two guarantees:
@@ -83,7 +120,7 @@ For **GCS**, locking is built into the bucket automatically via object generatio
 ## Gotchas
 - **Variables in `backend {}` (Terraform / OpenTofu < 1.8):** Terraform and OpenTofu prior to 1.8 cannot reference `var.*` or `local.*` inside `backend {}`—pass environment-specific keys via `-backend-config=prod.s3.tfbackend` (or use OpenTofu 1.8+ [early variable evaluation](/docs/iac/terraform-vs-opentofu)).
 - **Stale locks after a killed CI job:** if a runner is `SIGKILL`ed mid-apply, the lock stays held. Verify no run is actually active before running `tofu force-unlock <LOCK_ID>`.
-- **DynamoDB deprecation path:** older guides require a `dynamodb_table` for S3 locking; modern OpenTofu (1.10+) and Terraform (1.10+) support native S3 conditional-write locking with `use_lockfile = true`.
+- **DynamoDB deprecation path:** older guides require a `dynamodb_table` for S3 locking; OpenTofu 1.10 added S3 locking without DynamoDB, and Terraform made `use_lockfile` generally available in 1.11 and deprecated the DynamoDB arguments (both changelogs, checked 2026-12-16).
 - **Bucket versioning is non-negotiable:** encryption protects confidentiality, but S3 versioning is what lets you roll back a corrupted state file.
 
 ## Production checklist
@@ -92,6 +129,39 @@ For **GCS**, locking is built into the bucket automatically via object generatio
 - [ ] Enable OpenTofu client-side `encryption` with KMS (`enforced = true`)
 - [ ] Restrict state bucket IAM access to CI roles and break-glass admins only
 - [ ] Split state by blast radius (network, database, app) rather than one giant state file
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"State maps code to real resources, so a team must share one copy and never write it twice at once. I store it in a versioned bucket with locking, `use_lockfile` on S3, and with OpenTofu I add client-side encryption because state can contain database passwords. For MiniBank I'd split state by blast radius: network, database and apps, each with its own lock and IAM. The cost: a stuck lock after a killed job needs a careful `force-unlock`, and bucket access becomes a tier-0 secret."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Put state in S3." | "Versioned, private, encrypted bucket; locking; client-side encryption; IAM limited to CI and break-glass; split by blast radius." |
+| "If it's locked, force-unlock." | "First prove no run holds it (CI history, lock info), then force-unlock with the lock ID." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| State got corrupted. How do you recover? | Restore the previous object version from the versioned bucket, then plan to see the gap. |
+| Why split state? | Smaller blast radius, faster plans, separate permissions per team. |
+| Is SSE-KMS on the bucket enough? | It protects disks, not readers: anyone with `GetObject` reads plain text. Client-side encryption adds a second key. |
+
+## Practice: solve it, then explain it
+
+**Problem.** MiniBank has one state file for everything. A developer with read access to the state bucket (for plans) found the database master password in it. Propose three changes.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Encrypt state client-side** (OpenTofu `encryption` with KMS, `enforced = true`), so bucket read alone shows ciphertext.
+2. **Split state** (network, database, apps) and give developers plan access only to the app state.
+3. **Stop putting the secret in state:** let Vault generate database credentials dynamically, and rotate the master password now that it leaked.
+
+**Say it:** "Encryption limits who can read state, splitting limits how much they can read, and Vault removes the secret from state."
+</details>
 
 ## Check yourself
 <Quiz questions={[
@@ -109,6 +179,14 @@ For **GCS**, locking is built into the bucket automatically via object generatio
       { label: "Confirm no other CI job or engineer is actually running apply against that state", description: "Force-unlocking while another apply is still running can corrupt state and duplicate resources.", correct: true },
       { label: "Delete the S3 bucket and re-run tofu init", description: "Deleting the bucket destroys your entire state history." },
       { label: "Run tofu apply -lock=false in CI permanently", description: "Disabling locking in CI invites race conditions and state corruption." }
+    ]
+  },
+  {
+    question: "Which setting gives S3 state locking without a DynamoDB table?",
+    options: [
+      { label: "use_lockfile = true", description: "Writes a .tflock object with a conditional write (OpenTofu 1.10+, Terraform 1.11+ GA).", correct: true },
+      { label: "encrypt = true", description: "That turns on server-side encryption, not locking." },
+      { label: "versioning on the bucket", description: "Versioning lets you restore old state; it does not stop concurrent writes." }
     ]
   }
 ]} />

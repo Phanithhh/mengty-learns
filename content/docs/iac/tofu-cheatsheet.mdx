@@ -1,14 +1,14 @@
 ---
 title: OpenTofu Cheatsheet
-description: Everyday tofu CLI commands for init, plan, apply, state inspection, formatting, and unlocking—verified against the OpenTofu 1.13 docs.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Everyday tofu commands for init, plan, apply, state, formatting and unlocking, run on OpenTofu 1.13.11 where marked.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: cheatsheet
 type: reference
 level: beginner
-tags: [iac, opentofu, tofu, cheatsheet, cli]
+tags: [iac, opentofu, tofu, cheatsheet, cli, interview]
 tested_with:
-  opentofu: "1.13 (docs only; tofu not installed locally)"
+  opentofu: "1.13.11 (ghcr.io/opentofu/opentofu, local backend; see per-command marks)"
 cards:
   - q: "Which command downloads providers, initializes the backend, and updates .terraform/?"
     a: "tofu init (add -upgrade to bump provider versions within constraints, or -reconfigure when changing backends)."
@@ -34,17 +34,19 @@ sources:
 ---
 
 ## TL;DR
-Daily `tofu` commands for initializing, planning, applying, formatting, and safely inspecting state. *(Note: `tofu` is not installed on this local machine, so every command below was verified against the OpenTofu 1.13 documentation and marked `# not run`.)*
+The daily `tofu` commands: set up, plan, apply, inspect state, and recover from drift or a stuck lock.
+Comments marked "(run)" were run on OpenTofu 1.13.11 against `labs/tofu-local-file`; "(not run)" ones come from the docs.
+In CI: `fmt -check`, `validate`, `plan -out`, then apply the saved plan.
 
 ## Setup & validation
 
 ```bash
-# Initialize working directory, download providers, configure backend (not run)
+# Initialize working directory, download providers, configure backend (run)
 tofu init
-tofu init -upgrade              # upgrade providers within versions.tf constraints
+tofu init -upgrade              # upgrade providers within versions.tf constraints (not run)
 tofu init -backend=false        # init providers only (great for CI validate)
 
-# Format and validate HCL (not run)
+# Format and validate HCL (run; fmt -check exits 0 when clean)
 tofu fmt -recursive             # auto-format all .tf files
 tofu fmt -check -recursive      # fail if unformatted (CI gate)
 tofu validate                   # syntax & type check without cloud creds
@@ -53,21 +55,21 @@ tofu validate                   # syntax & type check without cloud creds
 ## Plan, apply, and destroy
 
 ```bash
-# Preview changes and save exact plan for CI apply (not run)
+# Preview changes and save exact plan for CI apply (run)
 tofu plan -out=tfplan
-tofu apply tfplan               # applies exact saved plan (no confirmation prompt)
+tofu apply tfplan               # applies exact saved plan; fails with "Saved plan is stale" if state changed
 
-# Drift detection & state refresh review (not run)
+# Drift detection & state refresh review (run: exit 0 when clean, 2 after we deleted a managed file)
 tofu plan -detailed-exitcode    # 0 = clean, 1 = error, 2 = drift detected
 tofu plan -refresh-only         # review state updates without modifying infra
 
-# Multi-platform provider lockfile for CI (Linux) + laptops (macOS/Windows) (not run)
+# Multi-platform provider lockfile for CI (Linux) + laptops (run)
 tofu providers lock -platform=linux_amd64 -platform=darwin_arm64
 
 # Target a single resource for emergency debugging only (not run)
 tofu plan -target=aws_instance.bastion
 
-# Preview and tear down all managed resources (not run)
+# Preview and tear down all managed resources (destroy run; plan -destroy not run)
 tofu plan -destroy
 tofu destroy
 ```
@@ -75,13 +77,13 @@ tofu destroy
 ## State & outputs
 
 ```bash
-# Inspect state without touching cloud resources (not run)
+# Inspect state without touching real resources (run)
 tofu state list
-tofu state show aws_s3_bucket.assets
+tofu state show random_pet.slug
 tofu output -json
 
-# Remove a resource from state WITHOUT deleting it in the cloud (not run)
-tofu state rm aws_s3_bucket.legacy
+# Forget a resource WITHOUT deleting it (run: next plan proposes creating it again)
+tofu state rm random_pet.slug
 
 # Import an existing cloud resource into state (or use import {} blocks) (not run)
 tofu import aws_s3_bucket.assets my-existing-bucket
@@ -111,6 +113,14 @@ tofu force-unlock <LOCK_ID>
       { label: "Removes the bucket from OpenTofu's state file while leaving the real S3 bucket untouched in AWS", description: "state rm only forgets the resource in state; use destroy to delete cloud resources.", correct: true },
       { label: "Deletes the S3 bucket in AWS immediately", description: "state rm never calls cloud delete APIs." },
       { label: "Deletes main.tf from disk", description: "You must also remove the resource block from .tf files or the next plan will propose creating it." }
+    ]
+  },
+  {
+    question: "A nightly job runs tofu plan -detailed-exitcode on production and gets exit code 2. What does it mean?",
+    options: [
+      { label: "The plan has changes: drift or unapplied code", description: "0 = no changes, 1 = error, 2 = changes (seen on OpenTofu 1.13.11 after deleting a managed file).", correct: true },
+      { label: "The plan failed with an error", description: "Errors return 1." },
+      { label: "The state is locked", description: "A lock error is an error, so exit code 1." }
     ]
   }
 ]} />

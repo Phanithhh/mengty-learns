@@ -1,14 +1,14 @@
 ---
 title: "IaC Modules: When and How to Extract Them"
 description: Structure reusable OpenTofu/Terraform modules with clean inputs, outputs, and semantic versioning—and know when a module is premature abstraction.
-updated: "2026-11-27"
-verified: "2026-11-27"
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: note
 type: how-to
 level: intermediate
-tags: [iac, opentofu, terraform, modules, refactoring]
+tags: [iac, opentofu, terraform, modules, refactoring, interview]
 tested_with:
-  opentofu: "1.13 (docs only)"
+  opentofu: "1.13.11 (local module and moved block only)"
 cards:
   - q: "What is the standard file layout of an OpenTofu/Terraform module?"
     a: "main.tf (resources), variables.tf (inputs), outputs.tf (exported values), versions.tf (required_providers), and README.md."
@@ -22,6 +22,7 @@ related:
   - iac/first-project
   - iac/plan-apply
   - iac/remote-state-locking
+  - career/devops-sre-interview
 sources:
   - title: "OpenTofu Docs: Modules Overview"
     url: https://opentofu.org/docs/language/modules/
@@ -32,10 +33,25 @@ sources:
 ---
 
 ## TL;DR
-A **module** is a folder of `.tf` files that groups cohesive resources behind typed `variables.tf` inputs and `outputs.tf` outputs, pinned by a Git tag (`?ref=v1.2.0`). Don't wrap a single resource just to feel "DRY"—wait until you have a repeatable pattern used across multiple environments or teams.
+A **module** is a folder of `.tf` files with typed inputs and outputs, called from a root module and pinned to a tag (`?ref=v1.4.0`).
+Extract one when a pattern repeats across environments or teams, not to wrap a single resource.
+Rename or move resources with a `moved` block, so nothing is destroyed.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Module** | A container of resources used together, called with input variables and returning outputs, so that a pattern can be reused | OpenTofu docs, modules |
+| **Root module** | The module in the working directory where you run `tofu`, so that it owns providers, backend and real values | OpenTofu docs, modules |
+| **Child module** | A module called by another module, so that it can be reused with different inputs | OpenTofu docs, modules |
+| **`moved` block** | A declaration that an object's address changed, so that OpenTofu updates state instead of destroying and recreating | OpenTofu docs, refactoring |
+
+## Example first: MiniBank's three databases
+MiniBank needs PostgreSQL in dev, staging and prod, each with the same rules: encrypted, private network only, backups for 35 days, audit logging on. Only size and backup window differ.
+A `modules/postgres` with `size` and `env` inputs keeps the security rules in one reviewed place. A change to the rule set is one PR, released as `v1.5.0`, and promoted env by env.
 
 ## Why it exists
-Copying 150 lines of VPC, subnet, NAT, and route-table HCL into `dev/`, `staging/`, and `prod/` guarantees drift. Extracting a cohesive pattern into a module lets every environment share the same security defaults while varying only size, CIDR, or tags.
+Copying 150 lines of network or database HCL into `dev/`, `staging/` and `prod/` guarantees drift. A module shares the security defaults while varying only size, CIDR or tags.
 
 ## Mental model
 Treat a module like a **pure function**:
@@ -86,6 +102,55 @@ moved {
 - [ ] Use `moved {}` blocks when renaming resources or extracting modules over live state
 - [ ] Run `tofu fmt -check`, `tofu validate`, and `tflint` in module CI
 
+### Proof: a rename with `moved`
+We renamed `module "savings"` to `module "saving_accounts"` and added a `moved` block (OpenTofu 1.13.11, local module). After `tofu init` (needed because the module call changed), the plan said:
+
+```text
+  # module.savings.random_id.this has moved to module.saving_accounts.random_id.this
+```
+
+No destroy, no create for that resource. Without the block, the plan would destroy the old address and create a new one.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A module is a reusable group of resources with typed inputs and outputs. It keeps one set of rules for many environments. For MiniBank, one Postgres module enforces encryption, private networking and backups in dev, staging and prod, pinned by tag so prod upgrades on purpose. The cost is indirection: a module that wraps one resource and passes 25 variables through adds nothing, so I extract only after the pattern repeats."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Modules make code DRY." | "Modules encode a decision, like 'every database is encrypted'. I pin them by tag and roll versions env by env." |
+| "I moved the resource into a module." | "I added a `moved` block and checked the plan shows 'has moved to', with zero destroys." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Why no `provider` block in a child module? | The root owns credentials and regions; a child with its own provider can't be used with `count` or `for_each`. |
+| Branch or tag for the module source? | Tag or commit SHA. A branch can change under you. |
+| How do you test a module? | `tofu validate`, `tofu test` with mock providers, and a plan in a sandbox account. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A teammate moves `aws_db_instance.ledger` into `module.ledger_db`. The plan shows `1 to add, 0 to change, 1 to destroy` for the ledger database. What is wrong, and how do you fix it?
+
+<details>
+<summary>Show a model answer</summary>
+
+OpenTofu sees a new address and an old one, so it plans to destroy the old database and create an empty one. Add:
+
+```hcl
+moved {
+  from = aws_db_instance.ledger
+  to   = module.ledger_db.aws_db_instance.this
+}
+```
+
+Run `tofu init`, then plan again: it must show "has moved to" and `0 to destroy`. Add `prevent_destroy` on the database as a second guard.
+
+**Say it:** "Moving code changes the address, not the database; the `moved` block tells state that."
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
@@ -102,6 +167,14 @@ moved {
       { label: "Root modules own credentials and regions; child modules with provider blocks cannot be used with count/for_each", description: "Child modules inherit provider configurations from the root caller.", correct: true },
       { label: "Child modules are not allowed to use cloud providers", description: "Child modules create cloud resources using the root's provider configuration." },
       { label: "required_providers automatically authenticates to AWS", description: "required_providers only declares version and source constraints." }
+    ]
+  },
+  {
+    question: "Which module source is safest for MiniBank production?",
+    options: [
+      { label: "git::https://...//modules/postgres?ref=v1.4.0", description: "A tag (or commit SHA) does not change under you.", correct: true },
+      { label: "git::https://...//modules/postgres?ref=main", description: "Tomorrow's main may change prod without a PR in this repo." },
+      { label: "A copy of the module pasted into the prod folder", description: "Copies drift, which is what modules exist to stop." }
     ]
   }
 ]} />

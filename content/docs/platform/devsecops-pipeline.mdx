@@ -1,16 +1,12 @@
 ---
 title: "DevSecOps Pipeline: Automated Gates from Commit to Admission"
-description: How automated security gates—pre-commit secret scanning, SAST, SCA, IaC checks, Trivy, Cosign signing, and Kyverno admission—protect production without manual bottlenecks.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: "Automated security gates from commit to cluster: secret scan, SAST, SCA, IaC checks, image scan, signing, DAST and admission control."
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: concept
 type: explanation
 level: intermediate
-tags: [devsecops, security, trivy, cosign, kyverno, ci-cd]
-tested_with:
-  trivy: "0.76.2 (docs)"
-  kyverno: "1.20.0 (docs)"
-  cosign: "3.1.4 (docs)"
+tags: [devsecops, security, trivy, cosign, kyverno, zap, dast, ci-cd, interview]
 cards:
   - q: "Why should DevSecOps pipelines run secret scanning, linting, and SAST before container builds and DAST?"
     a: "Running the cheapest, fastest checks first gives developers feedback in seconds and prevents wasting build minutes on commits that already violate policy."
@@ -24,6 +20,7 @@ related:
   - security/supply-chain
   - ci-cd/pipeline-anatomy
   - platform/security-baseline
+  - career/security-engineer-interview
 sources:
   - title: "Trivy Docs: Vulnerability & Misconfiguration Scanning"
     url: https://trivy.dev/docs/latest/
@@ -31,9 +28,34 @@ sources:
     url: https://docs.sigstore.dev/cosign/signing/signing_with_containers/
   - title: "Kyverno Docs: Verify Images"
     url: https://kyverno.io/docs/writing-policies/verify-images/
+  - title: "ZAP: baseline scan (Docker)"
+    url: https://www.zaproxy.org/docs/docker/baseline-scan/
   - title: "learn-devops: DevSecOps Cheat Sheet (author's notes)"
     url: https://github.com/limme-learning/learn-devops/blob/main/cheatsheets/09-devsecops/README.md
 ---
+
+## TL;DR
+Put automated security checks where they are cheapest: secrets and code at commit, dependencies and images at build, a running app in staging (**DAST**), and policy at the cluster door (**admission**).
+Block only on findings people can fix, and give every exception an expiry date.
+CI gates protect what went through CI; admission control protects the cluster from everything else.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **DevSecOps** | A practice that builds security checks into the delivery pipeline as automated steps, so that security keeps pace with frequent releases | NIST SP 800-204D |
+| **SAST** | Static analysis of source code without running it, so that bug patterns (injection, unsafe APIs) are found before build | OWASP |
+| **SCA** | Analysis of third-party dependencies against vulnerability databases, so that known-vulnerable libraries are flagged | OWASP |
+| **DAST** | Testing of a running application from the outside with crafted requests, so that runtime issues (headers, auth, injection) are found | OWASP |
+| **Admission control** | A Kubernetes API-server step that accepts or rejects objects before they are stored, so that policy applies to every deploy path | kubernetes.io |
+
+## Example first: one MiniBank pull request
+A developer adds a new Maven dependency to the transfer API.
+1. **Seconds:** gitleaks finds no secret; Semgrep finds no SQL string building.
+2. **Minutes:** `trivy fs` flags a CRITICAL CVE in the new library with a fixed version available, so the PR is blocked until it is bumped.
+3. **After merge:** the image is scanned, an SBOM is written, the digest is signed.
+4. **Staging:** a ZAP baseline scan against the deployed API reports a missing security header.
+5. **Prod:** Kyverno admits only the signed digest.
 
 ## Intent
 
@@ -47,12 +69,13 @@ Manual security sign-offs before release either slow delivery to a crawl or get 
 
 ## Solution
 
-Layer controls at four checkpoints so each catches what the previous layer cannot see:
+Layer controls at five checkpoints so each catches what the previous one cannot see:
 
 1. **Pre-commit & fast PR checks (seconds):** `gitleaks` blocks secrets before they hit Git history; linters, SAST (Semgrep), SCA (`trivy fs` with `--ignore-unfixed`), and IaC scanners (`checkov` / `trivy config`) block high-severity issues early.
 2. **Build, SBOM & signing (minutes):** Build an immutable image, scan OS/app packages with `trivy image`, generate a CycloneDX SBOM (Syft), and sign the `sha256:` digest with **Cosign**.
 3. **Admission control (deploy time):** **Kyverno** verifies the Cosign signature, rejects `:latest` tags, and enforces non-root + resource limits before a Pod schedules—covering even out-of-band `kubectl` changes.
-4. **Runtime detection (continuous):** **Falco** and cluster audit logs watch for unexpected shells, privilege escalation, or anomalous egress and alert the SIEM.
+4. **DAST in staging (minutes, after deploy):** run a **ZAP** baseline scan against the deployed app. It finds what only shows at runtime: missing security headers, cookies without `Secure`, verbose errors. Run the active (attack) scan only against test environments.
+5. **Runtime detection (continuous):** **Falco** and cluster audit logs watch for unexpected shells, privilege escalation, or anomalous egress and alert the SIEM.
 
 ## Real-world analogy
 
@@ -94,6 +117,16 @@ trivy image --exit-code 1 --severity CRITICAL --ignore-unfixed app@sha256:...
 cosign sign --yes registry.example.com/apps/payment@sha256:...
 ```
 
+DAST against staging (not run; versions on GitHub 2026-12-16: Trivy v0.77.0, ZAP v2.17.1):
+
+```bash
+docker run --rm -t ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t https://staging.minibank.example/
+```
+
+<Callout title="In the wild">
+In March 2026, attackers force-pushed most tags of `aquasecurity/trivy-action` (CVE-2026-33634): pipelines that used the scanner action by **tag** ran malicious code. The security tool itself was the supply-chain risk. Pin actions to a full commit SHA. Details, and the 2025 `tj-actions/changed-files` case, are in [supply-chain security](/docs/security/supply-chain).
+</Callout>
+
 ## When to use / when to avoid
 
 - **Use full gated DevSecOps** for production services, multi-team clusters, and regulated workloads.
@@ -108,6 +141,40 @@ cosign sign --yes registry.example.com/apps/payment@sha256:...
 
 - Extends [Supply-Chain Security](/docs/security/supply-chain) and [Platform Security Baseline](/docs/platform/security-baseline).
 - Integrates into [Pipeline Anatomy](/docs/ci-cd/pipeline-anatomy).
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"DevSecOps means security checks are automated steps in the pipeline, ordered from cheapest to last line of defence: secret scanning and SAST on commit, dependency and image scans at build, signing, DAST against staging, and admission control in the cluster. For MiniBank, a PR with a fixable critical CVE is blocked in minutes, and Kyverno only admits images signed by our CI. The trade-off is noise: untuned scanners get ignored, so I block only on fixable high-severity findings and give every exception an expiry date."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "We run Trivy in CI." | "Trivy is one gate. Admission control protects paths that skip CI, DAST covers runtime, and pinned actions protect the pipeline itself." |
+| "Block on every CVE." | "Block on fixable HIGH/CRITICAL with an SLA; track the rest; dated exceptions fail CI when they expire." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| SAST vs DAST? | SAST reads code without running it; DAST attacks the running app from outside. They find different bugs. |
+| Where does the SBOM help? | When the next Log4Shell lands, you query SBOMs to find affected services in minutes. |
+| Who owns a finding? | The service team, with a severity-based fix deadline; security sets the policy and tracks it. |
+
+## Practice: solve it, then explain it
+
+**Problem.** MiniBank's pipeline runs 6 scanners in warn-only mode. The dashboard shows 4,000 findings and nobody looks at it. Last month a leaked API key sat in Git for 3 weeks. Propose a plan for the next 30 days.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Block secrets now:** gitleaks as a pre-commit hook and a required PR check; rotate the leaked key and purge it from history.
+2. **Make findings actionable:** `--ignore-unfixed`, severity HIGH and CRITICAL only, a curated Semgrep ruleset; baseline the existing backlog.
+3. **Block on new findings only**, with dated exception files (owner, ticket, expiry).
+4. **Add the last mile:** Cosign signing in CI and a Kyverno `verifyImages` rule in prod.
+
+**Say it:** "Fewer, blocking, fixable rules beat many warnings; secrets first because they are exploited fastest."
+</details>
 
 ## Check yourself
 
@@ -126,6 +193,14 @@ cosign sign --yes registry.example.com/apps/payment@sha256:...
       { label: "--ignore-unfixed", description: "Filtering out unfixed CVEs keeps gates actionable and prevents scan fatigue.", correct: true },
       { label: "--skip-db-update", description: "--skip-db-update skips downloading the vulnerability database, not unfixed CVEs." },
       { label: "--exit-code 0", description: "--exit-code 0 disables blocking altogether instead of filtering unfixable findings." }
+    ]
+  },
+  {
+    question: "Which problem does a ZAP baseline scan against staging find that SAST usually misses?",
+    options: [
+      { label: "A missing security header on the deployed API", description: "Headers are set by the running stack (app, proxy, gateway), so only a test against the running app sees them.", correct: true },
+      { label: "A vulnerable library version in pom.xml", description: "That is SCA, before deploy." },
+      { label: "A secret committed to Git", description: "That is secret scanning at commit time." }
     ]
   }
 ]} />

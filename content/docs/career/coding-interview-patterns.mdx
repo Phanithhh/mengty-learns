@@ -5,8 +5,10 @@ kind: cheatsheet
 type: reference
 level: intermediate
 tags: [career, interviews, algorithms, patterns]
-updated: "2026-11-28"
+updated: "2026-12-17"
 status: stable
+tested_with:
+  java: "25 (javac only, snippets not run)"
 cards:
   - q: "What signal suggests a two-pointer solution?"
     a: "The input is sorted or can be sorted, and the problem asks about a pair, a palindrome, or removing duplicates in place."
@@ -199,7 +201,7 @@ function shortestPath(
 }
 ```
 
-A grid cell is a node and each move is an edge. BFS visits cells in distance order, so the first time it reaches the goal is the shortest path.
+A grid cell is a node and each move is an edge. BFS visits cells in distance order, so the first time it reaches the goal is the shortest path. `queue.shift()` is O(n) on a JavaScript array; for large grids, use an index pointer or a real deque. In Java, `ArrayDeque` gives O(1) `poll()`.
 
 ## 5. How to practise
 
@@ -214,6 +216,46 @@ A grid cell is a node and each move is an edge. BFS visits cells in distance ord
 - **Forcing a favourite pattern.** A sliding window does not fit a non-contiguous problem just because it worked last time.
 - **Ignoring the input contract.** Sorted, unique, and bounded inputs change which pattern is valid.
 - **Quoting complexity from memory.** Derive it from the loops and data structures you actually use.
+
+## Practice: solve it, then explain it
+
+**Problem.** Reconciliation found that the bank's ledger and the partner's file differ by exactly 125.50 USD for one day. Given the day's transaction amounts in cents, return the ids of **two** transactions whose amounts add up to the difference, or an empty result. The list is not sorted. Name the pattern and the complexity, then write it in Java.
+
+<details>
+<summary>Show a model answer</summary>
+
+**Pattern:** hash map (complement lookup), because the input is not sorted and we need a pair. One pass: O(n) time, O(n) space. Sorting first with two pointers would be O(n log n) and loses the original ids unless you carry them along.
+
+```java title="PairFinder.java"
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+public final class PairFinder {
+    public record Txn(String id, long amountCents) {}
+
+    public record Pair(String firstId, String secondId) {}
+
+    private PairFinder() {}
+
+    public static Optional<Pair> findPair(List<Txn> txns, long targetCents) {
+        Map<Long, String> seen = new HashMap<>();
+        for (Txn t : txns) {
+            String match = seen.get(targetCents - t.amountCents());
+            if (match != null) {
+                return Optional.of(new Pair(match, t.id()));
+            }
+            seen.putIfAbsent(t.amountCents(), t.id());
+        }
+        return Optional.empty();
+    }
+}
+```
+
+**Say it:** "Amounts are in cents as `long`, so there is no rounding. For each transaction I look up the amount that would complete the pair; if I saw it earlier, I return both ids. One pass, O(n) time and O(n) space. I'd test: a pair at the ends, no pair, and two equal amounts that make the target, which is why I check before I insert."
+
+</details>
 
 ## Key takeaways
 
@@ -244,6 +286,14 @@ A grid cell is a node and each move is an edge. BFS visits cells in distance ord
       { label: "BFS visits cells in distance order, so the first arrival is shortest", description: "That is the defining property of BFS on unweighted edges.", correct: true },
       { label: "BFS uses less memory than DFS in every case", description: "BFS can use more memory because it stores a frontier." },
       { label: "BFS sorts the grid first", description: "BFS does not sort anything." }
+    ]
+  },
+  {
+    question: "Find two unsorted transaction amounts that add up to a reconciliation difference. Which approach fits best?",
+    options: [
+      { label: "One pass with a hash map of amounts seen so far: O(n) time", description: "Looks up each complement in average O(1) and keeps the original ids.", correct: true },
+      { label: "Two pointers on the unsorted list", description: "Two pointers need sorted input; on unsorted data it misses pairs." },
+      { label: "Check every pair with two nested loops", description: "Correct, but O(n squared); say it as the brute force, then improve." }
     ]
   }
 ]} />

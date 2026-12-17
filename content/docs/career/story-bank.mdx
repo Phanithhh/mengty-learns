@@ -21,6 +21,7 @@ related:
   - career/interview-loop
   - leadership/communication-and-listening
   - leadership/trust-safety-conflict
+  - banking/maker-checker
 sources:
   - title: "Tech Interview Handbook: Behavioural Interview"
     url: https://www.techinterviewhandbook.org/behavioral-interview/
@@ -99,6 +100,14 @@ You do not need a perfect story for every theme. You need enough coverage that n
 - What changed afterwards: a test, an alert, a runbook, a constraint?
 - What would you do differently in the first ten minutes?
 
+**Bank story prompts.** Add these three themes if you have real events for them:
+
+| Theme | Example question | Story to look for |
+|---|---|---|
+| Money incident | Tell me about a time money was at risk | A double charge, a stuck payment, a wrong balance, and how you proved the totals |
+| Compliance pushback | Tell me about a rule that slowed you down | A security or audit requirement you first disliked, then built properly |
+| Saying no to a shortcut | Tell me about refusing a request | Declining to skip an approval step (maker-checker) or to run a fix straight in production |
+
 ## 4. The entry format
 
 <Template
@@ -107,6 +116,20 @@ You do not need a perfect story for every theme. You need enough coverage that n
 />
 
 A filled entry is more useful than a blank template. Write one complete example first, then copy its shape.
+
+### Weak vs strong: telling one entry
+
+Question: "Tell me about a time you pushed back on a request." Theme: saying no to a shortcut.
+
+<Callout title="Weak">
+"A manager once wanted us to change data directly in production. I said it was not a good idea because of security. In the end we did it the proper way."
+</Callout>
+
+<Callout title="Strong (STAR, about 90 seconds)">
+"**Situation:** a branch reported that 40 customer records had the wrong phone number after an import, and SMS one-time codes were going to the wrong numbers. **Task:** I was the developer on duty, and my lead asked me to fix the rows with a direct SQL update in production. **Action:** I agreed the fix was urgent but said a direct update would leave no approval or audit record for customer contact data. I proposed a middle path: I wrote the update as a reviewed migration script with a before-and-after export, my lead approved it in the change tool, and operations ran it. While it waited, I asked support to block SMS codes for those 40 customers. **Result:** the numbers were corrected within the same afternoon, the audit log showed who approved and ran the change, and we added a phone-number check to the import. **Reflection:** I would have the emergency-change steps written down before an incident, so nobody has to argue about them under pressure."
+</Callout>
+
+The strong version shows your judgement (urgent *and* controlled), a mechanism (reviewed script, approval, audit trail), a short-term mitigation, a result and a concrete reflection. See [maker-checker](/docs/banking/maker-checker) and [audit trail](/docs/banking/audit-trail) for the controls behind it.
 
 ## 5. Map questions to stories
 
@@ -130,6 +153,31 @@ If two stories fit, pick the one with the clearer result. If none fit, say so an
 - **Stories with no conflict.** A story where everything went smoothly has no decisions to examine.
 - **Borrowed stories.** Never tell a teammate's story as your own. You will not survive the follow-up.
 - **No tags.** Without tags, you will remember the story after the interview, not during it.
+
+## Practice: solve it, then explain it
+
+**Problem.** You have these four raw events from three years of full-stack work. Map each to one or more themes, then say which one you would use for "Tell me about a mistake you made", and why.
+
+1. You deployed a change that broke the login page for 20 minutes; you rolled it back.
+2. You learned Spring Boot in two weeks to fix a legacy service.
+3. You and a designer disagreed about showing full account numbers on a screen.
+4. You mentored an intern through their first pull request.
+
+<details>
+<summary>Show a model answer</summary>
+
+| Event | Themes |
+|---|---|
+| 1. Broken login | Failure, incident, ownership |
+| 2. Spring Boot in two weeks | Learning, deadline |
+| 3. Account numbers on screen | Conflict, customer, compliance pushback (data masking) |
+| 4. Intern's first PR | Mentoring |
+
+**For "a mistake you made", use event 1.** It is a real mistake that was yours, it has a clear action (rollback) and it should have a follow-up you can name, such as a smoke test on login before each deploy. Event 3 could also work, but it is a disagreement, not your mistake.
+
+**Say it:** "I deployed a change that broke login for about 20 minutes. I noticed from the error alert, rolled back first, then found the cause: a missing config value in production. I added a login smoke test to the deploy pipeline, and we have not had that failure again. Next time I would check config differences before a deploy, not after."
+
+</details>
 
 ## Key takeaways
 
@@ -159,6 +207,14 @@ If two stories fit, pick the one with the clearer result. If none fit, say so an
       { label: "Say it does not match and offer the closest real story", description: "Honest and still gives the interviewer evidence.", correct: true },
       { label: "Invent a story that fits", description: "Fabrication fails under follow-up questions and damages trust." },
       { label: "Repeat the previous answer", description: "Does not answer the question and wastes the interviewer's time." }
+    ]
+  },
+  {
+    question: "Your lead asks you to fix customer data with a direct UPDATE in production during an incident. Which story ending shows the best judgement?",
+    options: [
+      { label: "You ran a reviewed, approved script with a before-and-after record, and limited the harm while it waited", description: "Fast and controlled: urgency without losing the audit trail.", correct: true },
+      { label: "You refused and waited for the next release", description: "Safe on paper, but customers stayed harmed; no middle path." },
+      { label: "You ran the UPDATE because the lead asked", description: "No review or audit record for a change to customer data." }
     ]
   }
 ]} />

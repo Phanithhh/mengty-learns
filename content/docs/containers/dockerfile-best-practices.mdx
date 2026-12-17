@@ -1,148 +1,218 @@
 ---
 title: Dockerfile Best Practices
-description: Write small, deterministic, and secure container images using pinned tags, non-root users, .dockerignore, layer ordering, healthchecks, and BuildKit secrets.
-updated: "2026-11-26"
-verified: "2026-11-26"
+description: Small, repeatable, least-privilege images for a Spring Boot service, with pinned tags, layer order, exec-form ENTRYPOINT, JVM memory flags and build secrets.
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: note
 type: reference
 level: intermediate
-tags: [docker, dockerfile, security, containers, best-practices]
+tags: [docker, dockerfile, security, containers, java, interview]
 tested_with:
-  docker: "29.4.3"
+  docker: "29.10.1"
+  eclipse-temurin: "25-jdk, 25-jre"
 cards:
-  - q: "Why should you copy package manifests before copying application source code in a Dockerfile?"
-    a: "So Docker can reuse the cached dependency-install layer whenever only source code changes."
-  - q: "How do you pass a secret token during docker build without baking it into any image layer?"
-    a: "Use a BuildKit secret mount (RUN --mount=type=secret,id=...) instead of ARG or ENV."
-  - q: "Why is FROM node:22-alpine3.21 preferred over FROM node:latest?"
-    a: "Pinned tags make builds reproducible and prevent surprise major-version or base-OS changes."
-  - q: "What happens if you copy files in a final stage without --chown when using a non-root USER?"
-    a: "Copied files are owned by root:root, so the non-root process may fail with permission errors if it needs to write."
+  - q: "How do you pass a token to docker build without it ending up in the image?"
+    a: "A BuildKit secret mount: RUN --mount=type=secret,id=... It is never written to a layer or the image config."
+  - q: "Why use the exec form ENTRYPOINT [\"java\", ...] instead of the shell form?"
+    a: "Exec form makes java PID 1, so it gets SIGTERM and Spring Boot can shut down gracefully. Shell form puts sh in front, which may not forward the signal."
+  - q: "Which JVM flag makes the heap follow the container memory limit?"
+    a: "-XX:MaxRAMPercentage (default 25%). For example 75 gives a 512 MiB container about 384 MiB of heap minus overhead."
+  - q: "Why is a pinned tag like eclipse-temurin:25-jre better than :latest?"
+    a: "Builds are repeatable and don't jump to a new major version or OS without a code change."
 related:
   - containers/multi-stage-nextjs
   - containers/image-layers-cache
-  - containers/docker-basics
+  - containers/non-root-and-scanning
+  - kubernetes/requests-limits-oom
+  - security/supply-chain
 sources:
   - title: "Docker Docs: Building best practices"
     url: https://docs.docker.com/build/building/best-practices/
   - title: "Docker Docs: Build secrets"
     url: https://docs.docker.com/build/building/secrets/
-  - title: "Docker Docs: Dockerfile reference — HEALTHCHECK"
-    url: https://docs.docker.com/reference/dockerfile/#healthcheck
+  - title: "Docker Docs: Dockerfile reference, ENTRYPOINT and HEALTHCHECK"
+    url: https://docs.docker.com/reference/dockerfile/
+  - title: "Spring Boot Docs: Dockerfiles"
+    url: https://docs.spring.io/spring-boot/reference/packaging/container-images/dockerfiles.html
+  - title: "Alpine Linux releases"
+    url: https://alpinelinux.org/releases/
 ---
 
 ## TL;DR
-Keep production images small, reproducible, and least-privileged: pin base image tags, exclude junk with `.dockerignore`, order layers from least- to most-frequently changed, run as a non-root `USER`, use `HEALTHCHECK`, and never bake secrets into `ARG` or `ENV`.
+Pin base tags, filter the context with `.dockerignore`, order steps from rarely to often changed, run as a numeric non-root `USER`.
+Use exec-form `ENTRYPOINT` so the app gets `SIGTERM`, size the JVM heap with `-XX:MaxRAMPercentage`, and never put secrets in `ARG` or `ENV`.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Build context** | The set of files sent to the builder with `docker build`, so that `COPY` can read them | Docker docs, Build context |
+| **Exec form** | The JSON-array form of `CMD`/`ENTRYPOINT`, which starts the program directly as PID 1, so that it receives signals | Dockerfile reference |
+| **Build secret** | A file or value mounted into one `RUN` step only, so that it is used during the build but never stored in the image | Docker docs, Build secrets |
+| **Base image pin** | A base reference fixed to a version tag or a digest, so that the same Dockerfile builds the same base | Docker docs, best practices |
+| **`MaxRAMPercentage`** | A JVM option that sets the max heap as a share of the memory the JVM sees (the container limit), so that heap follows the limit | Oracle `java` tool reference |
+
+## Example: the MiniBank Dockerfile
+This is the real `labs/minibank/Dockerfile` (not run in this review). Each line follows one practice:
+
+```dockerfile title="labs/minibank/Dockerfile"
+# syntax=docker/dockerfile:1
+FROM maven:3.9-eclipse-temurin-25 AS build
+WORKDIR /src
+COPY pom.xml .
+RUN --mount=type=cache,target=/root/.m2 mvn -q -B dependency:go-offline
+COPY src ./src
+# Tests need Docker for PostgreSQL, so CI runs them before this build.
+RUN --mount=type=cache,target=/root/.m2 mvn -q -B package -DskipTests \
+ && java -Djarmode=tools -jar target/minibank.jar extract --layers --launcher --destination /out
+
+FROM eclipse-temurin:25-jre-alpine
+RUN addgroup -S -g 10001 app && adduser -S -u 10001 -G app app
+WORKDIR /app
+COPY --from=build /out/dependencies/ ./
+COPY --from=build /out/spring-boot-loader/ ./
+COPY --from=build /out/snapshot-dependencies/ ./
+COPY --from=build /out/application/ ./
+USER 10001:10001
+EXPOSE 8080
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "org.springframework.boot.loader.launch.JarLauncher"]
+```
+
+| Line | Practice |
+|---|---|
+| `COPY pom.xml` before `COPY src` | Cache: dependencies rebuild only when `pom.xml` changes |
+| Two `FROM` | Multi-stage: Maven and the JDK stay out of the runtime |
+| Four `COPY --from` | Layered jar: code changes touch only the last layer |
+| `USER 10001:10001` | Numeric non-root user |
+| `ENTRYPOINT [...]` | Exec form: `java` is PID 1 and gets `SIGTERM` for graceful shutdown |
+| `-XX:MaxRAMPercentage=75` | Heap = 75% of the limit, not the 25% default |
 
 ## Why it exists
-A naive `Dockerfile` (`FROM node:latest`, `COPY . .`, `RUN npm install` as `root`) produces bloated images, busts the build cache on every edit, leaks `.git` or `.env` files into layers, and gives an attacker root inside the container if the app is compromised.
-
-## Mental model
-Every `Dockerfile` instruction creates an immutable layer. Anything written in an earlier layer stays in the image history even if deleted later, and any change to an instruction invalidates the cache for every instruction after it.
-
-<LabLink
-  name="docker-multistage-next"
-  description="Working multi-stage Dockerfile with pinned Alpine tag, non-root user, and .dockerignore — linted with hadolint in CI."
-  command="docker build -t mt-multistage-next:lab labs/docker-multistage-next"
-/>
+A naive Dockerfile (`FROM maven:latest`, `COPY . .`, run as root) gives a big image, a cache miss on every edit, `.git` or `.env` inside layers, and root inside the container if the app is hacked.
 
 ## The core practices
 
-### 1. Pin base image tags and keep images small
-Avoid floating tags like `:latest`. Pin a specific runtime and OS variant (or even a SHA256 digest in strict environments), and use multi-stage builds so compilers and `devDependencies` stay out of the final image.
+### 1. Pin base tags and keep images small
+Pin a version and OS variant, or a digest in strict environments (see [supply chain](/docs/security/supply-chain) for digests and signing). Check that the OS is still supported: Alpine 3.21 reached end of support on 2026-11-01.
 
-```dockerfile
-# syntax=docker/dockerfile:1
-FROM node:22-alpine3.21 AS deps
-WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --ignore-scripts
-```
-
-### 2. Order layers for cache hits
-Put instructions that rarely change (base image, OS packages, lockfile + dependency install) above `COPY . .` so editing application code does not re-download dependencies.
+### 2. Order steps for cache hits
+Rarely changed steps (base, OS packages, dependency download) go above the code copy. Details in [image layers](/docs/containers/image-layers-cache).
 
 ### 3. Filter the build context with `.dockerignore`
-Without `.dockerignore`, `COPY . .` sends `node_modules`, `.git`, build artifacts, and local `.env` files to the Docker daemon.
 
 ```text
 .git
+target
 node_modules
-.next
-out
 .env*
 *.log
 ```
 
-### 4. Run as a non-root `USER`
-Create a dedicated system user and group, and use `COPY --chown` so the runtime user owns only what it needs without adding an extra `chown -R` layer.
+### 4. Run as a numeric non-root `USER`
+Create a system user and copy files with `--chown`. Use a number, so Kubernetes `runAsNonRoot` can check it. More in [non-root containers](/docs/containers/non-root-and-scanning).
+
+### 5. Exec-form `ENTRYPOINT` and JVM flags
+With `ENTRYPOINT java -jar app.jar` (shell form), `/bin/sh -c` is PID 1 and may not pass `SIGTERM` on, so Kubernetes kills the app after the grace period. With the JSON array, `java` gets the signal and Spring Boot's `server.shutdown: graceful` can finish requests.
+
+Without flags the JVM takes 25% of the limit as heap. In a test on `eclipse-temurin:25-jre` with `--memory=512m`: 123 MiB by default, 371 MiB with `-XX:MaxRAMPercentage=75`. Don't set `-Xmx` equal to the limit: metaspace, threads and buffers also need memory.
+
+### 6. Health checks
+`HEALTHCHECK` helps plain Docker and Compose. In Kubernetes it is ignored; use [probes](/docs/kubernetes/probes) on Spring Boot Actuator instead.
+
+### 7. Build secrets with `--mount=type=secret`
+`ARG` and `ENV` values are kept in the image config and `docker history`. A secret mount exists only during that `RUN`.
 
 ```dockerfile
-FROM node:22-alpine3.21 AS runner
-WORKDIR /app
-RUN addgroup -g 1001 -S nodejs \
-  && adduser -S nextjs -u 1001 -G nodejs
-COPY --from=deps --chown=nextjs:nodejs /app/node_modules ./node_modules
-COPY --chown=nextjs:nodejs server.mjs ./
-USER 1001:1001
-```
-
-### 5. Add a `HEALTHCHECK`
-A `HEALTHCHECK` lets Docker (and Compose) distinguish a container whose process is merely alive from one that is actually serving traffic.
-
-```dockerfile
-HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
-  CMD wget -qO- http://127.0.0.1:3000/healthz || exit 1
-```
-
-<Sidenote>
-  In Kubernetes, `livenessProbe` and `readinessProbe` in the Pod spec replace Docker's `HEALTHCHECK` instruction.
-</Sidenote>
-
-### 6. Pass build-time secrets with `--mount=type=secret`
-Never use `ARG` or `ENV` for tokens or private registry credentials — both are recorded in image metadata (`docker history`). Use a BuildKit secret mount instead; it is mounted only for that `RUN` step and never persisted to any layer.
-
-```dockerfile
-# not run (example requiring a secret file)
-RUN --mount=type=secret,id=npmrc,target=/root/.npmrc \
-  npm ci --omit=dev
+# not run (needs a settings.xml with a private repo token)
+RUN --mount=type=secret,id=maven_settings,target=/root/.m2/settings.xml \
+    mvn -q -B package -DskipTests
 ```
 
 ```bash
 # not run
-docker build --secret id=npmrc,src=$HOME/.npmrc -t myapp:1.0.0 .
+docker build --secret id=maven_settings,src=$HOME/.m2/settings.xml -t minibank:1.0.0 .
 ```
 
 ## Gotchas
-- **Deleting secrets in a later `RUN`:** `RUN rm /tmp/token` does not remove the secret from the earlier layer; use `--mount=type=secret` from the start.
-- **`apt-get update` without `install` in the same `RUN`:** Splitting them caches a stale package index. Always combine `apt-get update && apt-get install -y --no-install-recommends ... && rm -rf /var/lib/apt/lists/*`.
-- **Using `ADD` instead of `COPY`:** `ADD` silently unpacks local tarballs and fetches remote URLs; prefer `COPY` unless you explicitly want tar extraction.
+- **Deleting a secret in a later `RUN`:** it stays in the earlier layer.
+- **`apt-get update` alone in one `RUN`:** the cache keeps an old index. Combine `update && install --no-install-recommends && rm -rf /var/lib/apt/lists/*`.
+- **`ADD` instead of `COPY`:** `ADD` unpacks tarballs and fetches URLs. Prefer `COPY`.
+- **Shell-form `ENTRYPOINT`:** slow, unclean shutdowns (exit 137 after the grace period).
+
+## When you DON'T need this
+A throwaway image for a local experiment doesn't need secrets handling or digest pins.
 
 ## Production checklist
-- [ ] Base image tag is pinned (no `:latest`) and final stage uses a minimal base (`alpine`, `distroless`, or `slim`).
-- [ ] `.dockerignore` excludes `.git`, `node_modules`, and `.env*`.
-- [ ] Manifests (`package.json`, lockfile) are copied and installed before application source.
-- [ ] Container switches to a non-root `USER` before `CMD`/`ENTRYPOINT`.
-- [ ] Build-time credentials use `--mount=type=secret`, never `ARG` or `ENV`.
-- [ ] `hadolint` passes in CI (`labs.yml` checks `labs/*/Dockerfile`).
+- [ ] Base tag pinned and still supported; minimal runtime (`-jre`, `alpine`, `distroless`).
+- [ ] `.dockerignore` excludes `.git`, `target`, `node_modules`, `.env*`.
+- [ ] Dependencies before source.
+- [ ] Numeric non-root `USER` before `ENTRYPOINT`.
+- [ ] Exec-form `ENTRYPOINT`; JVM heap set with `MaxRAMPercentage`.
+- [ ] Build credentials use `--mount=type=secret`.
+- [ ] `hadolint` passes in CI (`labs.yml` lints `labs/*/Dockerfile`).
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A good Dockerfile is small, repeatable and least-privilege. For MiniBank I pin the base tag, download dependencies before copying code, use a multi-stage build so only a JRE and the layered jar ship, and run as UID 10001. The entrypoint is exec form so `java` gets SIGTERM and Spring shuts down gracefully, and `MaxRAMPercentage=75` sizes the heap to the container limit. The trade-off is upkeep: pinned tags must be bumped on purpose, or the image ages and collects CVEs."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I use `ENV` for the token." | "`ENV` and `ARG` are stored in the image. I use a BuildKit secret mount." |
+| "I set `-Xmx512m` for a 512 MiB limit." | "That leaves nothing for non-heap memory, so the kernel kills it. I use `MaxRAMPercentage` and leave headroom." |
+| "`CMD java -jar app.jar` works." | "Shell form puts `sh` as PID 1; use exec form so the JVM gets SIGTERM." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| `CMD` vs `ENTRYPOINT`? | `ENTRYPOINT` is the program; `CMD` gives default arguments that `docker run` can override. |
+| How do you lint a Dockerfile? | `hadolint` in CI. |
+| Alpine or Debian-based JRE? | Alpine is smaller but uses musl; a glibc base (or distroless) avoids musl surprises with native libraries. |
+
+## Practice: solve it, then explain it
+
+**Problem.** Review this Dockerfile for a card service: `FROM eclipse-temurin:latest`, `ARG NEXUS_TOKEN`, `COPY . .`, `RUN ./mvnw package`, `ENTRYPOINT java -Xmx1g -jar target/card.jar`. The Pod limit is 1 GiB. Find five problems.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. `:latest` tag: not repeatable. Pin `25-jdk` / `25-jre`.
+2. `ARG NEXUS_TOKEN`: the token is in the image history. Use a secret mount.
+3. `COPY . .` before the build: every edit misses the cache, and `.git` goes in. Copy `pom.xml` first and add `.dockerignore`.
+4. One stage running as root: the JDK and Maven ship, and the app runs as UID 0. Use multi-stage and `USER 10001:10001`.
+5. Shell form with `-Xmx1g` in a 1 GiB limit: no SIGTERM to Java, and heap plus non-heap exceeds the limit, so OOMKilled. Use exec form and `-XX:MaxRAMPercentage=75`.
+
+**Say it:** "Five fixes: pin tags, secret mount, cache-friendly order, multi-stage non-root, and exec-form entrypoint with a heap sized to the limit."
+
+</details>
 
 ## Check yourself
 
 <Quiz questions={[
   {
-    question: "Why is ARG NPM_TOKEN unsafe for passing a private registry token during docker build?",
+    question: "Why is ARG NPM_TOKEN unsafe for a private registry token?",
     options: [
-      { label: "ARG values are visible in image build history via docker history", description: "Use BuildKit --mount=type=secret instead so the secret never enters any layer or metadata.", correct: true },
-      { label: "ARG cannot be read inside RUN commands", description: "ARG is available during RUN, which is why people mistakenly use it for secrets." },
-      { label: "ARG automatically pushes the token to Docker Hub", description: "It stays in the local image metadata, which is exposed wherever the image is pushed." }
+      { label: "ARG values can be read from the image history", description: "Use a BuildKit secret mount so the value never enters a layer or the config.", correct: true },
+      { label: "ARG can't be read inside RUN", description: "It can, which is why people misuse it." },
+      { label: "ARG pushes the token to Docker Hub by itself", description: "It stays in image metadata, which travels wherever the image is pushed." }
     ]
   },
   {
-    question: "Where should COPY package.json package-lock.json ./ appear relative to COPY . .?",
+    question: "ENTRYPOINT java -jar app.jar (shell form). Kubernetes stops the Pod. What can go wrong?",
     options: [
-      { label: "Before COPY . . and before RUN npm ci", description: "So source-only edits do not invalidate the dependency installation layer.", correct: true },
-      { label: "After COPY . .", description: "Copying everything first invalidates the cache on every source file change." },
-      { label: "Order does not affect Docker layer caching", description: "Docker invalidates every layer after the first changed instruction." }
+      { label: "sh is PID 1 and may not forward SIGTERM, so Java is killed after the grace period", description: "Exec form makes java PID 1 so it can shut down gracefully.", correct: true },
+      { label: "Nothing; both forms behave the same", description: "Only exec form runs the program directly." },
+      { label: "The container can't start", description: "It starts; the problem is shutdown." }
+    ]
+  },
+  {
+    question: "Where should COPY pom.xml . appear relative to COPY src ./src?",
+    options: [
+      { label: "Before, followed by the dependency download", description: "Code edits then reuse the dependency layer.", correct: true },
+      { label: "After", description: "The code copy would invalidate the dependency step on every edit." },
+      { label: "Order doesn't matter", description: "Every step after the first miss rebuilds." }
     ]
   }
 ]} />
@@ -150,4 +220,6 @@ docker build --secret id=npmrc,src=$HOME/.npmrc -t myapp:1.0.0 .
 ## Sources
 - [Docker Docs: Building best practices](https://docs.docker.com/build/building/best-practices/)
 - [Docker Docs: Build secrets](https://docs.docker.com/build/building/secrets/)
-- [Docker Docs: Dockerfile reference — HEALTHCHECK](https://docs.docker.com/reference/dockerfile/#healthcheck)
+- [Docker Docs: Dockerfile reference](https://docs.docker.com/reference/dockerfile/)
+- [Spring Boot Docs: Dockerfiles](https://docs.spring.io/spring-boot/reference/packaging/container-images/dockerfiles.html)
+- [Alpine Linux releases](https://alpinelinux.org/releases/)

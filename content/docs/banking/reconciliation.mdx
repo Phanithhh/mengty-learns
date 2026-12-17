@@ -1,6 +1,6 @@
 ---
 title: Reconciliation
-description: Prove your records agree - stored balances against the ledger, postings against zero, your payments against the partner's report - and report differences without auto-fixing them.
+description: Prove two records of the same money agree (balances vs ledger, postings, partner reports), wait out time windows, and report breaks without auto-fixing.
 updated: "2026-12-16"
 verified: "2026-12-16"
 kind: note
@@ -9,7 +9,7 @@ level: intermediate
 tags: [banking, reconciliation, batch, sql]
 tested_with:
   spring-boot: "4.2.0"
-  postgresql: "18 (postgres:18-alpine)"
+  postgresql: "18.7 (postgres:18-alpine)"
 cards:
   - q: "What does reconciliation check?"
     a: "That two records of the same money agree: stored balance vs ledger, debits vs credits, our payments vs the partner's report."
@@ -17,6 +17,10 @@ cards:
     a: "No. It reports them. A person investigates and corrects with a reviewed posting."
   - q: "Why run the balance check as one SQL statement?"
     a: "Both sides come from the same snapshot, so transfers running at the time can't create false differences."
+  - q: "A payment is UNKNOWN and missing from today's partner report. Can you refund it?"
+    a: "Not yet. Wait until the cut-off window has passed and a status check confirms it failed; a 23:59 payment can be in tomorrow's report."
+  - q: "What is a reconciliation break?"
+    a: "A difference between two records of the same money that has no known cause yet, such as an amount mismatch or a payment only one side has."
 related:
   - banking/double-entry-ledger
   - banking/payment-states-and-timeouts
@@ -26,6 +30,10 @@ sources:
     url: https://www.postgresql.org/docs/current/tutorial-agg.html
   - title: "PostgreSQL docs: Transaction isolation"
     url: https://www.postgresql.org/docs/current/transaction-iso.html
+  - title: "BIS CPMI glossary"
+    url: https://www.bis.org/cpmi/publ/d00b.htm
+  - title: "ISO 20022 (official site)"
+    url: https://www.iso20022.org/
 ---
 
 ## TL;DR
@@ -37,6 +45,18 @@ Regularly compare **two records of the same money**: cached balances vs the ledg
   "Why one statement gives a consistent answer",
   "What to do with a difference",
 ]} />
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Reconciliation** | A control that compares two independent records of the same money, so that errors are found and explained | CPMI glossary ("clearing" includes reconciling) |
+| **Break** | A difference between the two records with no known cause yet, so that someone must investigate it | Common industry usage |
+| **Cut-off window** | The time after which a transaction belongs to the next report or business date, so that matching knows when "missing" really means missing | Common industry usage |
+| **Settlement report** | The partner's or rail's list of what it settled, so that the bank can match it to its own payments (for example ISO 20022 `camt.053`) | iso20022.org |
+
+## Example first
+At 07:00 the partner's report for yesterday arrives. Your payment P-2 of 20.00 was UNKNOWN since 23:59 last night: it is in the report, stamped 00:01, so it succeeded. P-3 was sent at 23:58, two minutes before the cut-off, and isn't in any report yet: that is normal, so you wait. P-4 shows 39.00 where you sent 40.00: that is a break.
 
 ## Why it matters
 Bugs, partial outages and partner errors happen. Reconciliation is how a bank finds them the same day, instead of from a customer complaint months later.
@@ -69,10 +89,32 @@ A scheduled job runs them and logs any result. Tests (`JobsTest`): `aPlantedDiff
 
 | Our record | Partner report | Meaning | Action |
 |---|---|---|---|
-| SUCCEEDED | Present | Match | None |
-| UNKNOWN | Present | It went through | Mark SUCCEEDED |
-| UNKNOWN | Absent | It did not | Mark FAILED, refund |
-| Absent | Present | Money left without our record | Incident |
+| SUCCEEDED | Present, same amount | Match | None |
+| UNKNOWN | Present, same amount | It went through | Mark SUCCEEDED |
+| UNKNOWN | Absent, inside the window | Not known yet | Wait for the next report; keep checking status |
+| UNKNOWN | Absent after the window, and a status check says "not found" or "failed" | It did not go through | Mark FAILED, then refund with a reviewed reversal posting |
+| FAILED (refunded) | Present | Paid twice: partner paid and we refunded | Break: incident, recover funds |
+| Any | Present, different amount | Amount mismatch | Break: investigate, never adjust silently |
+| Absent | Present | Money moved without our record | Break: incident |
+
+**Never refund just because a payment is missing from one report.** A payment sent at 23:59 can appear in tomorrow's report. Refund only after the cut-off window has passed **and** a status check confirms it failed.
+
+The matching query, run on PostgreSQL 18.7 with five sample rows (`:cutoff` is the report's cut-off time; the run used a literal):
+
+```sql
+SELECT COALESCE(p.ref, r.ref) AS ref, p.status, p.amount AS ours, r.amount AS theirs,
+  CASE
+    WHEN p.ref IS NULL THEN 'BREAK: money moved without our record'
+    WHEN r.ref IS NULL AND p.sent_at > :cutoff - interval '1 day' THEN 'WAIT: inside the window'
+    WHEN r.ref IS NULL THEN 'CHECK STATUS, then review'
+    WHEN p.amount <> r.amount THEN 'BREAK: amount mismatch'
+    WHEN p.status = 'UNKNOWN' THEN 'MATCH: mark SUCCEEDED'
+    ELSE 'MATCH'
+  END AS action
+FROM payment p FULL JOIN partner_report r ON r.ref = p.ref;
+```
+
+Result: `P-1 MATCH`, `P-2 MATCH: mark SUCCEEDED`, `P-3 WAIT`, `P-4 BREAK: amount mismatch` (40.00 vs 39.00), `P-9 BREAK: money moved without our record`. The `FULL JOIN` matters: an inner join would hide P-9.
 
 ## Gotchas
 - **Time windows**: a transfer at 23:59:59 may sit in tomorrow's partner report. Match on a window and re-check the edges.
@@ -92,13 +134,68 @@ A scheduled job runs them and logs any result. Tests (`JobsTest`): `aPlantedDiff
   "Report differences; people correct them with reviewed postings.",
 ]} />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Reconciliation compares two independent records of the same money and reports every break. It's how a bank finds bugs and partner errors the same day. In MiniBank one SQL statement compares stored balances with the ledger, another finds postings that don't balance, and I'd match outgoing payments to the partner report with a `FULL JOIN` so nothing is hidden. I never auto-fix: a person corrects a break with a reviewed posting, and a missing payment is only refunded after the window passes and a status check confirms it failed."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "If the balance is wrong, the job fixes it." | "The job reports; a person fixes it with a reviewed posting, so the cause is found." |
+| "Missing from the report means failed." | "Missing inside the window means not yet. After the window, check status, then refund." |
+| "I join our payments to the report." | "A `FULL JOIN`, so payments only the partner has show up as breaks." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do you avoid false breaks from transfers running at the time? | Each check is one statement, so it reads one consistent snapshot. |
+| How do you reconcile a huge ledger? | Full check off-peak or on a replica; a recent-only check more often. |
+| What about rounding differences? | No tolerance: a cent off means a scale or rounding bug somewhere. |
+
+## Practice: solve it, then explain it
+
+**Problem.** Yesterday's partner report lists 1,204 payments; you have 1,206 as SUCCEEDED or UNKNOWN. A teammate's job marks the 2 missing ones FAILED and refunds them at once. Today's report then includes both.
+1. What happened to the customers' money?
+2. How should the job have handled the 2 missing payments?
+3. What do you do now?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. The partner paid the recipients **and** we refunded the senders: the bank paid twice.
+2. Treat them as "not yet": wait for the next report (the cut-off window), check status by reference, and only refund after a confirmed failure, through a reviewed reversal.
+3. Raise an incident. Mark the two refunds as breaks, reverse the refunds with reviewed postings (or recover the funds with the customers), and fix the job.
+
+**Say it:** "Absent from one report isn't failed. I wait for the window, confirm with a status check, and refund only through a reviewed posting."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
     question: "The nightly job finds a stored balance 0.50 higher than the ledger. What should it do?",
     options: [
       { label: "Raise an alert with the account and both numbers", description: "Someone finds the cause and corrects it with a reviewed posting.", correct: true },
-      { label: "Set the balance to the ledger value", description: "The cause stays hidden, and money changed without review." }
+      { label: "Set the balance to the ledger value", description: "The cause stays hidden, and money changed without review." },
+      { label: "Ignore it: 0.50 is within tolerance", description: "There is no tolerance for money; a difference is a bug." }
+    ]
+  },
+  {
+    question: "A payment sent at 23:59 is UNKNOWN and missing from today's partner report. What now?",
+    options: [
+      { label: "Wait for the next report and check status; refund only after a confirmed failure", description: "It may sit in tomorrow's report.", correct: true },
+      { label: "Mark it FAILED and refund", description: "If it appears tomorrow, the bank pays twice." },
+      { label: "Resend it", description: "If the first one succeeded, the recipient is paid twice." }
+    ]
+  },
+  {
+    question: "Spot the bug: the matching query uses payment INNER JOIN partner_report. Which break can it never find?",
+    options: [
+      { label: "A payment the partner settled that we have no record of", description: "Only a FULL (or RIGHT) join keeps rows that exist on the partner side only.", correct: true },
+      { label: "An amount mismatch", description: "Both rows exist, so the inner join finds it." },
+      { label: "An UNKNOWN payment that succeeded", description: "Both rows exist, so the inner join finds it." }
     ]
   }
 ]} />

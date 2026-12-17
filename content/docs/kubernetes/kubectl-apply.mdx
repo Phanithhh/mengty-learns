@@ -1,15 +1,14 @@
 ---
 title: "What Happens on kubectl apply"
 description: Trace how kubectl apply flows through the Kubernetes API Server, etcd, controllers, kube-scheduler, kubelet, and the container runtime.
-updated: "2026-11-26"
-verified: "2026-11-26"
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: concept
 type: explanation
 level: intermediate
-tags: [kubernetes, kubectl, control-plane, scheduler, kubelet]
+tags: [kubernetes, kubectl, control-plane, scheduler, kubelet, interview]
 tested_with:
-  kubectl: "1.36 (docs)"
-  kubernetes: "1.36 (docs)"
+  kubernetes: "1.37 (docs)"
 cards:
   - q: "Which Kubernetes component is the only one that reads and writes directly to etcd?"
     a: "kube-apiserver. All other control-plane components and node agents watch and update state through the API Server."
@@ -22,6 +21,8 @@ cards:
 related:
   - kubernetes/pods-deployments
   - kubernetes/service-routing
+  - kubernetes/kubectl-cheatsheet
+  - gitops/what-is-gitops
 sources:
   - title: "Kubernetes Docs: Kubernetes Components"
     url: https://kubernetes.io/docs/concepts/overview/components/
@@ -35,6 +36,19 @@ sources:
 
 ## TL;DR
 `kubectl apply` does not talk to nodes or containers directly. It sends your YAML to **kube-apiserver**, which authenticates, authorizes, admits, and writes the desired state to **etcd**; controllers, **kube-scheduler**, **kubelet**, and the **CRI runtime** then asynchronously reconcile reality to match.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **kube-apiserver** | The control-plane component that exposes the Kubernetes API and is the only one that reads and writes etcd, so that every change goes through one checked front door | Kubernetes docs, Components |
+| **etcd** | A consistent key-value store that holds all cluster data, so that the desired state survives restarts | Kubernetes docs, Components |
+| **Controller** | A control loop that watches the API for objects of one kind and acts to move actual state toward desired state, so that the cluster heals itself | kubernetes.io glossary |
+| **Admission control** | Plugins and webhooks that change or reject a request after authorization and before it is stored, so that cluster policies are enforced | Kubernetes docs, Admission control |
+| **kubelet** | The node agent that makes sure the containers in Pods bound to its node are running and healthy, so that the scheduler's decision becomes real | Kubernetes docs, Components |
+
+## Example: release MiniBank 1.4.0
+You change `image: .../minibank:1.4.0` and run `kubectl apply -f minibank-deployment.yaml`. The command returns in under a second. At that moment **nothing new is running yet**: the API server has only stored the new desired state. Then, in order: the Deployment controller makes a new ReplicaSet, the ReplicaSet controller creates Pods, the scheduler picks nodes, and each kubelet asks containerd to pull the image and start the JVM. If a node can't pull from the registry, you see `ImagePullBackOff` minutes after `apply` said "configured".
 
 ## Intent
 <Intent>
@@ -110,6 +124,10 @@ kubectl apply -f deployment.yaml --dry-run=client -o yaml
 # Apply and watch the reconciliation stages (not run against a live cluster)
 kubectl apply -f deployment.yaml
 kubectl get deployment,rs,pods -w
+kubectl rollout status deployment/minibank --timeout=5m   # wait in CI until it is really done
+
+# Server-side apply: the API server tracks field ownership (not run)
+kubectl apply --server-side -f deployment.yaml
 ```
 
 ## When to use / when to avoid
@@ -168,6 +186,38 @@ kubectl get deployment,rs,pods -w
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"`kubectl apply` only sends desired state to the API server, which authenticates, authorizes, runs admission and stores it in etcd. Controllers, the scheduler and the kubelet then reconcile asynchronously: Deployment to ReplicaSet to Pods, Pods to nodes, nodes to running containers. So in MiniBank's pipeline, apply is not the end: I run `kubectl rollout status` with a timeout and fail the job if Pods don't become Ready. The trade-off of this design is eventual consistency: 'configured' doesn't mean 'working'."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "`apply` starts the Pods." | "It stores desired state. Controllers, the scheduler and the kubelet make it real later." |
+| "The scheduler starts containers." | "The scheduler only writes `nodeName`. The kubelet on that node starts containers through CRI." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Client-side vs server-side apply? | Server-side: the API server merges and tracks which manager owns each field, so tools don't overwrite each other. |
+| Where do you look for a Pending Pod? | `kubectl describe pod` events: the scheduler's reason (resources, taints, affinity). |
+| What if etcd is down? | The API can't write; running Pods keep running, but no changes or rescheduling happen. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A CI job runs `kubectl apply -f k8s/` for MiniBank and goes green. Ten minutes later customers get errors. `kubectl get pods` shows new Pods in `ImagePullBackOff`, and old Pods are still serving (luckily). Explain what happened and fix the pipeline.
+
+<details>
+<summary>Show a model answer</summary>
+
+`apply` succeeded because the API server stored the new spec. The kubelet then failed to pull the new tag (wrong tag or missing registry credentials). The rolling update stalled, so old Pods kept serving; errors came from the new Pods that never got ready, or from a mismatched config. Fix: after `apply`, run `kubectl rollout status deployment/minibank --timeout=5m` and fail the job on timeout; push the image before applying and reference it by digest; alert on `ImagePullBackOff`.
+
+**Say it:** "Apply is asynchronous. The pipeline must wait for the rollout, not for the API call."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
@@ -184,6 +234,14 @@ kubectl get deployment,rs,pods -w
       { label: "kube-apiserver validated the manifest and persisted desired state in etcd", description: "Controllers, scheduler, and kubelet reconcile the actual containers asynchronously.", correct: true },
       { label: "All container images have been pulled and health checks passed", description: "Image pulls and container startup happen asynchronously on the nodes." },
       { label: "kube-proxy has updated all iptables rules", description: "Service endpoints update only after Pods are scheduled, started, and Ready." }
+    ]
+  },
+  {
+    question: "Which component actually pulls the MiniBank image and starts the container?",
+    options: [
+      { label: "The kubelet on the chosen node, through the CRI runtime (containerd)", description: "The kubelet watches Pods bound to its node.", correct: true },
+      { label: "kube-scheduler", description: "It only chooses the node." },
+      { label: "kube-apiserver", description: "It stores state; it never runs containers." }
     ]
   }
 ]} />

@@ -1,98 +1,164 @@
 ---
 title: "Terraform vs OpenTofu: License, Features, and Choice"
-description: Compare HashiCorp Terraform and OpenTofu across license history (BSL vs MPL), feature divergence, compatibility, and which one to pick.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: "Terraform (BSL 1.1, IBM) vs OpenTofu (MPL 2.0, CNCF sandbox): the licence facts, where the features differ, and how a bank team chooses."
+updated: "2026-12-16"
+verified: "2026-12-16"
 kind: decision
 type: explanation
 level: intermediate
-tags: [iac, opentofu, terraform, license, decision]
+tags: [iac, opentofu, terraform, license, decision, interview]
 tested_with:
-  opentofu: "1.13 (docs)"
-  terraform: "1.17 (docs)"
+  opentofu: "1.13.11 (ghcr.io/opentofu/opentofu)"
 cards:
-  - q: "What event triggered the creation of OpenTofu in 2023?"
-    a: "On August 10, 2023, HashiCorp changed Terraform's license from MPL 2.0 to the Business Source License (BSL 1.1); OpenTofu forked from v1.5.6 under MPL 2.0."
-  - q: "Which major security feature does OpenTofu have that Terraform OSS lacks?"
-    a: "Built-in client-side state and plan encryption (the encryption {} block) using KMS or PBKDF2."
-  - q: "What is OpenTofu's 'early variable evaluation' feature?"
-    a: "OpenTofu allows var.* and local.* expressions inside module source, backend, and encryption blocks, which Terraform forbids."
-  - q: "Can existing Terraform providers and HCL modules run on OpenTofu?"
-    a: "Yes for almost all HCL and providers via registry.opentofu.org, though newer OpenTofu-only or Terraform-only syntax features diverge."
+  - q: "Which licence covers Terraform 1.6.0 and later, and who is the licensor today?"
+    a: "The Business Source License 1.1 (BSL). The licensor is IBM, which completed its acquisition of HashiCorp on 27 February 2025."
+  - q: "Which licence does OpenTofu use, and where does it live?"
+    a: "MPL 2.0. It is a Linux Foundation project, accepted into the CNCF as a sandbox project on 23 April 2025."
+  - q: "Which security feature does OpenTofu have that the Terraform CLI does not?"
+    a: "Client-side encryption of state and plan files (the encryption block), added in OpenTofu 1.7."
+  - q: "What does OpenTofu 1.8 allow in backend and module source blocks?"
+    a: "Variables and locals (early evaluation), which Terraform does not allow there."
 related:
-  - iac/first-project
   - iac/remote-state-locking
   - iac/tofu-cheatsheet
+  - platform/vault-secrets
+  - career/devops-sre-interview
 sources:
-  - title: "HashiCorp: BSL License FAQ (2023-08-10)"
-    url: https://www.hashicorp.com/en/bsl
-  - title: "OpenTofu: Manifesto & CNCF Project"
-    url: https://opentofu.org/
+  - title: "Terraform LICENSE file (BSL 1.1, licensor IBM)"
+    url: https://github.com/hashicorp/terraform/blob/main/LICENSE
+  - title: "IBM: IBM completes acquisition of HashiCorp (2025-02-27)"
+    url: https://newsroom.ibm.com/2025-02-27-ibm-completes-acquisition-of-hashicorp,-creates-comprehensive,-end-to-end-hybrid-cloud-platform
+  - title: "CNCF: OpenTofu project page (sandbox, accepted 2025-04-23)"
+    url: https://www.cncf.io/projects/opentofu/
   - title: "OpenTofu Docs: State Encryption"
     url: https://opentofu.org/docs/language/state/encryption/
-  - title: "OpenTofu Docs: Early Variable/Local Evaluation"
-    url: https://opentofu.org/docs/language/expressions/early-evaluation/
+  - title: "OpenTofu 1.8.0 changelog (variables in backend and module sources)"
+    url: https://github.com/opentofu/opentofu/blob/v1.8.0/CHANGELOG.md
 ---
 
 ## TL;DR
-**OpenTofu** (MPL 2.0, CNCF) and **Terraform** (BSL 1.1, HashiCorp/IBM) share the same HCL roots and provider ecosystem, but have diverged since August 2023. Pick **OpenTofu** for open-source governance, client-side state encryption, and dynamic `backend`/`module` variables; pick **Terraform** if you are already standardized on HCP Terraform or HashiCorp enterprise support.
+**Terraform** 1.6.0+ is under the **BSL 1.1**, with IBM as licensor since IBM bought HashiCorp (completed 27 February 2025). **OpenTofu** is the **MPL 2.0** fork, a Linux Foundation project in the **CNCF sandbox**.
+Same HCL and providers; OpenTofu adds client-side state encryption and variables in `backend`. Pick by licence policy, features and support contract.
 
-## Context
-On **August 10, 2023**, HashiCorp relicensed Terraform from the open-source **MPL 2.0** to the source-available **BSL 1.1** (restricting competing hosted offerings). The community forked Terraform `1.5.6` into **OpenTofu** under the Linux Foundation / CNCF, keeping MPL 2.0 permanently.
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **MPL 2.0** | An OSI-approved open-source licence with file-level copyleft, so that anyone may use, change and redistribute the code | Mozilla, OSI |
+| **BSL 1.1** | A source-available licence that allows use except where the licensor restricts it, so that competing hosted offerings need a commercial licence | Terraform `LICENSE` file |
+| **Fork** | A separate project started from a copy of another project's code, so that it can be governed and released independently | General usage |
+| **CNCF sandbox** | The entry maturity level of the Cloud Native Computing Foundation, so that early projects get neutral governance | cncf.io |
+
+## Example first: MiniBank's legal check
+MiniBank's legal team reviews every tool in the delivery path. Two facts decide it:
+- **Use:** BSL 1.1 allows production use unless you offer the product to third parties "on a hosted or embedded basis" to compete with IBM's paid versions (quoted from the `LICENSE` Additional Use Grant). A bank running it internally is usually fine; a vendor selling an IaC platform is not.
+- **Policy:** if the bank's policy says "OSI-approved licences only", Terraform 1.6.0+ fails it and OpenTofu passes.
+
+## Context: what happened, with dates
+
+| Date | Event | Source |
+|---|---|---|
+| August 2023 | HashiCorp moved its products, including Terraform, from MPL 2.0 to BSL 1.1 | HashiCorp BSL page |
+| 2023 | The community forked the last MPL code (the 1.5.x line) as OpenTofu under the Linux Foundation | opentofu.org |
+| 27 February 2025 | IBM completed its acquisition of HashiCorp | IBM newsroom |
+| 23 April 2025 | OpenTofu accepted into the CNCF at sandbox level | cncf.io |
+
+Latest releases on GitHub (checked 2026-12-16): OpenTofu **v1.13.11**, Terraform **v1.17.3**.
 
 ## Comparison
 
-| Dimension | OpenTofu (v1.13) | Terraform (v1.17) |
+| Dimension | OpenTofu | Terraform |
 |---|---|---|
-| **License & Governance** | MPL 2.0 (CNCF / Linux Foundation) | BSL 1.1 (HashiCorp / IBM) |
-| **Client-side state encryption** | Built-in `encryption {}` block (KMS, PBKDF2, OpenBao) | Not built-in (relies on backend SSE or HCP Terraform) |
-| **Variables in `backend` & `module.source`** | Supported via early variable evaluation (1.8+) | Not supported (must use `-backend-config` or static strings) |
-| **Provider-defined functions** | Supported (`provider::name::fn`) | Supported (`provider::name::fn`) |
-| **Managed platform** | Self-hosted, Spacelift, env0, Scalr, GitHub Actions | HCP Terraform (Terraform Cloud) & Enterprise |
-| **Provider registry** | `registry.opentofu.org` (mirrors public providers) | `registry.terraform.io` |
+| **Licence and owner** | MPL 2.0; Linux Foundation, CNCF sandbox | BSL 1.1 (1.6.0+); IBM |
+| **Client-side state encryption** | Built in since 1.7 (`encryption` block; PBKDF2, AWS KMS and other key providers) | Not in the CLI; rely on backend encryption or HCP Terraform |
+| **Variables in `backend` and module `source`** | Yes, since 1.8 | No; use `-backend-config` or literal strings |
+| **S3 locking without DynamoDB** | Since 1.10 | `use_lockfile` GA in 1.11 |
+| **Managed platform** | Third-party (Spacelift, env0, Scalr) or self-run CI | HCP Terraform and Terraform Enterprise |
+| **Provider registry** | `registry.opentofu.org` | `registry.terraform.io` |
 
 ## Decision criteria
-1. **License & vendor lock-in:** If your company policy or product embeds IaC tooling, MPL 2.0 (OpenTofu) avoids BSL 1.1 legal ambiguity.
-2. **State security & DRY backends:** OpenTofu's client-side `encryption {}` and variables inside `backend {}` remove whole classes of wrapper scripts (like Terragrunt boilerplate for backends).
-3. **Existing platform investment:** If you pay for HCP Terraform private registry, policy sets (Sentinel), and support SLAs, migrating off Terraform brings little upside.
+1. **Licence policy:** OSI-only policy or building a product → OpenTofu.
+2. **State security:** state holds secrets; built-in client-side encryption is a strong reason for OpenTofu.
+3. **Existing investment:** if you pay for HCP Terraform (Sentinel policies, private registry, support), switching gains little.
 
 <MyTake>
-For greenfield projects and personal stacks on Mengty Learns, I default to **OpenTofu**—client-side state encryption and open CNCF governance are clear wins, and `tofu` is a drop-in CLI replacement for `terraform`.
+For new projects I default to **OpenTofu**: open licence, neutral governance and state encryption. `tofu` is a drop-in for `terraform` on most code.
 </MyTake>
 
 ## Gotchas
-- **State format divergence:** once you enable OpenTofu-only features (like `encryption {}` or new state schema versions), Terraform cannot read that state file without decrypting/migrating first.
-- **Registry URLs:** `registry.opentofu.org` mirrors open-source providers, but a few commercial providers may have license terms tied to Terraform.
-- **Mixing binaries:** never run `terraform apply` and `tofu apply` interchangeably on the same state directory in CI.
+- **State divergence:** once you use OpenTofu-only features (encryption, `.tofu` files), Terraform cannot read that state or config as-is.
+- **Do not mix binaries** on the same state in CI. Pick one and pin it.
+- **Feature claims age fast:** check both changelogs before quoting a difference in an interview.
 
 ## Production checklist
-- [ ] Standardize on **one** binary (`tofu` or `terraform`) per repository and pin it in CI
-- [ ] Pin `required_version` and `required_providers` versions in `versions.tf`
-- [ ] Commit `.terraform.lock.hcl` (works for both) to lock provider checksums
-- [ ] If choosing OpenTofu, enable `encryption {}` on remote state
+- [ ] One binary per repo, pinned in CI.
+- [ ] `required_version` and `required_providers` pinned; `.terraform.lock.hcl` committed.
+- [ ] With OpenTofu, `encryption` enabled and `enforced = true` on remote state.
+- [ ] Licence decision recorded (ADR) with the date and the version checked.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"OpenTofu is the MPL 2.0 fork of Terraform, created after HashiCorp moved Terraform to the Business Source License in 2023; IBM now owns HashiCorp. The HCL and providers are the same, but OpenTofu adds client-side state encryption and variables in backend blocks. For MiniBank I'd pick OpenTofu because state holds secrets and our policy prefers OSI licences. If a team already pays for HCP Terraform with Sentinel policies, I'd stay on Terraform, because the migration gives little back."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Terraform isn't open source anymore." | "Terraform 1.6.0+ is BSL 1.1: free for internal use, restricted for competing hosted offerings. OpenTofu is MPL 2.0 under the Linux Foundation." |
+| "OpenTofu is the same thing." | "Same roots, diverging features: state encryption, early evaluation. Once you use them, moving back costs work." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Can a bank use Terraform for free? | Usually yes for internal use; legal reads the Additional Use Grant. |
+| How do you migrate Terraform → OpenTofu? | Back up state, swap the binary, `tofu init`, `tofu plan` must show no changes, then adopt new features. |
+| Is Vault's licence the same story? | Yes: Vault 1.15.0+ is BSL 1.1; OpenBao is the MPL 2.0 fork. |
+
+## Practice: solve it, then explain it
+
+**Problem.** Your architect asks for a one-paragraph ADR: "Terraform or OpenTofu for MiniBank's new platform?" Constraints: secrets end up in state, policy prefers OSI licences, no budget for HCP Terraform.
+
+<details>
+<summary>Show a model answer</summary>
+
+**Decision:** OpenTofu, pinned to the current 1.13.x. **Why:** MPL 2.0 meets the OSI policy; client-side state encryption with KMS protects secrets in state; no paid platform is needed because plan and apply run in our CI. **Consequences:** we cannot use HCP Terraform features; using `encryption` makes the state unreadable by Terraform. **Checked:** licence files and changelogs on 2026-12-16.
+
+**Say it:** "Licence policy and secrets in state decided it; the cost is losing HCP Terraform, which we didn't plan to buy."
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
-    question: "What was the primary reason OpenTofu was forked from Terraform 1.5.6 in 2023?",
+    question: "Why does OpenTofu exist?",
     options: [
-      { label: "HashiCorp changed Terraform's license from MPL 2.0 to BSL 1.1 on August 10, 2023", description: "The community forked Terraform 1.5.6 to preserve an open-source MPL 2.0 implementation under CNCF governance.", correct: true },
-      { label: "HashiCorp deprecated HCL in favor of YAML", description: "Both Terraform and OpenTofu use HCL." },
-      { label: "Terraform removed support for AWS and GCP providers", description: "Providers remained supported; the fork was driven by licensing and governance." }
+      { label: "HashiCorp moved Terraform from MPL 2.0 to BSL 1.1 in 2023, and the community forked the last MPL code", description: "The fork keeps an OSI-approved licence under neutral governance.", correct: true },
+      { label: "HashiCorp replaced HCL with YAML", description: "Both still use HCL." },
+      { label: "IBM stopped supporting AWS providers", description: "Providers were not the reason; the licence was." }
     ]
   },
   {
-    question: "Which feature is available in OpenTofu 1.8+ but forbidden in Terraform?",
+    question: "Which feature does OpenTofu 1.8+ have that Terraform does not?",
     options: [
-      { label: "Using var.* and local.* inside module.source and backend blocks", description: "OpenTofu's early variable evaluation resolves static inputs before initializing backends and modules.", correct: true },
-      { label: "Using count and for_each on resources", description: "Both tools support count and for_each." },
-      { label: "Creating remote state in Amazon S3", description: "Both tools support the S3 backend." }
+      { label: "Variables and locals in backend and module source blocks", description: "Early evaluation, from the 1.8.0 changelog.", correct: true },
+      { label: "count and for_each on resources", description: "Both have them." },
+      { label: "An S3 backend", description: "Both have one." }
+    ]
+  },
+  {
+    question: "A vendor wants to sell a hosted IaC service built on Terraform 1.17. What is the licence issue?",
+    options: [
+      { label: "BSL 1.1 forbids offering it to third parties on a hosted basis that competes with IBM's paid versions", description: "That is the restriction in the Additional Use Grant.", correct: true },
+      { label: "None: Terraform is MPL 2.0", description: "Only versions before 1.6.0 are MPL 2.0." },
+      { label: "The vendor must open-source its own code", description: "That is copyleft, not the BSL restriction." }
     ]
   }
 ]} />
 
 ## Sources
-- [HashiCorp: BSL License FAQ](https://www.hashicorp.com/en/bsl)
-- [OpenTofu Official Site](https://opentofu.org/)
+- [Terraform `LICENSE` (BSL 1.1, licensor IBM)](https://github.com/hashicorp/terraform/blob/main/LICENSE), read 2026-12-16
+- [HashiCorp: BSL page](https://www.hashicorp.com/en/bsl)
+- [IBM: IBM completes acquisition of HashiCorp (2025-02-27)](https://newsroom.ibm.com/2025-02-27-ibm-completes-acquisition-of-hashicorp,-creates-comprehensive,-end-to-end-hybrid-cloud-platform)
+- [CNCF: OpenTofu project page](https://www.cncf.io/projects/opentofu/)
 - [OpenTofu Docs: State Encryption](https://opentofu.org/docs/language/state/encryption/)
-- [OpenTofu Docs: Early Variable/Local Evaluation](https://opentofu.org/docs/language/expressions/early-evaluation/)
+- [OpenTofu 1.8.0 changelog](https://github.com/opentofu/opentofu/blob/v1.8.0/CHANGELOG.md) and [Terraform 1.11 changelog](https://github.com/hashicorp/terraform/blob/v1.11/CHANGELOG.md)

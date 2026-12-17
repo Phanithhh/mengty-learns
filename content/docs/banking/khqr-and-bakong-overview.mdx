@@ -1,59 +1,71 @@
 ---
 title: KHQR and Bakong, a backend developer's overview
-description: What dynamic KHQR payments involve on the merchant back end - QR with expiry, status checks by MD5, and the unknown-until-expired state - from NBC's public integration documents.
+description: How a dynamic KHQR payment works on the merchant back end (QR with expiry, status check by MD5, not found until expiry), from NBC's Bakong documents.
 updated: "2026-12-16"
 verified: "2026-12-16"
 kind: concept
 type: explanation
 level: intermediate
-tags: [banking, payments, khqr, bakong, cambodia]
+tags: [banking, payments, khqr, bakong, cambodia, interview]
 cards:
-  - q: "What standard does KHQR follow?"
-    a: "The EMVCo QR code standard for payments."
-  - q: "How does a merchant back end learn that a dynamic KHQR was paid, per NBC's integration guide?"
-    a: "By checking the transaction status, for example by the MD5 hash of the QR string, until it is paid or the QR expires."
+  - q: "Who runs Bakong, and what standard is KHQR based on?"
+    a: "The National Bank of Cambodia runs Bakong. KHQR is a standard QR code based on EMV QR (EMVCo's merchant-presented mode)."
+  - q: "How does a merchant back end learn that a dynamic KHQR was paid, per NBC's QR Payment Integration guide?"
+    a: "It checks the transaction status by the MD5 hash of the QR string until the answer is success or failed, or the QR expires."
   - q: "What does 'not found' mean before the QR expires?"
     a: "Not paid yet. Keep checking. After expiry, mark it timed out and make a new QR."
-  - q: "What is the maximum QR timeout in NBC's 2021 integration guide?"
-    a: "It shall not exceed 10 minutes."
+  - q: "Static vs dynamic KHQR?"
+    a: "Static is a fixed shop QR where the customer types the amount. Dynamic is made per payment with an amount, a unique id and an expiry."
 related:
   - banking/payment-states-and-timeouts
   - banking/idempotency-keys
   - banking/how-a-bank-system-fits-together
 sources:
-  - title: "Bakong (National Bank of Cambodia)"
+  - title: "Bakong, National Bank of Cambodia (KHQR documents listed; retrieved 2026-12-16)"
     url: https://bakong.nbc.gov.kh/
-  - title: "NBC: Bakong QR Payment Integration (PDF)"
+  - title: "NBC: QR Payment Integration v1.0.3, 6 Aug 2021 (still the version listed on bakong.nbc.gov.kh, 2026-12-16)"
     url: https://bakong.nbc.gov.kh/download/KHQR/integration/QR%20Payment%20Integration.pdf
+  - title: "EMVCo: EMV QR Codes"
+    url: https://www.emvco.com/emv-technologies/qr-codes/
 ---
 
 ## TL;DR
-**Bakong** is the National Bank of Cambodia's payment system; **KHQR** is its QR standard, based on **EMVCo**.
-For a **dynamic** KHQR, the merchant back end makes a QR with a unique id and **expiry**, then **checks the status** until it is paid or expired. "Not found" before expiry means "not yet".
+**Bakong** is the payment system of the **National Bank of Cambodia** (NBC). **KHQR** is its standard QR code, based on **EMV QR** (merchant-presented mode).
+For a **dynamic** KHQR the merchant back end makes a QR with a unique id and an **expiry**, then **checks the status** until it is paid or expired. "Not found" before expiry means "not yet".
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Bakong** | A payment system managed by the National Bank of Cambodia, so that banks and wallets can pay each other | bakong.nbc.gov.kh |
+| **KHQR** | A standard (EMV) QR code for Cambodia, so that one QR can be paid from any member bank or wallet app | bakong.nbc.gov.kh |
+| **Merchant-presented mode (MPM)** | An EMV QR mode in which the merchant shows the QR and the customer scans it, so that the customer's app gets the payment data | EMVCo, EMV QR Codes |
+| **Dynamic KHQR** | A KHQR made for one payment, with amount, unique transaction id and expiry, so that its status can be checked | QR Payment Integration v1.0.3 |
+| **Static KHQR** | A fixed KHQR for a shop, where the customer enters the amount, so that it can be printed once | Common usage; the guide only says the MD5 check is for dynamic KHQR |
+
+## Example first
+A coffee shop's till shows a dynamic KHQR for 2.50 USD that expires in 5 minutes. The customer scans it with any bank app. The shop's back end keeps asking Bakong "was the QR with this MD5 paid?". For the first minute the answer is "not found". Then the customer confirms, the answer becomes "success", and the till prints the receipt once.
 
 ## Intent
 <Intent>
 Understand the back-end shape of a QR payment so you can design it with the same state and timeout rules as any payment.
 </Intent>
 
-## Problem
-A customer scans a QR at checkout. The merchant system doesn't get the money directly; it has to find out whether the payment happened. Timing out too early, or treating "not found" as "failed", gives wrong answers at the till.
-
 ## Solution
-From NBC's **Bakong QR Payment Integration** guide (v1.0.3, August 2021). Check the current documents before building anything; this is a summary, not an integration guide:
+From NBC's **QR Payment Integration** guide, v1.0.3 (6 August 2021). On 2026-12-16 bakong.nbc.gov.kh still listed this version, next to a **KHQR SDK Document v2.7** and a KHQR Content Guideline. This is a summary for learning, not an integration guide: read the current documents before you build.
 
 | Topic | What the guide describes |
 |---|---|
-| QR | Dynamic KHQR, generated with the NBC SDK or on the merchant back end, with a unique transaction id and timestamp |
-| Expiry | Shown with the QR; the QR timeout shall not exceed 10 minutes |
-| Status check | `POST /v1/check_transaction_by_md5` with a bearer token and the MD5 of the QR string (also by hash) |
+| QR | Dynamic KHQR generated (with the SDK or on the merchant back end) with a unique transaction id and timestamp |
+| Expiry | "The QR code time-out shall not exceed 10 mins" |
+| Status check | `POST {url}/v1/check_transaction_by_md5` with a bearer token and the MD5 of the QR string |
 | Answers | Success, failed, or not found |
 | Not found | Before expiry: keep checking. After expiry: mark timed out, issue a new QR |
-| Token | Expires after 90 days, with an email reminder 3 days before |
-| Money | Arrives in the Bakong account; crediting the bank's own account system is the bank's job |
-| Notifications | The third party's responsibility |
+| Token | "Token will expire in 90 days"; NBC emails a reminder 3 days before |
+| Money | Goes to the Bakong account; crediting the customer's bank account is the bank's job (real time or later) |
+| Notifications | Notifying the user is the third party's job |
 
-The status check by MD5 applies to **dynamic** KHQR only.
+The check by MD5 applies to **dynamic** KHQR only.
 
 ## Real-world analogy
 <Analogy>
@@ -70,7 +82,7 @@ You hand a customer a numbered order ticket that expires in ten minutes, then ke
     { id: 'bakong', label: 'Bakong', subtitle: 'Status API', icon: 'service', category: 'external', rank: 2, order: 0 },
   ]}
   steps={[
-    { edge: 'shop->buyer', title: 'Show dynamic QR', text: 'Unique id, amount, expiry within 10 minutes. Keep the MD5 of the QR string.', label: 'QR' },
+    { edge: 'shop->buyer', title: 'Show dynamic QR', text: 'Unique id, amount, expiry of at most 10 minutes. Keep the MD5 of the QR string.', label: 'QR' },
     { edge: 'shop->bakong', title: 'Check status', text: 'By MD5. Not found and not expired: wait and check again.', label: 'check' },
     { edge: 'bakong->shop', title: 'Not found yet', text: 'Unknown, not failed.', kind: 'response', label: 'not found' },
     { edge: 'buyer->bakong', title: 'Customer pays', text: 'The app scans and confirms.', label: 'pay' },
@@ -82,7 +94,7 @@ You hand a customer a numbered order ticket that expires in ten minutes, then ke
 ## Code
 The merchant-side states map onto [payment states](/docs/banking/payment-states-and-timeouts) (sketch, not run):
 
-```java
+```java title="QrPaymentStatus sketch (excerpt, not run)"
 enum QrPaymentStatus { WAITING, PAID, FAILED, EXPIRED }
 
 QrPaymentStatus onCheck(String answer, Instant now, Instant expiresAt) {
@@ -95,10 +107,10 @@ QrPaymentStatus onCheck(String answer, Instant now, Instant expiresAt) {
 }
 ```
 
-Make marking an order paid **idempotent**: two status checks returning success must not ship two orders.
+Make marking an order paid **idempotent**: two status checks returning success must not ship two orders. A conditional update does it: `UPDATE qr_payment SET status = 'PAID' WHERE md5 = ? AND status = 'WAITING'`, and ship only if one row changed.
 
 ## When you DON'T need this
-Static KHQR (a fixed shop QR where the customer types the amount) has no per-payment id to check by MD5. It needs other matching, such as the bank's notification or statement.
+Static KHQR has no per-payment id to check by MD5. The guide says the bank checks static KHQR status on its own side instead.
 
 ## Pros / Cons
 <ProsCons
@@ -109,7 +121,7 @@ Static KHQR (a fixed shop QR where the customer types the amount) has no per-pay
   cons={[
     "Polling adds load and latency; back off sensibly.",
     "Tokens expire every 90 days: monitor them, or checkout breaks.",
-    "The guide is from 2021; always confirm against current NBC documents.",
+    "The integration guide is from 2021; confirm details against the current NBC documents.",
   ]}
 />
 
@@ -121,13 +133,68 @@ Static KHQR (a fixed shop QR where the customer types the amount) has no per-pay
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"KHQR is Cambodia's standard QR for payments, based on EMV QR, on the National Bank of Cambodia's Bakong system. For a dynamic KHQR the merchant back end makes a QR with an amount, a unique id and an expiry, then checks status by the MD5 of the QR string; 'not found' before expiry means not paid yet, after expiry it's a timeout and a new QR. I'd model it as a payment state machine and make 'mark paid' a conditional update, so two success answers ship one order. The cost is polling load and a token to renew, so I'd back off and monitor the token's expiry."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Not found means the payment failed." | "Not found before expiry means not yet; only after expiry is it a timeout." |
+| "I poll every 100 ms." | "Poll with backoff until expiry, then stop; alert on unexpected answers." |
+| "When it says success, I ship." | "A conditional update to PAID; ship only if one row changed." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Why an expiry at all? | So "not found" has an end: after expiry the merchant knows to issue a new QR. |
+| What if the token expires? | Status checks fail and checkout breaks; renew it before the 90 days and alert on auth errors. |
+| How do you handle static KHQR? | There is no per-payment id to poll by MD5; the guide says the bank checks its status on its own side. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A shop marks a dynamic KHQR order as FAILED when the first status check says "not found", and shows "Payment failed, please try again". Customers then pay twice. Two status-check workers also sometimes ship the same order twice.
+1. Why do customers pay twice?
+2. Why are orders shipped twice?
+3. Fix both.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. "Not found" before expiry means "not yet". The customer was still paying the first QR, then paid a second one.
+2. Both workers saw "success" and both shipped: check-then-act without a guard.
+3. Keep the order WAITING until success, failed or expiry; show "waiting for payment". Make PAID a conditional update (`WHERE status = 'WAITING'`) and ship only when one row changed.
+
+**Say it:** "Not found is unknown, not failed, until the QR expires. And marking paid must be idempotent."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
     question: "Two minutes after showing a dynamic KHQR with a 5-minute expiry, the status check says 'not found'. What do you do?",
     options: [
       { label: "Keep checking: it is not paid yet, and not failed", description: "Only after expiry does it become a timeout.", correct: true },
-      { label: "Cancel the order", description: "The customer may be paying right now." }
+      { label: "Cancel the order", description: "The customer may be paying right now." },
+      { label: "Make a new QR at once", description: "The customer could then pay both QRs." }
+    ]
+  },
+  {
+    question: "Who operates Bakong?",
+    options: [
+      { label: "The National Bank of Cambodia", description: "bakong.nbc.gov.kh says Bakong is under NBC's management.", correct: true },
+      { label: "EMVCo", description: "EMVCo publishes the EMV QR specification KHQR is based on; it doesn't run Bakong." },
+      { label: "Each commercial bank on its own", description: "Banks and wallets are members; the system is NBC's." }
+    ]
+  },
+  {
+    question: "Why can't you check a static KHQR payment by MD5?",
+    options: [
+      { label: "A static QR is the same for every payment, so its hash doesn't identify one payment", description: "The guide says the MD5 check is for dynamic KHQR only.", correct: true },
+      { label: "Static QRs are not allowed in Cambodia", description: "They are common for small shops." },
+      { label: "MD5 is too slow", description: "Speed isn't the issue; identity is." }
     ]
   }
 ]} />

@@ -1,15 +1,15 @@
 ---
-title: "Growing from mid‑level to senior engineer"
+title: "Growing from mid-level to senior engineer"
 description: "The transition from executing well-defined tasks to defining scope, unblocking teams, and driving technical direction."
 kind: concept
 type: explanation
 level: advanced
 tags: [career, growth, senior-engineer]
-updated: "2026-11-28"
+updated: "2026-12-17"
 status: stable
 cards:
-  - q: "What is the primary difference between a mid‑level and a senior engineer?"
-    a: "Mid‑level engineers execute well-defined tasks; senior engineers define scope, mentor others, and reduce ambiguity."
+  - q: "What is the primary difference between a mid-level and a senior engineer?"
+    a: "Mid-level engineers execute well-defined tasks; senior engineers define scope, mentor others, and reduce ambiguity."
   - q: "Why is communication as important as coding for a senior engineer?"
     a: "Seniors must translate complex technical trade-offs into business decisions for stakeholders and product managers."
   - q: "What does 'multiplying the team' mean?"
@@ -20,18 +20,20 @@ related:
   - career/first-90-days
   - career/negotiating-an-offer
   - career/system-design-framework
+  - leadership/delegation-and-ownership
+  - communication/writing-a-one-page-proposal
 sources:
   - title: "Staff Engineer (Will Larson)"
     url: https://staffeng.com/
   - title: "The Effective Engineer (Edmond Lau)"
     url: https://effectiveengineer.com/
-  - title: "Google Engineering Career Ladder"
-    url: https://sre.google/
+  - title: "Dropbox Engineering Career Framework (a public ladder)"
+    url: https://dropbox.github.io/dbx-career-framework/
 ---
 
 ## TL;DR
 
-Moving from mid‑level to senior is not about writing more code. It is about shifting from executing well‑defined tasks to defining scope, reducing ambiguity, multiplying your team's output, and driving technical direction.
+Moving from mid-level to senior is not about writing more code. It is about shifting from executing well-defined tasks to defining scope, reducing ambiguity, multiplying your team's output, and driving technical direction.
 
 ## You will learn
 
@@ -39,7 +41,7 @@ Moving from mid‑level to senior is not about writing more code. It is about sh
   items={[
     "Identify the shift in focus from task execution to ambiguity reduction",
     "Become a multiplier by mentoring, reviewing, and improving tooling",
-    "Translate technical decisions into business trade‑offs for stakeholders",
+    "Translate technical decisions into business trade-offs for stakeholders",
   ]}
 />
 
@@ -47,7 +49,7 @@ Moving from mid‑level to senior is not about writing more code. It is about sh
 
 <OnePicture
   id="career-mid-to-senior-flow"
-  title="Mid‑level to senior transition"
+  title="Mid-level to senior transition"
   caption="Four shifts in engineering scope and responsibility."
   nodes={[
     { id: 'execute', label: 'Execute', subtitle: 'Tickets and tasks', category: 'client', rank: 0, order: 0 },
@@ -62,53 +64,90 @@ Moving from mid‑level to senior is not about writing more code. It is about sh
   ]}
 />
 
-| Dimension | Mid‑level engineer | Senior engineer |
+| Dimension | Mid-level engineer | Senior engineer |
 |---|---|---|
-| **Scope** | Well‑defined tickets and features | Vague problems with multiple unknowns |
+| **Scope** | Well-defined tickets and features | Vague problems with multiple unknowns |
 | **Output** | Personal code and PRs | Team velocity, tooling, and mentorship |
-| **Communication** | Within the immediate team | Cross‑functional (Product, Design, Execs) |
-| **Risk** | Solves immediate technical bugs | Anticipates long‑term operational and scale risks |
+| **Communication** | Within the immediate team | Cross-functional (Product, Design, Execs) |
+| **Risk** | Solves immediate technical bugs | Anticipates long-term operational and scale risks |
 
 ## 2. From execution to ambiguity
 
-A mid‑level engineer asks: *"How do I implement this ticket?"*
-A senior engineer asks: *"Should we build this feature, what are the trade‑offs, and how does it fit our roadmap?"*
+A mid-level engineer asks: *"How do I implement this ticket?"*
+A senior engineer asks: *"Should we build this feature, what are the trade-offs, and how does it fit our roadmap?"*
 
 When given a vague problem ("our search is too slow"), a senior engineer breaks it down, measures latency, proposes options, and drives consensus.
 
 ## 3. Becoming a multiplier
 
-Writing code is additive; multiplying your team is exponential:
+Your own code adds; helping the whole team move faster multiplies:
 
-- **Code reviews**: give constructive feedback that teaches junior and mid‑level engineers why, not just what.
+- **Code reviews**: give constructive feedback that teaches junior and mid-level engineers why, not just what.
 - **Tooling**: fix flaky tests or slow builds so the whole team ships faster.
 - **Mentorship**: take an active interest in onboarding and career growth for teammates.
 
-## 4. Communication and trade‑offs
+## 4. Communication and trade-offs
 
 Seniors speak two languages:
 - **To engineers**: protocols, database models, latency budgets.
 - **To product/executives**: delivery timelines, risk, cost, and user impact.
 
-When presenting a technical proposal, lead with the business impact and the trade‑offs, not the implementation details.
+When presenting a technical proposal, lead with the business impact and the trade-offs, not the implementation details.
+
+## Worked example: the same ticket at two levels
+
+Ticket: "Customers say the transaction history screen is slow."
+
+| Step | Mid-level response | Senior response |
+|---|---|---|
+| Understand | Reproduces it on a big test account | Asks which customers, how slow, and since when; checks the latency graph |
+| Find cause | Finds an `OFFSET` query on page 200 | Same, and checks whether other screens use the same pattern |
+| Fix | Switches to keyset pagination | Same, plus a shared helper and a review note so others use it |
+| Prevent | Adds a test with a large account | Adds a latency SLO and alert for the screen; writes a short ADR |
+| Communicate | Updates the ticket | Tells support and product what changed and what customers will see |
+
+Both fixes are correct. The senior one changes how the team works next time. Ladders differ by company, so read yours and ask your manager which column you are judged on.
+
+## Practice: solve it, then explain it
+
+**Problem.** You are mid-level. Your lead says, "Our deployments fail about once a week and nobody knows why." Write three steps that would show senior-level behaviour, without asking for a title or a team.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Reduce ambiguity with data:** collect the last month of failed deployments in one table: date, step that failed, cause. Share it.
+2. **Propose, don't just fix:** write a one-page proposal with the top two causes, two options each, and a recommendation. Ask for review.
+3. **Multiply:** fix the top cause, add a check to the pipeline so it can't recur, and show one teammate how to read the failure report.
+
+**Say it in a review:** "Deployments failed four times last month. Three were the same missing config check. I proposed and added a pipeline check, and we've had no failures from that cause since."
+
+</details>
 
 ## Check yourself
 
 <Quiz questions={[
   {
-    question: "What is the key behavioural shift when moving from mid‑level to senior?",
+    question: "What is the key behavioural shift when moving from mid-level to senior?",
     options: [
       { label: "Shifting from executing tasks to reducing ambiguity and multiplying team output", description: "Senior engineers unblock others and define direction.", correct: true },
       { label: "Writing code in five different programming languages", description: "Language breadth is secondary to architectural judgment.", correct: false },
-      { label: "Avoiding all coding in favour of meetings", description: "Senior engineers remain hands‑on technical leaders.", correct: false }
+      { label: "Avoiding all coding in favour of meetings", description: "Senior engineers remain hands-on technical leaders.", correct: false }
     ]
   },
   {
     question: "How should a senior engineer present a technical proposal to product managers?",
     options: [
-      { label: "Focus on business trade‑offs, timelines, and user impact", description: "Execs and PMs care about value and risk, not syntax.", correct: true },
-      { label: "Walk through every line of the class hierarchy", description: "Too detailed for non‑technical stakeholders.", correct: false },
+      { label: "Focus on business trade-offs, timelines, and user impact", description: "Execs and PMs care about value and risk, not syntax.", correct: true },
+      { label: "Walk through every line of the class hierarchy", description: "Too detailed for non-technical stakeholders.", correct: false },
       { label: "Demand approval without explanation", description: "Consensus requires transparency.", correct: false }
+    ]
+  },
+  {
+    question: "You fixed a slow query. Which extra step shows the most senior behaviour?",
+    options: [
+      { label: "Find the same pattern elsewhere and give the team a reusable fix or review rule", description: "Turns one fix into a team-wide improvement.", correct: true },
+      { label: "Fix two more tickets the same day", description: "More output, but the same scope." },
+      { label: "Rewrite the module in a new framework", description: "Large risk with no demonstrated need." }
     ]
   }
 ]} />
@@ -117,4 +156,4 @@ When presenting a technical proposal, lead with the business impact and the trad
 
 - [Staff Engineer (Will Larson)](https://staffeng.com/)
 - [The Effective Engineer (Edmond Lau)](https://effectiveengineer.com/)
-- [Google Engineering Career Ladder](https://sre.google/)
+- [Dropbox Engineering Career Framework](https://dropbox.github.io/dbx-career-framework/): one company's public ladder; read your own company's ladder first

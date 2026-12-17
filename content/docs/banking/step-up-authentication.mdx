@@ -22,6 +22,7 @@ related:
   - spring/security-filter-chain
   - banking/idempotency-keys
   - banking/regulation-for-developers
+  - security/passwords
 sources:
   - title: "RFC 9470: OAuth 2.0 Step Up Authentication Challenge Protocol"
     url: https://www.rfc-editor.org/rfc/rfc9470
@@ -29,19 +30,35 @@ sources:
     url: https://openid.net/specs/openid-connect-core-1_0.html
   - title: "NIST SP 800-63B"
     url: https://pages.nist.gov/800-63-4/sp800-63b.html
+  - title: "NBC Technology and Cyber Risk Management Guidelines, January 2026 (copy on Open Development Cambodia; no nbc.gov.kh link found, retrieved 2026-12-16)"
+    url: https://data.opendevelopmentcambodia.net/en/dataset/27b09d99-2577-49e7-a47e-ce2298c0c445/resource/befeafa2-8e1a-4eab-8ff3-b2c56237d8e0/download/national_bank_of_cambodia_tcrmg_2026.pdf
 ---
 
 ## TL;DR
 Small transfers use the normal login. Above a threshold (MiniBank: **over 1,000.00 USD** or **4,000,000 KHR**), the token must show a stronger login (`acr = high`).
 If not, the API answers **401** with an **RFC 9470** challenge. The app re-authenticates and **retries with the same idempotency key**.
 
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Step-up authentication** | An extra authentication asked of an already logged-in user before a risky action, so that high-risk actions need stronger proof | RFC 9470 |
+| **`acr` claim** (Authentication Context Class Reference) | A token claim that names how strongly the user logged in (for example `basic` or `high`), so that an API can decide if that is enough | OpenID Connect Core 1.0, section 2 |
+| **`acr_values`** | A request parameter (and, in RFC 9470, a challenge value) listing the login strengths wanted, so that the identity provider knows what to ask for | OpenID Connect Core 1.0; RFC 9470 |
+| **Multi-factor authentication (MFA)** | Authentication that uses two or more different factors (know, have, are), so that one stolen factor isn't enough | NIST SP 800-63B-4 |
+
+`acr` in one line: the token says "this user logged in with a password only" or "with a password and an OTP". The API reads it like a badge level.
+
 ## Intent
 <Intent>
 Make large or unusual transfers need more proof, without making every small payment painful.
 </Intent>
 
+## Example first
+Dara is logged in with her password and sends 50.00: it goes through. Then she sends 1,000.01. The API sees her token says `acr = basic`, refuses with a 401 challenge, the app asks for an OTP, and she retries the **same** transfer. It is paid once.
+
 ## Problem
-A stolen session or a phone left unlocked could empty an account. Asking for an OTP on every action annoys users. Cambodia's NBC guidelines expect two-factor login for internet banking, and stronger checks for high-value transfers "whenever possible" (TCRMG 5.1.1, 5.2.1).
+A stolen session or a phone left unlocked could empty an account. Asking for an OTP on every action annoys users. NBC's Technology and Cyber Risk Management Guidelines (January 2026) ask for at least two-factor authentication at each internet-banking login (clause 5.1.1). For mobile banking they ask for MFA on high-value fund transfers "whenever possible", and, where possible, a customer-set per-transaction limit (clause 5.2.3; clause 5.3.3 says the same for e-wallets).
 
 ## Solution
 1. The identity provider puts `acr` in the token: how the user logged in.
@@ -77,7 +94,7 @@ At a branch, a teller pays small withdrawals with your card and PIN. For a large
 ## Code
 The check (`StepUpPolicy`) and the response (`ApiErrors`):
 
-```java
+```java title="StepUpPolicy.java and ApiErrors.java (excerpt)"
 void check(Money amount, Caller caller) {
     Money threshold = new Money(amount.currency() == Currency.USD ? usdOver : khrOver, amount.currency());
     if (amount.isGreaterThan(threshold) && !requiredAcr.equals(caller.acr())) {
@@ -119,13 +136,66 @@ Viewing balances, or moving money between your own accounts, usually needs only 
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Step-up authentication asks an already logged-in user for stronger proof before a risky action, so a stolen session can't empty an account and small payments stay easy. In MiniBank, above 1,000.00 USD the token's `acr` claim must be `high`; if not, the API returns 401 with the RFC 9470 `insufficient_user_authentication` challenge, the app gets an OTP login and retries with the same idempotency key. The trade-off is app complexity, and fraudsters can split amounts, so a daily limit must back it up."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Ask for an OTP on every transfer." | "Ask only above a risk threshold; read `acr` from the token so the policy is in one place." |
+| "Return 403 when the login is too weak." | "401 with an RFC 9470 challenge, so any OAuth client knows to re-authenticate with `acr_values`." |
+| "After the OTP, send a new transfer." | "Retry the same request with the same idempotency key, so it is paid once." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Why 401 and not 403? | The caller can fix it by authenticating more strongly; RFC 9470 uses 401 with a `WWW-Authenticate` challenge. |
+| Is SMS OTP strong? | It is weak against SIM swap and interception; passkeys and security keys resist phishing. See [passwords and MFA](/docs/security/passwords). |
+| What else besides amount? | New payee, new device, unusual location: a risk engine can ask for step-up on any of them. |
+
+## Practice: solve it, then explain it
+
+**Problem.** After step-up, the app builds a **new** transfer request with a **new** idempotency key. A user on a slow network taps "Send 1,500.00", gets the 401, does the OTP, and the app sends the new request. Meanwhile the first request is retried by the HTTP client with the new, stronger token.
+1. What can happen?
+2. Fix it.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Two different keys mean two intents: both can succeed, so 3,000.00 leaves the account.
+2. Keep one key per user intent: the app stores it with the pending transfer and reuses it after step-up. The server then replays the first result for any second request with that key.
+
+**Say it:** "Step-up is part of the same intent, so the retry keeps the same idempotency key."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
   {
     question: "A fraudster sends ten transfers of 999.00 to avoid step-up. What stops them?",
     options: [
       { label: "The daily limit across all the customer's accounts", description: "Step-up and limits work together.", correct: true },
-      { label: "Step-up", description: "Each transfer is under the threshold." }
+      { label: "Step-up", description: "Each transfer is under the threshold." },
+      { label: "The idempotency key", description: "Each transfer has its own key, so they are separate intents." }
+    ]
+  },
+  {
+    question: "The token has acr = basic and the transfer is 1,000.01 USD. What does MiniBank's API return?",
+    options: [
+      { label: "401 with WWW-Authenticate: Bearer error=\"insufficient_user_authentication\", acr_values=\"high\"", description: "The RFC 9470 challenge tells the client how to fix it.", correct: true },
+      { label: "403 Forbidden", description: "403 says 'not allowed at all'; the user can be allowed after a stronger login." },
+      { label: "201 and an SMS warning", description: "Then the stronger check never happened." }
+    ]
+  },
+  {
+    question: "What does the acr claim tell the API?",
+    options: [
+      { label: "How strongly the user logged in", description: "For example password only, or password plus OTP.", correct: true },
+      { label: "Which roles the user has", description: "Roles or scopes are other claims." },
+      { label: "When the token expires", description: "That is the exp claim." }
     ]
   }
 ]} />
