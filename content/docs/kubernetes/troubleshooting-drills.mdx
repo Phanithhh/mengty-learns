@@ -1,0 +1,313 @@
+---
+title: "Kubernetes Troubleshooting Drills"
+description: "Symptom, commands, cause and fix for CrashLoopBackOff, ImagePullBackOff, Pending (resources, taints, PVC), OOMKilled (exit 137) and failing readiness."
+updated: "2026-12-17"
+verified: "2026-12-17"
+kind: lab
+type: how-to
+level: intermediate
+tags: [kubernetes, troubleshooting, kubectl, crashloopbackoff, oomkilled, sre, interview]
+tested_with:
+  kubernetes: "1.37.0 (kind v0.33.0, kindest/node:v1.37.0, one node)"
+cards:
+  - q: "A Pod keeps restarting and RESTARTS grows. Which two commands come first?"
+    a: "kubectl logs <pod> (add --previous if a newer container is running) to see why it exited, and kubectl describe pod <pod> for Last State, exit code and events."
+  - q: "What does exit code 137 with reason OOMKilled mean?"
+    a: "The container went over its memory limit and the kernel killed it with SIGKILL (128 + 9). Raise the limit or lower the app's memory use."
+  - q: "A Pod is Pending. Where do you find out why?"
+    a: "In the FailedScheduling event from kubectl describe pod: for example Insufficient cpu, untolerated taint, or unbound PersistentVolumeClaims."
+  - q: "A Pod is Running but 0/1 READY. What is happening to its traffic?"
+    a: "Its readiness probe fails, so its EndpointSlice entry is ready=false and Services send it no traffic. The container is not restarted."
+  - q: "ImagePullBackOff: name three causes."
+    a: "A wrong image name or tag, a private registry without imagePullSecrets, or the node can't reach the registry (network or rate limit)."
+related:
+  - kubernetes/probes
+  - kubernetes/requests-limits-oom
+  - kubernetes/kubectl-cheatsheet
+  - kubernetes/pods-deployments
+  - career/devops-sre-interview
+sources:
+  - title: "Kubernetes Docs: Debug Pods"
+    url: https://kubernetes.io/docs/tasks/debug/debug-application/debug-pods/
+  - title: "Kubernetes Docs: Pod Lifecycle (container states, restart back-off)"
+    url: https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/
+  - title: "Kubernetes Docs: Taints and Tolerations"
+    url: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/
+  - title: "Kubernetes Docs: Persistent Volumes"
+    url: https://kubernetes.io/docs/concepts/storage/persistent-volumes/
+  - title: "Kubernetes Docs: Images (image pull policy and back-off)"
+    url: https://kubernetes.io/docs/concepts/containers/images/
+  - title: "kind: Quick Start"
+    url: https://kind.sigs.k8s.io/docs/user/quick-start/
+---
+
+## TL;DR
+Read the **STATUS**, then run **`kubectl describe pod`** (events, Last State, exit code) and **`kubectl logs`**. Those two answer most drills.
+`Pending` = the scheduler can't place it. `CrashLoopBackOff`/`Error` = it starts and dies. `ImagePullBackOff` = no image. `OOMKilled` 137 = over the memory limit.
+`Running` but `0/1` = readiness fails, so it gets no traffic.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Pod phase** | A high-level summary of where a Pod is in its life (`Pending`, `Running`, `Succeeded`, `Failed`, `Unknown`), so that tools can sort Pods quickly | kubernetes.io, Pod lifecycle |
+| **Container state** | The kubelet's record of one container (`Waiting`, `Running`, `Terminated`) with a reason and exit code, so that you can see why it isn't running | kubernetes.io, Pod lifecycle |
+| **CrashLoopBackOff** | A waiting reason that shows the kubelet is delaying the next restart of a container that keeps exiting, so that a broken app doesn't restart in a tight loop | kubernetes.io, Pod lifecycle |
+| **Event** | A short-lived API object that records something that happened to an object (scheduling, pulls, probe failures), so that `describe` can show the recent history | kubernetes.io, Debug Pods |
+| **Taint** | A node property that repels Pods without a matching toleration, so that some nodes are kept for special workloads | kubernetes.io, Taints and Tolerations |
+| **PersistentVolumeClaim** | A request for storage by size, access mode and StorageClass, so that a Pod gets storage without knowing the backend | kubernetes.io, Persistent Volumes |
+
+The `STATUS` column in `kubectl get pods` is **not** the Pod phase. kubectl picks the most useful reason it can find, such as `OOMKilled` or `ImagePullBackOff`.
+
+## Example first: Monday morning on the transfer API
+After a release, the on-call engineer sees this in the `payments` namespace. These are real outputs from one kind cluster (Kubernetes 1.37.0), with each Pod named after its problem (two columns trimmed):
+
+```text
+$ kubectl get pods -o wide
+NAME       READY   STATUS             RESTARTS      AGE   IP           NODE
+badimage   0/1     ImagePullBackOff   0             76s   10.244.0.5   drills-control-plane
+crash      0/1     Error              3 (33s ago)   76s   10.244.0.2   drills-control-plane
+needspvc   0/1     Pending            0             75s   <none>       <none>
+notready   0/1     Running            0             75s   10.244.0.7   drills-control-plane
+oom        0/1     OOMKilled          3 (30s ago)   75s   10.244.0.8   drills-control-plane
+toobig     0/1     Pending            0             75s   <none>       <none>
+```
+
+Six Pods, five different problems. The method is the same for each.
+
+<Flow
+  id="k8s-triage"
+  title="Triage: from STATUS to the right command"
+  nodes={[
+    { id: 'get', label: 'kubectl get pods', subtitle: 'STATUS, READY', icon: 'user', category: 'client', rank: 0, order: 0 },
+    { id: 'sched', label: 'Scheduler', subtitle: 'Pending', icon: 'gateway', category: 'edge', rank: 1, order: 0 },
+    { id: 'kubelet', label: 'kubelet', subtitle: 'pull, start, probe', icon: 'service', category: 'service', rank: 1, order: 1 },
+    { id: 'pod', label: 'Container', subtitle: 'logs, exit code', icon: 'pod', category: 'concrete', rank: 2, order: 1 },
+  ]}
+  steps={[
+    { edge: 'get->sched', title: 'Pending: no node yet', text: 'describe pod → FailedScheduling event: CPU or memory, taints, or an unbound PVC.', label: 'Pending' },
+    { edge: 'get->kubelet', title: 'Placed but not running', text: 'describe pod → pull errors (ErrImagePull, ImagePullBackOff) or probe failures (Unhealthy).', label: 'describe' },
+    { edge: 'kubelet->pod', title: 'Started, then died', text: 'logs and Last State: exit code 1 = app error, 137 + OOMKilled = memory limit.', label: 'logs' },
+    { edge: 'pod->kubelet', title: 'Running, not Ready', text: 'Readiness fails: no restart, but the EndpointSlice marks it not ready, so no traffic.', kind: 'error', label: '0/1' },
+  ]}
+/>
+
+## The five drills
+
+### 1. CrashLoopBackOff: starts, then exits
+
+**Symptom.** `RESTARTS` keeps growing. Depending on version and timing, STATUS shows `CrashLoopBackOff` or `Error`.
+
+```text
+$ kubectl logs crash
+FATAL: DB_URL is not set
+$ kubectl describe pod crash
+    Last State:     Terminated
+      Reason:       Error
+      Exit Code:    1
+...
+  Warning  BackOff   10s   kubelet   Back-off restarting failed container app in pod crash_default(...)
+```
+
+In this run on Kubernetes 1.37, STATUS showed `Error` with RESTARTS growing, and the events said `Back-off restarting failed container`. Look for the growing RESTARTS and the `BackOff` event, not only the word `CrashLoopBackOff`. `kubectl logs --previous` answered "unable to retrieve container logs", while `kubectl logs` showed the crashed container's output; try both.
+
+**Common causes.** Missing config or secret, a failed DB connection at startup, a wrong `command`, a liveness probe that kills a slow-starting JVM, or OOM (drill 4).
+**Fix.** Read the first error in the logs, fix the config, roll out again. For a slow start, add a startup probe (see [probes](/docs/kubernetes/probes)). Don't "fix" it by deleting the Pod; the Deployment makes the same one again.
+
+### 2. ImagePullBackOff: no image
+
+**Symptom.** `ErrImagePull`, then `ImagePullBackOff`; RESTARTS stays 0 because nothing ever started.
+
+```text
+$ kubectl describe pod badimage
+  Warning  Failed  4s (x3 over 48s)  kubelet  Failed to pull image "busybox:1.37-does-not-exist": rpc error: code = NotFound
+           desc = ... docker.io/library/busybox:1.37-does-not-exist: not found
+  Warning  Failed  4s (x3 over 48s)  kubelet  Error: ErrImagePull
+  Warning  Failed  18s (x2 over 48s) kubelet  Error: ImagePullBackOff
+```
+
+**Causes and fixes.**
+
+| Message contains | Cause | Fix |
+|---|---|---|
+| `not found` | Wrong name or tag | Fix the tag; deploy by digest (`@sha256:`) from CI |
+| `unauthorized`, `403` | Private registry, no credentials | Add `imagePullSecrets` or node registry auth |
+| `i/o timeout`, `TLS handshake` | Node can't reach the registry | Check egress, proxy, DNS, firewall |
+| `toomanyrequests` | Registry rate limit | Use a mirror or authenticated pulls |
+
+### 3. Pending: the scheduler can't place it
+
+**Symptom.** `Pending`, no IP, no node. The reason is always in a `FailedScheduling` event.
+
+```text
+# 3a. resources: the Pod asks for 64 CPUs
+$ kubectl describe pod toobig
+  Warning  FailedScheduling  default-scheduler  0/1 nodes are available: 1 Insufficient cpu. preemption: ...
+
+# 3b. taint: the node has dedicated=payments:NoSchedule, the Pod has no toleration
+$ kubectl describe pod tainted
+  Warning  FailedScheduling  default-scheduler  0/1 nodes are available: 1 node(s) had untolerated taint(s). ...
+
+# 3c. PVC: the claim names a StorageClass that doesn't exist
+$ kubectl describe pod needspvc
+  Warning  FailedScheduling  default-scheduler  0/1 nodes are available: pod has unbound immediate PersistentVolumeClaims. not found
+$ kubectl describe pvc statements
+  Warning  ProvisioningFailed  persistentvolume-controller  storageclass.storage.k8s.io "fast-ssd" not found
+$ kubectl get storageclass
+NAME                 PROVISIONER             RECLAIMPOLICY   VOLUMEBINDINGMODE
+standard (default)   rancher.io/local-path   Delete          WaitForFirstConsumer
+```
+
+| Event says | Cause | Fix |
+|---|---|---|
+| `Insufficient cpu` / `memory` | Requests bigger than any node's free allocatable | Lower requests to measured use, or add nodes (autoscaler) |
+| `untolerated taint(s)` | Node is reserved | Add the right `tolerations`, or schedule elsewhere. Don't remove a taint someone set on purpose |
+| `unbound ... PersistentVolumeClaims` | PVC can't bind: wrong StorageClass, no capacity, wrong zone | Fix `storageClassName` (here `standard`), check the provisioner |
+| `didn't match Pod's node affinity/selector` | `nodeSelector` or affinity has no match | Fix labels or the selector |
+
+After removing the taint in the drill, the `tainted` Pod went `Running` within seconds. A fresh cluster also shows a short `untolerated taint` event on every Pod while the node is still `not-ready`; it clears on its own.
+
+### 4. OOMKilled: exit code 137
+
+**Symptom.** STATUS `OOMKilled` (or `CrashLoopBackOff` between restarts), RESTARTS growing.
+
+```text
+$ kubectl describe pod oom
+    Last State:     Terminated
+      Reason:       OOMKilled
+      Exit Code:    137
+$ kubectl get pod oom -o jsonpath='{.status.containerStatuses[0].lastState.terminated.reason} {...exitCode}'
+OOMKilled 137
+```
+
+**Cause.** The container's memory went over `limits.memory` (64Mi here), and the kernel's OOM killer sent `SIGKILL`: 128 + 9 = **137**. For a JVM, the usual reason is heap plus metaspace, thread stacks and direct buffers adding up to more than the limit.
+**Fix.** Measure real use, then set the limit above it; size the heap with `-XX:MaxRAMPercentage`, not a fixed `-Xmx` that ignores the limit. Exit 137 **without** `OOMKilled` means something else sent SIGKILL (for example a failed liveness probe after the grace period). The full memory story is in [requests, limits and OOM](/docs/kubernetes/requests-limits-oom).
+
+### 5. Readiness failure: Running but 0/1
+
+**Symptom.** STATUS `Running`, READY `0/1`, RESTARTS `0`. Users see 503s or nothing, because the Service has no ready backend.
+
+```text
+$ kubectl describe pod notready
+    Readiness:  exec [cat /tmp/ready] delay=0s timeout=1s period=3s #success=1 #failure=3
+  Warning  Unhealthy  3s (x17 over 48s)  kubelet  Readiness probe failed: cat: can't open '/tmp/ready': No such file or directory
+
+$ kubectl get endpointslices -l kubernetes.io/service-name=notready \
+    -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]} ready={.conditions.ready}{"\n"}{end}'
+10.244.0.8 ready=false
+# after the check passed:
+10.244.0.8 ready=true
+```
+
+`kubectl get endpointslices -o wide` still lists the IP of a not-ready Pod; check the `ready` condition, as above.
+**Causes.** The app's dependency is down (DB, Kafka), the probe path or port is wrong, the timeout is too short for a busy JVM, or the app is still warming up.
+**Fix.** Call the probe endpoint yourself (`kubectl exec` or `kubectl port-forward`), fix the path, port or timeout, and keep readiness about "can I serve traffic", not "is every downstream up". See [probes](/docs/kubernetes/probes).
+
+## The commands, in order
+
+```bash
+kubectl get pods -o wide                            # STATUS, READY, RESTARTS, node, IP
+kubectl describe pod <pod>                          # events, Last State, exit code, probes
+kubectl logs <pod> [-c <container>] [--previous]    # why it exited
+kubectl get events --sort-by=.lastTimestamp         # namespace history
+kubectl get pod <pod> -o yaml                       # the full status, including conditions
+kubectl describe node <node>                        # allocatable, taints, pressure
+kubectl get pvc,storageclass                        # storage drills
+kubectl top pod                                     # needs metrics-server (kind has none: "Metrics API not available")
+kubectl debug -it <pod> --image=busybox:1.37 --target=<container>   # shell next to a distroless app (not run)
+```
+
+## When you DON'T need this
+On a managed platform with a good dashboard, the same events show in the UI. The order of thinking (phase → events → logs → exit code) stays the same.
+
+## Gotchas
+- **Deleting the Pod** throws away its events and logs, and the controller recreates the same broken Pod. Read first.
+- **Events expire** (one hour by default). Ship them to your log platform if you want them for a post-mortem.
+- **`latest` tags** make ImagePullBackOff and "works on my node" problems harder to trace. Deploy by digest.
+- **Liveness probes that check the database** turn a DB blip into a restart storm across every Pod.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"I start from STATUS, then `describe pod` and `logs`. `Pending` means the scheduler can't place it, and the FailedScheduling event tells me whether it's resources, a taint or an unbound PVC. Restarts with exit code 1 mean the app dies; I read the logs. Exit 137 with OOMKilled means it went over the memory limit. ImagePullBackOff is the image name, credentials or network. And Running but not Ready means readiness fails, so the EndpointSlice marks it not ready and it gets no traffic. I don't delete Pods before reading, because I'd lose the evidence."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I delete the Pod and see if it works." | "I read events, Last State and logs first. Deleting loses evidence and the controller recreates it." |
+| "OOMKilled: add more memory." | "Exit 137 + OOMKilled: the cgroup limit was hit. I compare heap and native memory with the limit, then size both." |
+| "The Pod is Running, so it's fine." | "Running 0/1 means readiness fails and the Service skips it. I check the EndpointSlice ready condition." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Exit code 143? | SIGTERM (128 + 15): a normal stop, for example during a rollout. |
+| Readiness vs liveness failure? | Readiness: no traffic, no restart. Liveness: the container is restarted. |
+| Pending with plenty of free CPU on the dashboard? | Scheduling uses **requests**, not real usage. Check allocatable minus the sum of requests per node. |
+| How do you debug a distroless image without a shell? | `kubectl debug` with an ephemeral container that targets the app's process namespace. |
+
+## Practice: solve it, then explain it
+
+**Problem.** After a release of `transfer-api`:
+- 3 Pods are `Running 0/1`, 0 restarts.
+- 2 Pods are `Pending` with `0/3 nodes are available: 3 Insufficient memory`.
+- The release raised `requests.memory` from 512Mi to 2Gi "to stop OOMs", and changed the readiness path from `/actuator/health/readiness` to `/health/ready`.
+
+What happened, and what do you do in the next 15 minutes?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Running 0/1:** the new readiness path doesn't exist (likely 404), so no Pod is ready and the Service has no backends. Confirm with `describe pod` (Unhealthy events) and the EndpointSlice `ready=false`.
+2. **Pending:** 2Gi requests don't fit the nodes' free allocatable memory, so the scheduler can't place them. Confirm with `describe node` (allocated requests).
+3. **Now:** roll back (`kubectl rollout undo deployment/transfer-api`) to restore traffic.
+4. **Then:** fix the probe path; size memory from measured use (heap + native) with a limit above it, instead of guessing 2Gi; add a capacity check to the release.
+
+**Say it:** "Readiness pointed at a path that doesn't exist, so no Pod got traffic, and the bigger memory requests didn't fit on the nodes. I'd roll back first, then fix the path and size memory from real numbers."
+
+</details>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "A Pod shows Last State: Terminated, Reason: OOMKilled, Exit Code: 137. What happened?",
+    options: [
+      { label: "The container went over its memory limit and the kernel killed it with SIGKILL", description: "137 = 128 + 9 (SIGKILL), and OOMKilled names the cause.", correct: true },
+      { label: "The node ran out of disk", description: "Disk pressure leads to eviction, with a different reason (Evicted)." },
+      { label: "The liveness probe failed", description: "That also ends in SIGKILL after the grace period, but the reason isn't OOMKilled, and you'd see Unhealthy events." }
+    ]
+  },
+  {
+    question: "A Pod is Pending with 'pod has unbound immediate PersistentVolumeClaims'. What do you check next?",
+    options: [
+      { label: "kubectl describe pvc and kubectl get storageclass", description: "The PVC's events say why it can't bind, such as a StorageClass that doesn't exist.", correct: true },
+      { label: "kubectl logs on the Pod", description: "The container never started, so there are no logs." },
+      { label: "The image tag", description: "Images are pulled only after the Pod is scheduled." }
+    ]
+  },
+  {
+    question: "Which status means the container never started because the image couldn't be fetched?",
+    options: [
+      { label: "ImagePullBackOff", description: "The kubelet failed to pull (ErrImagePull) and is backing off; RESTARTS stays 0.", correct: true },
+      { label: "CrashLoopBackOff", description: "That means the container did start, then kept exiting." },
+      { label: "Pending with FailedScheduling", description: "That happens before the Pod is placed on a node, so before any pull." }
+    ]
+  },
+  {
+    question: "Earlier topic: a Pod is Running 0/1 READY. What does the Service do?",
+    options: [
+      { label: "Stops sending it traffic, because its EndpointSlice entry is ready=false", description: "Readiness controls traffic, not restarts.", correct: true },
+      { label: "Restarts it", description: "Only a liveness failure restarts the container." },
+      { label: "Keeps sending traffic until the Pod is deleted", description: "Services only route to ready endpoints by default." }
+    ]
+  }
+]} />
+
+## Sources
+- [Kubernetes: Debug Pods](https://kubernetes.io/docs/tasks/debug/debug-application/debug-pods/)
+- [Kubernetes: Pod Lifecycle](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/)
+- [Kubernetes: Taints and Tolerations](https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/)
+- [Kubernetes: Persistent Volumes](https://kubernetes.io/docs/concepts/storage/persistent-volumes/)
+- [Kubernetes: Images](https://kubernetes.io/docs/concepts/containers/images/)
+- [kind Quick Start](https://kind.sigs.k8s.io/docs/user/quick-start/): the drills ran on kind v0.33.0 with `kindest/node:v1.37.0` on 2026-12-17, using busybox 1.37 Pods; `kubectl debug` was not run

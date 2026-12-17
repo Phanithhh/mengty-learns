@@ -1,0 +1,274 @@
+---
+title: "CAP, PACELC and consistency models"
+description: "What CAP really says (only during a partition), what PACELC adds (latency in normal times), and the consistency models from linearizable to eventual."
+updated: "2026-12-17"
+verified: "2026-12-17"
+kind: concept
+type: explanation
+level: intermediate
+tags: [architecture, distributed-systems, consistency, cap, replication, interview]
+tested_with:
+  java: "25 (compiled only, not run)"
+  spring-boot: "4.2.0"
+cards:
+  - q: "What does the CAP theorem actually say?"
+    a: "When a network partition happens, a replicated system must choose: answer every request (available) or stay linearizable (consistent). It can't do both during the partition."
+  - q: "What does the 'ELC' in PACELC add?"
+    a: "Else, when there is no partition, the system still trades latency against consistency, for example synchronous vs asynchronous replication."
+  - q: "Linearizable vs sequential consistency?"
+    a: "Both give one total order of operations. Linearizable must also respect real time: once a write completes, every later read sees it. Sequential only keeps each client's own order."
+  - q: "What is read-your-writes, and how do you give it with a lagging replica?"
+    a: "A client always sees its own earlier writes. Read from the primary for a short time after a write, or wait until the replica has replayed past the write's position."
+related:
+  - architecture/sharding-and-replication
+  - architecture/transactions-isolation
+  - architecture/cqrs
+  - architecture/distributed-locks-fencing
+sources:
+  - title: "Gilbert and Lynch (2002): Brewer's conjecture and the feasibility of consistent, available, partition-tolerant web services"
+    url: https://doi.org/10.1145/564585.564601
+  - title: "Abadi (2012): Consistency Tradeoffs in Modern Distributed Database System Design, IEEE Computer"
+    url: https://doi.org/10.1109/MC.2012.33
+  - title: "Jepsen: Consistency models"
+    url: https://jepsen.io/consistency
+  - title: "Herlihy and Wing (1990): Linearizability, ACM TOPLAS"
+    url: https://doi.org/10.1145/78969.78972
+  - title: "Vogels (2009): Eventually Consistent, Communications of the ACM"
+    url: https://doi.org/10.1145/1435417.1435432
+  - title: "PostgreSQL docs: synchronous_commit and synchronous replication"
+    url: https://www.postgresql.org/docs/current/warm-standby.html#SYNCHRONOUS-REPLICATION
+---
+
+## TL;DR
+**CAP**: only **during a network partition** must a replicated system choose between answering (A) and staying linearizable (C).
+**PACELC**: when there is **no** partition, it still trades **latency** against consistency.
+Pick a **consistency model** per operation: balances need strong reads, statements can be eventual.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Network partition** | A network fault in which messages between groups of nodes are lost, so that nodes on each side can't learn what the other side did | Gilbert and Lynch (2002) |
+| **Consistency (C in CAP)** | Linearizability: a guarantee that every operation appears to happen at one instant between its start and end, so that all clients see one up-to-date copy | Gilbert and Lynch (2002); Herlihy and Wing (1990) |
+| **Availability (A in CAP)** | A guarantee that every request to a node that hasn't failed gets a response, so that clients are never refused while their node is up | Gilbert and Lynch (2002) |
+| **Sequential consistency** | A model in which all operations appear in one total order that keeps each client's own order, but not real time, so that clients agree on order but may read stale data | Jepsen, *Consistency models* |
+| **Causal consistency** | A model in which operations that depend on each other are seen in that order by everyone, so that a reply never appears before its question; unrelated writes may be seen in any order | Jepsen, *Consistency models* |
+| **Read-your-writes** | A model in which a client always sees its own earlier writes, so that a user who just paid sees the payment | Jepsen, *Consistency models* |
+| **Eventual consistency** | A guarantee that, if no new writes arrive, all replicas will in time return the same value, so that the system stays available but reads may be stale | Vogels (2009) |
+
+Not the same as: **C in ACID**. ACID consistency means the data obeys your rules (constraints, balanced ledger). CAP consistency means replicas behave like one copy.
+
+## Example first: two data centres, one cut cable
+A bank runs its core database in **data centre 1** with a replica in **data centre 2**. The link between them fails. An ATM connected to data centre 2 asks: "Can this card withdraw $200?"
+
+| Choice | What the ATM does | Risk |
+|---|---|---|
+| **CP**: stay consistent | Refuse: "Service unavailable" | Angry customers, but no overdraft |
+| **AP**: stay available | Pay from the last known balance | The customer may withdraw the same money in both places |
+
+Many card systems choose **AP with a limit**: approve small amounts offline (a stand-in limit) and reconcile later. That is a business decision with a bounded loss, not a technical accident.
+
+## CAP, stated correctly
+Gilbert and Lynch (2002) proved: in an asynchronous network where messages can be lost, no system can guarantee both **availability** and **linearizability** for every request.
+
+| Common claim | Correct version |
+|---|---|
+| "Pick 2 of 3" | Partitions are not optional in a network. The choice is C or A **while a partition lasts** |
+| "My system is CA" | Only if it never needs to talk over a network, for example a single node |
+| "NoSQL is AP, SQL is CP" | It depends on configuration: replication mode, quorum, failover rules |
+| "CP means it's down" | Only the side that can't reach a majority (or the primary) refuses requests |
+
+CAP says nothing about the normal case. That is why PACELC exists.
+
+## PACELC: the normal case matters too
+Abadi (2012): **if P**artition, choose **A** or **C**; **E**lse, choose **L**atency or **C**onsistency.
+
+| Setting | PostgreSQL example | Class |
+|---|---|---|
+| Primary waits for a standby before commit returns | `synchronous_standby_names` set, `synchronous_commit = on` | **EC**: slower commit, no lost commits on failover |
+| Primary commits without waiting | Asynchronous streaming replication (the default) | **EL**: fast commit, a failover can lose the last commits |
+| Reads go to a replica | Any read replica | **EL**: fast, but reads may be stale |
+
+Abadi's paper classified Dynamo, Cassandra and Riak (default settings) as **PA/EL**, and fully ACID systems such as VoltDB/H-Store as **PC/EC**. Defaults change, so classify the configuration you run, not the product name.
+
+## Consistency models, strongest to weakest
+
+| Model | Guarantee | During a partition (Jepsen) | Bank use |
+|---|---|---|---|
+| **Linearizable** | One copy, real-time order | Can't be totally available | Balance check before a debit |
+| **Sequential** | One order, each client's order kept | Can't be totally available | Rarely chosen on purpose |
+| **Causal** | Dependent operations in order | At most sticky available | Chat with support, comments |
+| **Read-your-writes** | You see your own writes | At most sticky available | "My transfer" screen after paying |
+| **Eventual** | Replicas converge when writes stop | Available | Statements, reports, search |
+
+"Sticky available" (Jepsen) means a client stays available only if it keeps talking to the **same** node. So read-your-writes often means "route this user to the primary for a while".
+
+Single-database isolation levels (read committed, serializable) are a different axis: see [transactions and isolation](/docs/architecture/transactions-isolation).
+
+## ▶ Flow: watch it work
+<Flow
+  id="arch-cap-partition"
+  title="A partition forces a choice"
+  variants={[
+    {
+      id: 'cp',
+      label: 'Choose C',
+      nodes: [
+        { id: 'atm', label: 'ATM', subtitle: 'Near DC 2', icon: 'user', category: 'client', rank: 0, order: 0 },
+        { id: 'dc2', label: 'Replica (DC 2)', subtitle: 'Cut off', icon: 'db', category: 'data', rank: 1, order: 0 },
+        { id: 'dc1', label: 'Primary (DC 1)', subtitle: 'Has latest', icon: 'db', category: 'data', rank: 2, order: 0 },
+      ],
+      steps: [
+        { edge: 'atm->dc2', title: 'Withdraw $200', text: 'The request reaches the cut-off side.', label: 'request' },
+        { edge: 'dc2->dc1', title: 'Check with primary', text: 'No answer: the link is down.', kind: 'error', label: 'lost' },
+        { edge: 'dc2->atm', title: 'Refuse', text: 'Consistent, not available: no stale balance is used.', kind: 'error', label: 'refused' },
+      ],
+    },
+    {
+      id: 'ap',
+      label: 'Choose A',
+      nodes: [
+        { id: 'atm', label: 'ATM', subtitle: 'Near DC 2', icon: 'user', category: 'client', rank: 0, order: 0 },
+        { id: 'dc2', label: 'Replica (DC 2)', subtitle: 'Cut off', icon: 'db', category: 'data', rank: 1, order: 0 },
+        { id: 'dc1', label: 'Primary (DC 1)', subtitle: 'Has latest', icon: 'db', category: 'data', rank: 2, order: 0 },
+      ],
+      steps: [
+        { edge: 'atm->dc2', title: 'Withdraw $200', text: 'Same request.', label: 'request' },
+        { edge: 'dc2->atm', title: 'Approve within limit', text: 'Available: answers from its last known balance.', kind: 'response', label: 'approved' },
+        { edge: 'dc2->dc1', title: 'Reconcile later', text: 'When the link returns, the two sides merge; an overdraft is possible.', label: 'merge' },
+      ],
+    },
+  ]}
+/>
+
+## Code
+Choose consistency per operation, not per system. A debit check reads the primary; a statement reads a replica (compiled, not run):
+
+```java
+import java.math.BigDecimal;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+
+@Service
+class AccountQueries {
+    private final JdbcClient primary;
+    private final JdbcClient replica;
+
+    AccountQueries(@Qualifier("primaryJdbc") JdbcClient primary, @Qualifier("replicaJdbc") JdbcClient replica) {
+        this.primary = primary;
+        this.replica = replica;
+    }
+
+    // Money decisions need the latest committed value: primary only.
+    BigDecimal availableBalance(String accountNo) {
+        return primary.sql("SELECT available_balance FROM account WHERE account_no = ?")
+                .param(accountNo)
+                .query(BigDecimal.class)
+                .single();
+    }
+
+    // A statement a few seconds stale is fine: replica.
+    List<String> lastTransfers(String accountNo) {
+        return replica.sql("SELECT reference FROM transfer WHERE from_account = ? ORDER BY created_at DESC LIMIT 20")
+                .param(accountNo)
+                .query(String.class)
+                .list();
+    }
+}
+```
+
+## When you DON'T need this
+With one database server and no replicas, there is no partition between copies: use transactions and isolation levels. CAP talk starts when data has **more than one copy**.
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "Gives a precise vocabulary for 'can this read be stale?'.",
+    "Per-operation choices: strong where money moves, fast elsewhere.",
+    "PACELC explains the everyday cost (latency), not just disasters.",
+  ]}
+  cons={[
+    "CAP is often quoted wrongly ('pick 2 of 3'), which misleads designs.",
+    "Product labels (AP, CP) depend on configuration and change between versions.",
+    "Strong consistency across regions adds latency to every write.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'Sharding and replication', href: '/docs/architecture/sharding-and-replication', summary: 'Replication lag and read-your-writes in practice.' },
+    { name: 'Transactions and isolation', href: '/docs/architecture/transactions-isolation', summary: 'Consistency inside one database.' },
+    { name: 'CQRS', href: '/docs/architecture/cqrs', summary: 'A read model that is eventually consistent by design.' },
+  ]}
+/>
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"CAP, as Gilbert and Lynch proved it, says that during a network partition a replicated system must choose between answering every request and staying linearizable. It is not 'pick two of three', because partitions happen anyway. PACELC adds that without a partition you still trade latency for consistency, like synchronous versus asynchronous replication in PostgreSQL. In a bank I choose per operation: the balance check before a debit reads the primary, while statements read a replica. The cost of strong reads is latency and lower availability during failures."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "CAP: pick two of three." | "During a partition, choose C or A. Without one, PACELC: latency or consistency." |
+| "PostgreSQL is CP." | "It depends on replication and failover settings; async replicas give stale reads and can lose commits on failover." |
+| "Eventual consistency is fine." | "Fine for statements. A debit check needs a linearizable read from the primary." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Is a single PostgreSQL server CA? | It has no replicas to disagree, so CAP doesn't apply; if it is down, it is simply unavailable. |
+| What is a quorum? | Reads and writes each go to a majority (R + W > N), so a read overlaps the latest write. |
+| Linearizable vs serializable? | Linearizable: single objects, real time. Serializable: transactions over many objects, some serial order. Strict serializable is both. |
+| How do you give read-your-writes with replicas? | Read from the primary after a write, or wait for the replica to pass the write's WAL position. |
+
+## Practice: solve it, then explain it
+
+**Problem.** After a transfer, the app shows the old balance for about 2 seconds, and some customers transfer again. The team says "we need a CP database". Balance reads go to an asynchronous read replica.
+
+1. Name the consistency model that is missing.
+2. Is this a CAP problem?
+3. Fix it in two ways.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Read-your-writes.** The customer doesn't see their own write.
+2. **No.** There is no partition. It is the PACELC "else" case: the team chose low latency (async replica) over consistency.
+3. (a) Return the new balance in the transfer response, and read the balance from the primary for a few seconds after a write. (b) Save the commit's WAL position (LSN) in the session, and only read from a replica that has replayed past it; otherwise use the primary.
+
+**Say it:** "This isn't CAP, there's no partition. It's replication lag breaking read-your-writes. I route the user's reads to the primary right after they write, and keep the replica for statements."
+
+</details>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "Which statement of CAP is correct?",
+    options: [
+      { label: "During a partition, a system can't be both available and linearizable", description: "This is what Gilbert and Lynch proved.", correct: true },
+      { label: "Every system must drop one of C, A or P forever", description: "P is a fault that happens; the choice applies only while it lasts." },
+      { label: "SQL databases are CP and NoSQL databases are AP", description: "It depends on configuration, not on the query language." }
+    ]
+  },
+  {
+    question: "PostgreSQL with synchronous_commit = on and a synchronous standby. Which PACELC trade-off is this, in normal times?",
+    options: [
+      { label: "EC: each commit waits for the standby, so commits are slower but not lost on failover", description: "Consistency is chosen over latency.", correct: true },
+      { label: "EL: lowest latency", description: "Waiting for a standby adds a network round trip." },
+      { label: "PA: available during partitions", description: "If the standby is unreachable, commits wait." }
+    ]
+  },
+  {
+    question: "Earlier topic (isolation): two transactions in ONE PostgreSQL server both read a balance of $100 and both debit $80. Which tool fixes it?",
+    options: [
+      { label: "A row lock (SELECT ... FOR UPDATE) or a conditional UPDATE", description: "This is a lost update inside one database, not a replication problem.", correct: true },
+      { label: "A CP distributed database", description: "There is only one copy; CAP doesn't apply." },
+      { label: "Read-your-writes", description: "Each transaction sees its own write; the problem is two writers." }
+    ]
+  }
+]} />

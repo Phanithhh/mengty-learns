@@ -1,0 +1,346 @@
+---
+title: "Available vs ledger balance: holds and card pre-authorisations"
+description: Ledger vs available balance, holds and card pre-auths, capture for a different amount, hold expiry, and a PostgreSQL schema with tested queries.
+updated: "2026-12-17"
+verified: "2026-12-17"
+kind: concept
+type: explanation
+level: intermediate
+tags: [banking, cards, ledger, sql, postgresql, interview]
+tested_with:
+  java: "25 (Java snippet compile only)"
+  postgresql: "18.7 (postgres:18-alpine)"
+cards:
+  - q: "Ledger balance vs available balance?"
+    a: "Ledger is the sum of posted entries. Available is ledger minus active holds (plus any overdraft limit): what the customer can spend now."
+  - q: "What does a card pre-authorisation change: ledger or available balance?"
+    a: "Only the available balance. It places a hold; the ledger changes when the merchant captures and the bank posts the debit."
+  - q: "Why filter expired holds in the balance query, not only in a cleanup job?"
+    a: "Then the balance is correct even when the expiry job is late or down. The job only tidies the status."
+  - q: "Why place a hold with one statement that locks the account row?"
+    a: "Two holds checked at the same time could each see enough money. Locking the account row makes them wait for each other."
+  - q: "Can a ledger balance go negative after a card capture, even with an available check?"
+    a: "Yes. A late capture after the hold expired is posted anyway in many card flows; the bank then has an overdrawn account to collect."
+related:
+  - banking/double-entry-ledger
+  - banking/safe-money-transfer
+  - banking/payment-states-and-timeouts
+  - sql/lost-update-and-locks
+sources:
+  - title: "ISO 20022 message catalogue (camt.053 balance types: CLBD closing booked, CLAV closing available)"
+    url: https://www.iso20022.org/iso-20022-message-definitions
+  - title: "PostgreSQL docs: SELECT ... FOR UPDATE (locking clause)"
+    url: https://www.postgresql.org/docs/current/sql-select.html#SQL-FOR-UPDATE-SHARE
+  - title: "PostgreSQL docs: Aggregate expressions (FILTER)"
+    url: https://www.postgresql.org/docs/current/sql-expressions.html#SYNTAX-AGGREGATES
+  - title: "PostgreSQL docs: Partial indexes"
+    url: https://www.postgresql.org/docs/current/indexes-partial.html
+---
+
+## TL;DR
+**Ledger balance** = posted money. **Available balance** = ledger minus active **holds**: what the customer can spend now.
+A card pre-auth is a hold, not a debit. The capture can be a different amount, and holds **expire**.
+Compute available in the same transaction that locks the account, and ignore expired holds in the query itself.
+
+<YouWillLearn items={[
+  "Why a bank shows two balances",
+  "Holds as rows, not as a number you subtract and forget",
+  "A hold, capture and expiry, tested on PostgreSQL 18.7",
+  "Why a ledger balance can still go negative",
+]} />
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Ledger balance** (booked balance) | An account balance that counts only posted entries, so that it matches the ledger | ISO 20022 balance type "booked" (`CLBD`); [double-entry ledger](/docs/banking/double-entry-ledger) |
+| **Available balance** | An account balance that the customer may use now: booked minus holds, plus any agreed overdraft | ISO 20022 balance type "available" (`CLAV`) |
+| **Hold** (earmark, lien) | A reservation of an amount on an account, so that the money can't be spent twice before the real debit posts | Industry usage |
+| **Authorisation** | An issuer's approval of a card payment, so that the merchant knows the money is reserved | Card scheme usage |
+| **Pre-authorisation** | An authorisation for an estimated amount, so that a hotel or fuel pump can capture the final amount later | Card scheme usage |
+| **Capture** (presentment) | The merchant's request to collect the authorised payment, so that the issuer posts the debit | Card scheme usage |
+
+Not the same as: a **hold** is not a **debit**. A hold changes no ledger entry; releasing it is not a refund.
+
+## Example first: Dara checks into a hotel
+
+Dara has 500.00 USD posted.
+
+| Event | Ledger | Holds | Available |
+|---|---|---|---|
+| Start | 500.00 | 0 | 500.00 |
+| Hotel pre-auth 200.00, fuel pre-auth 100.00, court order holds 50.00 | 500.00 | 350.00 | **150.00** |
+| ATM withdrawal of 160.00 | | | **Refused** |
+| Fuel captured at **35.40** (not 100.00) | 464.60 | 250.00 | 214.60 |
+| Hotel hold passes its expiry date | 464.60 | 50.00 | 414.60 |
+| Hotel captures **480.00** late, after the hold expired | **-15.40** | 50.00 | -65.40 |
+
+Every number above is from the tested script below. The last row is the surprise: the hold was gone, the capture still came, and the account went overdrawn.
+
+## Problem
+If you only store one balance, you have two bad choices. Debit at authorisation, and the customer sees money taken that may never be captured (or captured for less). Debit only at capture, and the customer can spend the same money twice in between.
+
+## Solution: holds as rows
+
+Keep the **ledger balance** as the posted truth, and each **hold** as its own row with an amount, a reason, a reference and an expiry. Available is always computed from both.
+
+| Rule | Why |
+|---|---|
+| A hold is a row with a status (`ACTIVE`, `CAPTURED`, `RELEASED`, `EXPIRED`) | You can explain every cent the customer can't spend |
+| Unique `(account_id, reference)` | A retried authorisation can't place two holds |
+| Check and insert in **one** transaction that locks the account row | Two holds at once can't both see enough money |
+| Treat `expires_at <= now()` as not active **in the query** | Correct even if the expiry job is late |
+| Capture closes the hold and posts the debit in **one** transaction | The money is never counted twice, nor freed twice |
+| Legal holds have no expiry and need a person to release them | A court order doesn't time out |
+
+How long a card hold lives, and whether a late capture must be accepted, is set by the **card scheme rules** and your bank's policy. Ask your cards team; don't hard-code a number you found online.
+
+### Schema and queries (tested on PostgreSQL 18.7)
+
+```sql
+CREATE TABLE account (
+    id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    account_no      text NOT NULL UNIQUE,
+    currency        char(3) NOT NULL,
+    ledger_balance  numeric(19,2) NOT NULL   -- cache of posted entries
+);
+
+CREATE TABLE hold (
+    id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    account_id  bigint NOT NULL REFERENCES account(id),
+    amount      numeric(19,2) NOT NULL CHECK (amount > 0),
+    reason      text NOT NULL CHECK (reason IN ('CARD_PREAUTH', 'LEGAL', 'CHEQUE')),
+    reference   text NOT NULL,
+    status      text NOT NULL DEFAULT 'ACTIVE'
+                CHECK (status IN ('ACTIVE', 'CAPTURED', 'RELEASED', 'EXPIRED')),
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    expires_at  timestamptz,               -- NULL: until released (legal holds)
+    UNIQUE (account_id, reference)
+);
+CREATE INDEX hold_active ON hold (account_id) WHERE status = 'ACTIVE';
+
+CREATE VIEW account_balance AS
+SELECT a.account_no,
+       a.ledger_balance,
+       a.ledger_balance - coalesce(sum(h.amount) FILTER (
+           WHERE h.status = 'ACTIVE' AND (h.expires_at IS NULL OR h.expires_at > now())), 0)
+         AS available_balance
+FROM account a
+LEFT JOIN hold h ON h.account_id = a.id
+GROUP BY a.id;
+```
+
+**Place a hold** only if available covers it. `FOR UPDATE` in the first CTE locks the account row, so a second hold on the same account waits:
+
+```sql
+PREPARE place_hold(text, numeric, text, text, interval) AS
+WITH acc AS (
+    SELECT id, ledger_balance FROM account WHERE account_no = $1 FOR UPDATE
+), held AS (
+    SELECT coalesce(sum(h.amount), 0) AS total
+    FROM hold h, acc
+    WHERE h.account_id = acc.id AND h.status = 'ACTIVE'
+      AND (h.expires_at IS NULL OR h.expires_at > now())
+)
+INSERT INTO hold (account_id, amount, reason, reference, expires_at)
+SELECT acc.id, $2, $3, $4, now() + $5
+FROM acc, held
+WHERE acc.ledger_balance - held.total >= $2
+RETURNING id, amount, reference;
+```
+
+The 160.00 ATM request returned **0 rows**: refused, with nothing written.
+
+**Capture** for the final amount, in one transaction:
+
+```sql
+BEGIN;
+UPDATE hold SET status = 'CAPTURED'
+WHERE account_id = (SELECT id FROM account WHERE account_no = '001-DARA')
+  AND reference = 'AUTH-FUEL' AND status = 'ACTIVE'
+RETURNING reference, amount;          -- 0 rows: already captured, stop
+UPDATE account SET ledger_balance = ledger_balance - 35.40
+WHERE account_no = '001-DARA';        -- in a real ledger: a balanced posting
+COMMIT;
+```
+
+**Expire** old holds. The job is idempotent: the second run changed 0 rows.
+
+```sql
+UPDATE hold SET status = 'EXPIRED'
+WHERE status = 'ACTIVE' AND expires_at <= now()
+RETURNING reference, status;
+```
+
+When the hotel hold's `expires_at` passed, available rose from 214.60 to 414.60 **before** this job ran, because the view already ignores expired holds.
+
+### Calling it from Java
+Not run; compiled with JDK 25 against Spring Boot 4.2.0.
+
+```java
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Duration;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+class HoldService {
+    private final JdbcClient jdbc;
+
+    HoldService(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    /** Returns false when the available balance is too low; nothing is written then. */
+    @Transactional
+    public boolean placeCardHold(String accountNo, BigDecimal amount, String authCode, Duration ttl) {
+        BigDecimal exact = amount.setScale(2, RoundingMode.UNNECESSARY);
+        return jdbc.sql("""
+                WITH acc AS (
+                    SELECT id, ledger_balance FROM account WHERE account_no = ? FOR UPDATE
+                ), held AS (
+                    SELECT coalesce(sum(h.amount), 0) AS total FROM hold h, acc
+                    WHERE h.account_id = acc.id AND h.status = 'ACTIVE'
+                      AND (h.expires_at IS NULL OR h.expires_at > now())
+                )
+                INSERT INTO hold (account_id, amount, reason, reference, expires_at)
+                SELECT acc.id, ?, 'CARD_PREAUTH', ?, now() + make_interval(secs => ?)
+                FROM acc, held
+                WHERE acc.ledger_balance - held.total >= ?
+                ON CONFLICT (account_id, reference) DO NOTHING
+                """)
+                .params(accountNo, exact, authCode, ttl.toSeconds(), exact)
+                .update() == 1;
+    }
+}
+```
+
+`ON CONFLICT ... DO NOTHING` makes a retried authorisation with the same code a no-op. A real service would then return the first answer again (see [idempotency keys](/docs/banking/idempotency-keys)).
+
+## Real-world analogy
+<Analogy>
+A restaurant takes your name for a table at 8 pm. The table is held, not sold. If you come, you pay for what you actually eat. If you don't come by 8:15, the table goes back to other guests. The bill is the ledger; the booking list is the holds.
+</Analogy>
+
+## ▶ Flow: watch it work
+<Flow
+  id="banking-available-balance"
+  title="A card pre-auth, then a capture"
+  nodes={[
+    { id: 'pos', label: 'Merchant', subtitle: 'Hotel, fuel pump', icon: 'user', category: 'client', rank: 0, order: 0 },
+    { id: 'issuer', label: 'Issuer service', subtitle: 'Card auth', icon: 'service', category: 'service', rank: 1, order: 0 },
+    { id: 'hold', label: 'hold table', subtitle: 'Reserved money', icon: 'db', category: 'data', rank: 2, order: 0 },
+    { id: 'ledger', label: 'Ledger', subtitle: 'Posted money', icon: 'db', category: 'data', rank: 2, order: 1 },
+  ]}
+  steps={[
+    { edge: 'pos->issuer', title: 'Pre-auth 100.00', text: 'The merchant asks for an estimated amount.', label: 'auth' },
+    { edge: 'issuer->hold', title: 'Lock and hold', text: 'Lock the account, check available, insert an ACTIVE hold. Ledger unchanged.', label: 'hold' },
+    { edge: 'issuer->pos', title: 'Approved', text: 'Available drops by 100.00; ledger stays the same.', kind: 'response', label: 'approved' },
+    { edge: 'pos->issuer', title: 'Capture 35.40', text: 'The final amount arrives later, and can differ.', label: 'capture' },
+    { edge: 'issuer->ledger', title: 'Post and close', text: 'One transaction: hold CAPTURED, debit 35.40 posted.', label: 'post' },
+  ]}
+/>
+
+## When you DON'T need this
+A simple wallet where every payment is final at once (no pre-auth, no cheques, no legal holds) can live with one balance and a conditional debit.
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "Customers can't spend reserved money twice.",
+    "Each held cent has a row that explains it.",
+    "Expiry is correct even when the cleanup job is late.",
+  ]}
+  cons={[
+    "Available must be computed under a lock, which adds contention on busy accounts.",
+    "Captures can differ from holds or arrive after expiry, so the ledger can still go negative.",
+    "Many hold types (card, legal, cheque) each need their own release rules.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'Double-entry ledger', href: '/docs/banking/double-entry-ledger', summary: 'Where the ledger balance comes from.' },
+    { name: 'Lost update and locks', href: '/docs/sql/lost-update-and-locks', summary: 'Why the account row is locked before the check.' },
+    { name: 'Payment states and timeouts', href: '/docs/banking/payment-states-and-timeouts', summary: 'Holds have states and timeouts too.' },
+  ]}
+/>
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"The ledger balance is the sum of posted entries; the available balance is ledger minus active holds, which is what the customer can spend now. A card pre-authorisation places a hold, not a debit, because the capture can come later and for a different amount, like a fuel pump. I store holds as rows with a reference and expiry, check and insert under a lock on the account row, and ignore expired holds in the query, so a late cleanup job can't block money. The trade-off is locking and edge cases: a late capture after expiry still posts, so the ledger can go negative."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Available is balance minus pending." | "Ledger is posted entries; available is ledger minus active, unexpired holds, plus overdraft. Each hold is a row with a reason and expiry." |
+| "We debit when the card is authorised." | "Authorisation places a hold; capture posts the debit, possibly for another amount." |
+| "A nightly job removes expired holds." | "The query already ignores expired holds; the job only tidies status and is idempotent." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Two card authorisations arrive at the same millisecond. What stops overspending? | Both lock the account row first, so the second one sees the first hold. |
+| Should you store available balance in a column? | Only as a cache updated in the same transaction as the holds; otherwise compute it. |
+| The capture is bigger than the hold (hotel minibar). What happens? | Close the hold and post the real amount; policy decides whether to accept the difference. |
+| How do you release a hold the merchant never captures? | Expiry, or an explicit reversal from the merchant; both set the status, never delete the row. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A wallet app stores one `balance` column. On a card authorisation it runs `UPDATE account SET balance = balance - :amount WHERE id = :id AND balance >= :amount`. Customers complain: "a fuel station took 100.00 but I only filled 20.00", and finance reports that refunds of the 80.00 difference sometimes run twice.
+
+1. What is wrong with the model?
+2. Sketch the fix.
+3. How do you stop the "refund twice" problem?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. It treats an **authorisation as a debit**. The ledger shows money taken that was only reserved, and the difference must be "refunded", which creates extra postings and extra failure modes.
+2. Keep `ledger_balance` for posted money and a `hold` table. Authorisation inserts a hold (under a lock, with a unique reference). Capture closes the hold and posts 20.00. Available = ledger minus active holds.
+3. There is no refund any more: the unused 80.00 simply stops being held when the hold is captured or expires. The capture's `UPDATE ... WHERE status = 'ACTIVE'` returns 0 rows on a retry, so it can't post twice.
+
+**Say it:** "An authorisation reserves money; it doesn't move it. With holds as rows, the capture posts the real amount and the rest is released by a status change, so there's nothing to refund and a retried capture does nothing."
+
+</details>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "Dara has 500.00 posted and holds of 350.00. A 160.00 ATM withdrawal arrives. What happens?",
+    options: [
+      { label: "Refused: available is 150.00", description: "Available = 500.00 - 350.00. The ledger balance alone is not what she can spend.", correct: true },
+      { label: "Approved: the ledger balance is 500.00", description: "That would let her spend money already reserved for the hotel and the fuel pump." },
+      { label: "Approved, and one hold is cancelled to make room", description: "Holds are released only by capture, reversal or expiry, never to fund another payment." }
+    ]
+  },
+  {
+    question: "The hold-expiry job was down for a day. What did customers see with the schema on this page?",
+    options: [
+      { label: "Correct available balances: the view ignores holds past expires_at", description: "The job only changes the status later.", correct: true },
+      { label: "Too little available money until the job ran", description: "Only if the query trusted the status column alone." },
+      { label: "Negative ledger balances", description: "Holds don't change the ledger at all." }
+    ]
+  },
+  {
+    question: "Spot the bug: the service reads available in one query, then inserts the hold in a second query, without a lock. What can go wrong?",
+    options: [
+      { label: "Two authorisations both see enough money and both get approved", description: "A check-then-act race; lock the account row or do it in one locking statement.", correct: true },
+      { label: "Nothing, because each statement is atomic", description: "Each one is atomic, but the pair is not." },
+      { label: "The second insert fails with a unique violation", description: "Only if both used the same reference; different cards don't." }
+    ]
+  },
+  {
+    question: "Earlier topic: why does the capture post a balanced entry instead of only updating ledger_balance?",
+    options: [
+      { label: "The stored balance is a cache; the ledger entries are the truth", description: "See double-entry ledger: balances are derived from postings.", correct: true },
+      { label: "PostgreSQL can't update a numeric column", description: "It can; the reason is auditability." },
+      { label: "To make the hold expire", description: "Expiry is a separate status change." }
+    ]
+  }
+]} />

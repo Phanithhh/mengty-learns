@@ -1,0 +1,285 @@
+---
+title: "Saying numbers, money, versions and dates aloud"
+description: "Say USD and riel amounts, decimals, big numbers, percentages, versions, dates, times, time zones, HTTP codes and IPs clearly."
+kind: lesson
+type: reference
+level: beginner
+cefr: A2
+tags: [english, speaking, numbers, kh-focus]
+updated: "2026-12-17"
+status: stable
+cards:
+  - q: "How do you say $12.50 and 50,000 KHR aloud?"
+    a: "\"Twelve dollars fifty\" (or \"twelve fifty\") and \"fifty thousand riel\". The currency word comes after the number."
+  - q: "Why is \"two millions transactions\" wrong?"
+    a: "After a number, hundred, thousand and million take no -s: \"two million transactions\". Use \"millions of\" only with no number before it."
+  - q: "How do you say version 3.10 and Java 25?"
+    a: "\"Three point ten\" (not \"three point one zero\") and \"Java twenty-five\". Each part of a version is a whole number."
+  - q: "How do you say HTTP 404 and 503?"
+    a: "\"Four oh four\" and \"five oh three\". Most people say the digits, with \"oh\" for zero."
+  - q: "How do you avoid confusing fifteen and fifty?"
+    a: "Stress the end of fifTEEN and the start of FIFty, and say the final sound clearly. If it matters, repeat it as digits: \"one five\"."
+related:
+  - english/clarifying-and-thinking-aloud
+  - career/tell-me-about-yourself
+  - java/money-with-bigdecimal
+  - english/top-20-mistakes
+sources:
+  - title: "Cambridge Dictionary: English Grammar Today"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/
+  - title: "RFC 9110: HTTP Semantics (status codes)"
+    url: https://www.rfc-editor.org/rfc/rfc9110.html
+  - title: "RFC 6585: Additional HTTP Status Codes (429)"
+    url: https://www.rfc-editor.org/rfc/rfc6585.html
+  - title: "ISO 8601: Date and time format"
+    url: https://www.iso.org/iso-8601-date-and-time-format.html
+  - title: "Semantic Versioning 2.0.0"
+    url: https://semver.org/
+---
+
+## TL;DR
+
+Numbers are where small speaking mistakes cause real bugs: a wrong amount, a wrong version, a wrong date. Learn the standard way to say money, decimals, versions, dates, times, status codes and IPs.
+When a number matters, say it slowly, then confirm it: "That's one five, fifteen."
+
+## You will learn
+
+<YouWillLearn
+  items={[
+    "Say USD and riel amounts, decimals, big numbers and percentages correctly",
+    "Read versions, dates, times, time zones, HTTP codes and IP addresses aloud",
+    "Avoid the number mistakes that confuse listeners, like fifteen vs fifty",
+  ]}
+/>
+
+## 1. An example first
+
+<Dialogue
+  title="Explaining a bug to a team lead"
+  speakers={["Developer", "Team lead"]}
+  lines={[
+    { speaker: "Developer", text: "A customer sent fifty thousand riel, but we charged a fee of twelve dollars fifty instead of twelve cents.", note: "Currency after the number; dollars and cents." },
+    { speaker: "Team lead", text: "How many transfers are affected?" },
+    { speaker: "Developer", text: "About two thousand three hundred, so roughly zero point four percent of yesterday's transfers.", note: "No -s on thousand; 'point' for the decimal." },
+    { speaker: "Team lead", text: "When did it start?" },
+    { speaker: "Developer", text: "After the release on the fifteenth of December, at four thirty p.m. Phnom Penh time. That's nine thirty a.m. UTC.", note: "Ordinal date, time, and time zone." },
+    { speaker: "Developer", text: "The fee service returned a four oh nine, and the client retried. It runs on Spring Boot four point two.", note: "Status code as digits; version as 'point'." },
+  ]}
+/>
+
+## 2. Money: USD and riel
+
+The currency word comes **after** the number, even though the symbol comes before it in writing.
+
+| Written | Say | Note |
+|---|---|---|
+| $12.50 | "twelve dollars fifty" / "twelve fifty" | Not "dollar twelve fifty" |
+| $0.75 | "seventy-five cents" | |
+| $1.05 | "one dollar five" / "a dollar and five cents" | Singular *dollar* for one |
+| $1,200 | "one thousand two hundred dollars" / "twelve hundred dollars" | Both are common |
+| 50,000 KHR | "fifty thousand riel" | You'll also hear "riels" |
+| 4,500 KHR | "four thousand five hundred riel" | |
+| USD / KHR | "U-S-D" or "US dollars" / "K-H-R" or "riel" | Say the letters |
+
+In a conversation about money, **always say the currency**. "Fifty thousand" could be riel or dollars, and that is a big difference.
+
+## 3. Decimals and percentages
+
+| Written | Say | Note |
+|---|---|---|
+| 0.5 | "zero point five" / "point five" | UK speakers may say "nought point five" |
+| 3.14 | "three point one four" | After the point, say each digit |
+| 0.04 | "zero point zero four" | |
+| 15% | "fifteen percent" | Never "percents" |
+| 99.9% | "ninety-nine point nine percent" | Engineers also say "three nines" |
+| 2.75% | "two point seven five percent" | |
+| 5% → 7% | "up two percentage points" | Not "up two percent" (that would be 5.1%) |
+
+## 4. Big numbers
+
+| Written | Say |
+|---|---|
+| 1,500 | "one thousand five hundred" / "fifteen hundred" |
+| 23,400 | "twenty-three thousand four hundred" |
+| 2,350,000 | "two million three hundred (and) fifty thousand" |
+| 1,000,000,000 | "one billion" |
+| 10k / 2M | "ten K" / "two million" (informal, for traffic or rows) |
+
+**Rule.** After a number, *hundred*, *thousand*, *million* and *billion* take **no -s**: "two million users", "fifty thousand riel". Use the plural only without a number: "millions of requests". British English usually adds *and* ("three hundred **and** fifty"); American English often doesn't. Both are fine.
+
+## 5. Versions
+
+Read versions with **point**, and read each part as a whole number.
+
+| Written | Say | Note |
+|---|---|---|
+| Java 25 | "Java twenty-five" | |
+| Java 1.8 | "Java one point eight" / "Java eight" | Both names are used for the same release |
+| Spring Boot 4.2 | "Spring Boot four point two" | |
+| 4.2.0 | "four point two point zero" / "four point two point oh" | |
+| 3.10 | "three point ten" | Not "three point one zero": it is the tenth minor version |
+| v2 API | "version two" / "V two" | |
+| PostgreSQL 17 | "Postgres seventeen" | |
+
+Versions here are examples of how to **say** a number. For which version is current, check the project's release page.
+
+## 6. Dates, times and time zones
+
+| Written | Say | Note |
+|---|---|---|
+| 15 December 2026 | "the fifteenth of December, twenty twenty-six" | UK style |
+| December 15, 2026 | "December fifteenth, twenty twenty-six" | US style |
+| 2005 | "two thousand and five" / "two thousand five" | |
+| 2026-03-05 | "March fifth, twenty twenty-six" | ISO 8601 order: year, month, day |
+| 09:30 | "nine thirty" / "half past nine" | |
+| 16:00 | "four p.m." / "four o'clock" | "Sixteen hundred" is rare outside the military |
+| 00:00 / 12:00 | "midnight" / "noon" | Avoid "twelve a.m.": people mix it up |
+| UTC+7 | "U-T-C plus seven" | Cambodia's time zone |
+
+**Avoid ambiguous dates.** In writing, 05/03 is 5 March in Cambodia and the UK, but 3 May in the US. Write ISO dates (2026-03-05) in tickets and logs, and say the month **name** aloud.
+
+**Say the time zone** whenever a team, a server or a partner is in another zone: "The batch runs at midnight UTC, which is seven a.m. in Phnom Penh."
+
+## 7. HTTP codes, IPs, ports and IDs
+
+| Written | Say | Note |
+|---|---|---|
+| 200 | "two hundred" / "two oh oh" | |
+| 404 | "four oh four" | Also "a four-oh-four error" |
+| 409 | "four oh nine" | Conflict |
+| 429 | "four twenty-nine" | Too Many Requests |
+| 500 / 503 | "five hundred" / "five oh three" | |
+| 10.0.0.5 | "ten dot zero dot zero dot five" | Say "dot", not "point" |
+| 192.168.1.20 | "one nine two dot one six eight dot one dot twenty" | Some say "one ninety-two dot one sixty-eight..." |
+| :8080 / :443 | "port eighty eighty" / "port four four three" | |
+| Account 0012 5578 | "zero zero one two, five five seven eight" | Digit by digit; "double five" is also common |
+
+For account numbers, phone numbers and IDs, read **digit by digit**, in small groups, and ask the listener to read it back.
+
+## 8. Pronunciation traps
+
+<Say
+  word="fifteen vs fifty"
+  ipa="/ˌfɪfˈtiːn/ vs /ˈfɪfti/"
+  sound="stress on -TEEN vs stress on FIF-"
+  note="Same for thirteen/thirty, fourteen/forty... Make the long /iːn/ clear. If the amount matters, add digits: 'fifteen, one five'."
+/>
+
+<Say
+  word="hundred, thousand"
+  ipa="/ˈhʌndrəd/, /ˈθaʊzənd/"
+  sound="final /d/ clearly"
+  note="Don't drop the final /d/. 'Thousand' starts with /θ/ (tongue between teeth), not /t/."
+/>
+
+<Say
+  word="six, eight"
+  ipa="/sɪks/, /eɪt/"
+  sound="final /ks/ and /t/"
+  note="A dropped final sound turns six into 'sick' and eight into 'A'. Finish the word."
+/>
+
+## 9. Common mistakes
+
+| Avoid | Say instead | Why |
+|---|---|---|
+| "two millions users" | "two million users" | No -s after a number. |
+| "fifty thousands riel" | "fifty thousand riel" | Same rule. |
+| "dollar twelve fifty" | "twelve dollars fifty" | Currency after the number. |
+| "twenty percents" | "twenty percent" | *Percent* takes no -s. |
+| "three point one zero" (for 3.10) | "three point ten" | Version parts are whole numbers. |
+| "zero comma five" | "zero point five" | English uses a point for decimals. |
+| "The 15 December" | "the fifteenth of December" / "December fifteenth" | Say the ordinal. |
+| "ten o'clock thirty" | "ten thirty" | *O'clock* is for whole hours only. |
+
+## Say it in an interview
+
+<Callout title="Explaining an incident with numbers (about 30 seconds)">
+"On the fifteenth of December, at about four thirty p.m. Phnom Penh time, our transfer API started returning five oh threes. Around two thousand requests failed, which was about zero point four percent of traffic that day. The cause was a connection pool of only ten connections after the upgrade to Spring Boot four point two. We raised it, added an alert at eighty percent pool usage, and no customer lost money, because every transfer used an idempotency key."
+</Callout>
+
+| Weak | Strong |
+|---|---|
+| "Some error, many requests fail." | "About two thousand requests returned five oh three." |
+| "Fifty thousand." | "Fifty thousand riel." |
+| "On 12/03." | "On the twelfth of March." |
+| "Version three point one zero." | "Version three point ten." |
+
+## Practice: solve it, then explain it
+
+**Problem.** Read each line aloud, slowly, then reveal the model.
+
+1. The fee is $2.50 for transfers over 1,000,000 KHR.
+2. Upgrade from Spring Boot 3.5 to 4.2.0 before 2027-01-15.
+3. The API returned 429 for 0.3% of calls between 09:00 and 09:15 UTC+7.
+4. Connect to 10.20.0.15 on port 5432.
+5. Customer 0044 7781 sent $1,250.75.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. "The fee is two dollars fifty for transfers over one million riel."
+2. "Upgrade from Spring Boot three point five to four point two point zero before January fifteenth, twenty twenty-seven." (or "the fifteenth of January")
+3. "The API returned four twenty-nine for zero point three percent of calls between nine and nine fifteen, U-T-C plus seven."
+4. "Connect to ten dot twenty dot zero dot fifteen on port five four three two." (Many people say "fifty-four thirty-two".)
+5. "Customer zero zero four four, seven seven eight one, sent one thousand two hundred fifty dollars and seventy-five cents."
+
+**Check yourself:** no -s on *million*; the currency after the number; "point" for versions and decimals, "dot" for IPs; the month name, not "one fifteen".
+
+</details>
+
+## Key takeaways
+
+<KeyTakeaways
+  items={[
+    "Say the currency after the number, and always say it: 'fifty thousand riel', 'twelve dollars fifty'.",
+    "No -s after a number: 'two million', 'fifty thousand', 'twenty percent'.",
+    "Versions use 'point' with whole-number parts: 'three point ten'. IPs use 'dot'.",
+    "Say the month name and the time zone; confirm important numbers digit by digit.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "How do you say 50,000 KHR?",
+    options: [
+      { label: "fifty thousand riel", description: "Currency after the number, and no -s on thousand.", correct: true },
+      { label: "fifty thousands riel", description: "Thousand takes no -s after a number." },
+      { label: "riel fifty thousand", description: "The currency word comes after the number in speech." }
+    ]
+  },
+  {
+    question: "How do you say version 3.10?",
+    options: [
+      { label: "three point ten", description: "Each version part is a whole number: the tenth minor version.", correct: true },
+      { label: "three point one zero", description: "That reads it like a decimal, which is a different number." },
+      { label: "three point one", description: "3.1 and 3.10 are different versions." }
+    ]
+  },
+  {
+    question: "How do most engineers say HTTP 404?",
+    options: [
+      { label: "four oh four", description: "Digits, with 'oh' for zero.", correct: true },
+      { label: "four hundred four", description: "Understood, but unusual for status codes." },
+      { label: "forty-four", description: "That is a different number." }
+    ]
+  },
+  {
+    question: "A teammate in another country asks when the batch runs. Best answer?",
+    options: [
+      { label: "At midnight UTC, which is seven a.m. in Phnom Penh.", description: "Gives the time zone, so no one has to guess.", correct: true },
+      { label: "At twelve a.m.", description: "No time zone, and 'twelve a.m.' is often misunderstood." },
+      { label: "At 00:00.", description: "Clear time, but no time zone." }
+    ]
+  }
+]} />
+
+## Sources
+
+- [Cambridge Dictionary: English Grammar Today](https://dictionary.cambridge.org/grammar/british-grammar/)
+- [RFC 9110: HTTP Semantics (status codes)](https://www.rfc-editor.org/rfc/rfc9110.html)
+- [RFC 6585: Additional HTTP Status Codes (429)](https://www.rfc-editor.org/rfc/rfc6585.html)
+- [ISO 8601: Date and time format](https://www.iso.org/iso-8601-date-and-time-format.html)
+- [Semantic Versioning 2.0.0](https://semver.org/)

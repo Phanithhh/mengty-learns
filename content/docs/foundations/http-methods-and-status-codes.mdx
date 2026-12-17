@@ -1,0 +1,350 @@
+---
+title: "HTTP Methods and Status Codes for REST"
+description: Safe and idempotent methods, PUT vs PATCH vs POST, and the status codes a REST API should return, from RFC 9110, RFC 6585 and RFC 9457.
+updated: "2026-12-17"
+verified: "2026-12-17"
+kind: concept
+type: explanation
+level: beginner
+tags: [http, rest, api, status-codes, rfc-9110, spring, interview]
+tested_with:
+  java: "25 (compiled only)"
+  spring-boot: "4.2.0 (compiled only)"
+cards:
+  - q: "What is the difference between a safe and an idempotent HTTP method?"
+    a: "Safe means the client asks for no state change (GET, HEAD, OPTIONS, TRACE). Idempotent means sending it many times has the same intended effect as once (the safe methods plus PUT and DELETE)."
+  - q: "PUT vs PATCH vs POST in one line each?"
+    a: "PUT replaces the whole resource at a URI the client knows. PATCH changes part of it. POST asks the target to process the body, usually to create something the server names."
+  - q: "401 or 403?"
+    a: "401: no valid credentials, and the response must carry WWW-Authenticate. 403: the server knows who you are, but you are not allowed."
+  - q: "When do you return 412 Precondition Failed?"
+    a: "When a conditional request fails, for example If-Match carries an old ETag, so a lost update is refused instead of overwriting someone else's change."
+  - q: "Which RFC defines 429 Too Many Requests, and what header should go with it?"
+    a: "RFC 6585. Send Retry-After so the client knows when to try again."
+related:
+  - architecture/api-design
+  - spring/validation-and-problem-details
+  - banking/idempotency-keys
+  - security/rate-limiting
+  - foundations/networking-basics
+sources:
+  - title: "RFC 9110: HTTP Semantics (methods: section 9, status codes: section 15)"
+    url: https://www.rfc-editor.org/rfc/rfc9110.html
+  - title: "RFC 6585: Additional HTTP Status Codes (428, 429, 431, 511)"
+    url: https://www.rfc-editor.org/rfc/rfc6585.html
+  - title: "RFC 9457: Problem Details for HTTP APIs"
+    url: https://www.rfc-editor.org/rfc/rfc9457.html
+  - title: "RFC 5789: PATCH Method for HTTP"
+    url: https://www.rfc-editor.org/rfc/rfc5789.html
+  - title: "RFC 7396: JSON Merge Patch"
+    url: https://www.rfc-editor.org/rfc/rfc7396.html
+  - title: "Spring Framework reference: HTTP caching (ETag, checkNotModified)"
+    url: https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-caching.html
+---
+
+## TL;DR
+**Safe** = asks for no change (`GET`). **Idempotent** = repeat it, same effect (`GET`, `PUT`, `DELETE`). `POST` and `PATCH` are neither by default.
+`PUT` replaces, `PATCH` changes part, `POST` asks the server to process (usually create).
+Pick the most specific status code, and send errors as RFC 9457 `problem+json`.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Safe method** | An HTTP method whose meaning is read-only, so that crawlers, caches and prefetch can call it without changing anything | RFC 9110 §9.2.1 |
+| **Idempotent method** | An HTTP method whose intended effect is the same for one request or many identical ones, so that a client may retry it after a network failure | RFC 9110 §9.2.2 |
+| **Status code** | A three-digit number in a response whose first digit is its class (1xx–5xx), so that a client can act even on a code it doesn't know | RFC 9110 §15 |
+| **Conditional request** | A request with a precondition header (`If-Match`, `If-None-Match`…), so that the server acts only if the resource is in the expected state | RFC 9110 §13 |
+| **ETag** | A response header that names one version of a resource, so that clients can revalidate (`304`) or avoid lost updates (`412`) | RFC 9110 §8.8.3 |
+| **Problem details** | A JSON body (`application/problem+json`) with `type`, `title`, `status`, `detail`, `instance`, so that every error has one machine-readable shape | RFC 9457 |
+
+Not the same as: **safe vs secure**. "Safe" says nothing about security. A `GET` that deletes data is a bug, but the method is still called safe.
+
+## Example first: a transfer on a bad mobile network
+A customer taps **Send $25**. The app sends `POST /transfers`. The response is lost in a tunnel. The app retries.
+
+- If the server treats it as a new `POST`, the customer pays **twice**. `POST` is not idempotent.
+- The fix is an `Idempotency-Key` header: the server stores the first result and replays it. See [idempotency keys](/docs/banking/idempotency-keys).
+- Changing the nickname of an account with `PUT /accounts/42/nickname` needs no key. Sending the same `PUT` twice leaves the same state.
+
+So the method decides what a retry costs. The status code tells the app what to do next.
+
+## Methods: what each one promises
+
+| Method | Safe | Idempotent | Use it for | Bank example |
+|---|---|---|---|---|
+| `GET` | Yes | Yes | Read | `GET /accounts/42` |
+| `HEAD` | Yes | Yes | Headers only (size, ETag) | Check a statement PDF exists |
+| `POST` | No | No | Process the body; create with a server-chosen id | `POST /transfers` |
+| `PUT` | No | Yes | Replace the whole resource at a known URI | `PUT /accounts/42/limits` |
+| `PATCH` | No | No (RFC 5789) | Change part of a resource | `PATCH /accounts/42` with `{"nickname":"Rent"}` |
+| `DELETE` | No | Yes | Remove | `DELETE /payees/7` |
+
+`OPTIONS` and `TRACE` are also safe. Browsers send `OPTIONS` for CORS preflight.
+
+### PUT vs PATCH vs POST
+
+| Question | `PUT` | `PATCH` | `POST` |
+|---|---|---|---|
+| Who chooses the URI? | Client | Client (existing resource) | Server, returned in `Location` |
+| Body means | The full new state | A set of changes | Input to process |
+| Missing field means | Set it to empty/default | Leave it alone (JSON Merge Patch) | Depends on the endpoint |
+| Retry safe? | Yes | Only if you design it so | Only with an idempotency key |
+
+A JSON Merge Patch (RFC 7396, media type `application/merge-patch+json`) sends only the changed fields; `null` means "remove". A JSON Patch (RFC 6902) sends a list of operations. Most APIs choose Merge Patch for its simplicity.
+
+**Idempotent is not the same as "same response".** The first `DELETE /payees/7` returns `204`; the second returns `404`. The **server state** is the same, which is what RFC 9110 promises.
+
+## Status codes a REST API should use
+
+| Code | Name | Use it when | Must or should send |
+|---|---|---|---|
+| `200` | OK | Success with a body | |
+| `201` | Created | `POST` (or `PUT`) created a resource | `Location` header |
+| `202` | Accepted | Work is queued, not done (statement export) | A status URL to poll |
+| `204` | No Content | Success, nothing to return (`DELETE`, some `PUT`s) | No body |
+| `301` | Moved Permanently | A URI moved for good | `Location`. Use `308` to keep `POST` as `POST` |
+| `304` | Not Modified | `If-None-Match` matched the ETag | No body; the client uses its cache |
+| `400` | Bad Request | Malformed JSON, wrong types, missing field | Problem details |
+| `401` | Unauthorized | No or bad credentials | `WWW-Authenticate` (required) |
+| `403` | Forbidden | Known caller, no permission | Don't explain too much |
+| `404` | Not Found | No such resource, **or** you hide that it exists | |
+| `409` | Conflict | The request clashes with current state (duplicate, wrong state) | What to fix |
+| `412` | Precondition Failed | `If-Match` ETag is old | Client re-reads, then retries |
+| `422` | Unprocessable Content | Valid JSON, but a business rule refuses it | Problem details with the rule |
+| `429` | Too Many Requests | Rate limit hit (RFC 6585) | `Retry-After` |
+| `500` | Internal Server Error | A bug or an unexpected failure | No stack trace in the body |
+| `503` | Service Unavailable | Overloaded or in maintenance, temporary | `Retry-After` if you know |
+
+Three rules that come up in reviews:
+- **Never `200` with `{"error": ...}`.** Gateways, retries, metrics and alerts all read the status code.
+- **`404` instead of `403`** for another customer's account, so an attacker can't learn which account numbers exist. See [object-level authorization](/docs/spring/object-level-authorization).
+- **`400` vs `422`:** MiniBank uses `400` for Bean Validation failures and `422` for business rules. The full rule is in [validation and problem details](/docs/spring/validation-and-problem-details).
+
+<Flow
+  id="http-conditional-update"
+  title="Two tellers edit one account limit"
+  nodes={[
+    { id: 'a', label: 'Teller A', subtitle: 'read v3', icon: 'user', category: 'client', rank: 0, order: 0 },
+    { id: 'b', label: 'Teller B', subtitle: 'read v3', icon: 'user', category: 'client', rank: 0, order: 1 },
+    { id: 'api', label: 'Limits API', subtitle: 'ETag per version', icon: 'service', category: 'service', rank: 1, order: 0 },
+  ]}
+  steps={[
+    { edge: 'a->api', title: 'A saves first', text: 'PUT with If-Match "v3". The ETag matches, so the server saves it as v4.', label: 'If-Match v3' },
+    { edge: 'api->a', title: '200 OK', text: 'The response carries the new ETag "v4".', kind: 'response', label: '200 v4' },
+    { edge: 'b->api', title: 'B saves an old copy', text: 'PUT with If-Match "v3", but the current version is v4.', label: 'If-Match v3' },
+    { edge: 'api->b', title: '412 Precondition Failed', text: 'B must re-read and decide again. Teller A keeps the change.', kind: 'error', label: '412' },
+  ]}
+/>
+
+## Code: a Spring controller that uses the right codes
+
+```java
+import java.math.BigDecimal;
+import java.net.URI;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.request.WebRequest;
+
+record Limits(BigDecimal dailyTransfer, BigDecimal perTransfer, long version) {
+    String etag() {
+        return "\"v" + version + "\"";
+    }
+}
+
+record LimitsPatch(BigDecimal dailyTransfer, BigDecimal perTransfer) {
+}
+
+record PayeeRequest(String name, String accountNo) {
+}
+
+@RestController
+@RequestMapping("/accounts/{accountId}")
+class AccountLimitsController {
+    private final Map<Long, Limits> limits = new ConcurrentHashMap<>();
+    private final Map<Long, PayeeRequest> payees = new ConcurrentHashMap<>();
+    private final AtomicLong payeeIds = new AtomicLong();
+
+    @GetMapping("/limits")
+    ResponseEntity<Limits> get(@PathVariable long accountId, WebRequest request) {
+        Optional<Limits> current = Optional.ofNullable(limits.get(accountId));
+        if (current.isEmpty()) {
+            return ResponseEntity.notFound().build(); // 404
+        }
+        if (request.checkNotModified(current.get().etag())) {
+            return null; // Spring has already written 304 Not Modified with no body
+        }
+        return ResponseEntity.ok().eTag(current.get().etag()).body(current.get()); // 200
+    }
+
+    @PutMapping("/limits")
+    ResponseEntity<?> replace(@PathVariable long accountId,
+                              @RequestHeader(HttpHeaders.IF_MATCH) String ifMatch,
+                              @RequestBody LimitsPatch body) {
+        Limits current = limits.get(accountId);
+        if (current == null) {
+            return ResponseEntity.notFound().build();
+        }
+        if (!current.etag().equals(ifMatch)) {
+            return ResponseEntity.of(ProblemDetail.forStatusAndDetail(HttpStatus.PRECONDITION_FAILED,
+                    "Limits changed since you read them. Reload and try again.")).build(); // 412
+        }
+        if (body.perTransfer().compareTo(body.dailyTransfer()) > 0) {
+            return ResponseEntity.of(ProblemDetail.forStatusAndDetail(HttpStatusCode.valueOf(422),
+                    "Per-transfer limit cannot be above the daily limit.")).build(); // 422
+        }
+        Limits saved = new Limits(body.dailyTransfer(), body.perTransfer(), current.version() + 1);
+        limits.put(accountId, saved);
+        return ResponseEntity.ok().eTag(saved.etag()).body(saved); // 200
+    }
+
+    @PatchMapping(path = "/limits", consumes = "application/merge-patch+json")
+    ResponseEntity<Limits> patch(@PathVariable long accountId, @RequestBody LimitsPatch changes) {
+        Limits saved = limits.computeIfPresent(accountId, (id, old) -> new Limits(
+                changes.dailyTransfer() != null ? changes.dailyTransfer() : old.dailyTransfer(),
+                changes.perTransfer() != null ? changes.perTransfer() : old.perTransfer(),
+                old.version() + 1));
+        return saved == null ? ResponseEntity.notFound().build() : ResponseEntity.ok().eTag(saved.etag()).body(saved);
+    }
+
+    @PostMapping("/payees")
+    ResponseEntity<?> addPayee(@PathVariable long accountId, @RequestBody PayeeRequest body) {
+        boolean duplicate = payees.values().stream().anyMatch(p -> p.accountNo().equals(body.accountNo()));
+        if (duplicate) {
+            return ResponseEntity.of(ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                    "This payee already exists.")).build(); // 409
+        }
+        long id = payeeIds.incrementAndGet();
+        payees.put(id, body);
+        return ResponseEntity.created(URI.create("/accounts/" + accountId + "/payees/" + id)).build(); // 201 + Location
+    }
+
+    @DeleteMapping("/payees/{payeeId}")
+    ResponseEntity<Void> removePayee(@PathVariable long accountId, @PathVariable long payeeId) {
+        return payees.remove(payeeId) != null
+                ? ResponseEntity.noContent().build() // 204
+                : ResponseEntity.notFound().build(); // 404 on the second DELETE: same state, different code
+    }
+
+    @PostMapping("/statement-exports")
+    ResponseEntity<Void> exportStatement(@PathVariable long accountId) {
+        URI job = URI.create("/accounts/" + accountId + "/statement-exports/" + System.nanoTime());
+        return ResponseEntity.accepted().location(job).build(); // 202: the PDF is built later
+    }
+}
+```
+
+Compiled with JDK 25 against Spring Boot 4.2.0; not run. In a real service, keep the maps in a database, check ownership before reading (`404` for someone else's account), and return `400` for Bean Validation failures through a `@RestControllerAdvice`. `401`, `403` and `429` usually come from Spring Security and the gateway, not from the controller.
+
+## When you DON'T need this much
+An internal admin tool with three users can live with `200`, `400`, `404` and `500`. Add ETags and `412` when two people can edit the same thing, and `202` only when work truly runs in the background.
+
+## Gotchas
+- **`401` without `WWW-Authenticate`** breaks the standard. Spring Security adds it for you; hand-written filters often forget.
+- **`302` after a form `POST`** may turn into `GET` in browsers. Use `303` to mean "now GET this", or `307`/`308` to keep the method.
+- **`PATCH` with `+1`-style changes** (`{"balanceDelta": 10}`) is not idempotent. Never move money with a `PATCH`; post a transfer with an idempotency key.
+- **`503` vs `500`:** `503` tells clients and load balancers "try later". Use it for planned overload, not for bugs.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"RFC 9110 gives each method two properties. Safe means read-only, like `GET`. Idempotent means repeating it has the same effect, like `PUT` and `DELETE`. That matters because mobile clients retry. In a transfer API, `POST /transfers` is not idempotent, so I require an idempotency key and return `201` with a `Location`. For edits I use ETags: `If-Match` with an old version gets `412`, so a teller can't overwrite a colleague. The trade-off is more client work, so I add conditional requests only where two people can edit the same data."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "`PUT` updates, `POST` creates." | "`PUT` replaces state at a URI the client knows, so it's idempotent. `POST` lets the server process and name it, so retries need a key." |
+| "Errors return 500." | "4xx is the client's fault, 5xx is ours. I pick the specific code and send `problem+json`, so clients branch on `type`, not text." |
+| "`PATCH` is like `PUT`." | "`PATCH` isn't idempotent by definition. With Merge Patch, missing means unchanged and `null` means remove." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Is `DELETE` idempotent if the second call returns `404`? | Yes. Idempotency is about server state, not the response code. |
+| `409` or `422`? | `409`: clashes with current state (duplicate, wrong status). `422`: the request itself breaks a rule. Document your choice. |
+| How does a client avoid re-downloading an unchanged account? | It sends `If-None-Match` with the ETag; the server answers `304` with no body. |
+| What should a `429` include? | `Retry-After`, and a problem details body. Clients back off with jitter. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A mobile bank API does this:
+1. `POST /transfers` returns `200 {"status":"error","message":"Insufficient funds"}`.
+2. `GET /accounts/{id}` for another customer's account returns `403`.
+3. Two branch staff edit the same overdraft limit; the last save wins silently.
+4. Statement export takes 40 seconds; the request times out at the gateway.
+
+Give the right status code or mechanism for each, and why.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **`422`** with `problem+json` (`type: .../insufficient-funds`). A `200` hides the failure from retries, metrics and alerts.
+2. **`404`**. A `403` confirms the account exists, which helps enumeration.
+3. **ETag + `If-Match`**. The second save gets **`412`**, and the staff member reloads. No silent lost update.
+4. **`202 Accepted`** with a `Location` for a job resource. The client polls (or gets a notification), and the job returns `303` or a link to the PDF when ready.
+
+**Say it:** "I'd make the status code tell the truth: 422 for a refused rule, 404 to hide other customers' accounts, 412 to stop lost updates, and 202 for slow work so no request waits 40 seconds."
+
+</details>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "Which methods are idempotent but NOT safe?",
+    options: [
+      { label: "PUT and DELETE", description: "They change state, but repeating them leaves the same state.", correct: true },
+      { label: "GET and HEAD", description: "These are safe, and every safe method is also idempotent." },
+      { label: "POST and PATCH", description: "Neither is idempotent by definition; each retry may change state again." }
+    ]
+  },
+  {
+    question: "A client sends PUT with If-Match: \"v3\", but the resource is now at v4. What should the server return?",
+    options: [
+      { label: "412 Precondition Failed", description: "The precondition (version v3) is false, so the server refuses instead of overwriting.", correct: true },
+      { label: "409 Conflict", description: "409 is for a clash with state in general; a failed If-Match has its own code." },
+      { label: "304 Not Modified", description: "304 answers a conditional GET (If-None-Match), not a failed write." }
+    ]
+  },
+  {
+    question: "A login endpoint gets 50 requests per second from one IP. Which response fits best?",
+    options: [
+      { label: "429 Too Many Requests with Retry-After", description: "RFC 6585 code for rate limiting, and it tells the client when to retry.", correct: true },
+      { label: "503 Service Unavailable", description: "503 says the whole service is overloaded, not that this client sent too much." },
+      { label: "401 Unauthorized", description: "401 is about missing or bad credentials, not about request rate." }
+    ]
+  },
+  {
+    question: "Earlier topic: the API sends 401. What else must the response contain?",
+    options: [
+      { label: "A WWW-Authenticate header", description: "RFC 9110 requires it, so the client knows which scheme to use (for example Bearer).", correct: true },
+      { label: "A Location header to the login page", description: "That is a browser redirect pattern (302/303), not a 401 rule." },
+      { label: "Nothing; the code is enough", description: "The header is a MUST in RFC 9110 §15.5.2." }
+    ]
+  }
+]} />
+
+## Sources
+- [RFC 9110: HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110.html): methods §9, conditional requests §13, status codes §15
+- [RFC 6585: Additional HTTP Status Codes](https://www.rfc-editor.org/rfc/rfc6585.html) (429)
+- [RFC 9457: Problem Details for HTTP APIs](https://www.rfc-editor.org/rfc/rfc9457.html)
+- [RFC 5789: PATCH](https://www.rfc-editor.org/rfc/rfc5789.html) and [RFC 7396: JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7396.html)
+- [Spring Framework reference: HTTP caching](https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-caching.html)
+- Related here: [API design](/docs/architecture/api-design), [validation and problem details](/docs/spring/validation-and-problem-details)

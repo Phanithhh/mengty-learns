@@ -1,0 +1,358 @@
+---
+title: "End-of-day batch: cut-offs, business dates and Spring Batch"
+description: Cut-off times with java.time in Asia/Phnom_Penh, business dates vs timestamps, holidays, @Scheduled vs Spring Batch, restartable chunks and idempotent re-runs.
+updated: "2026-12-17"
+verified: "2026-12-17"
+kind: concept
+type: explanation
+level: intermediate
+tags: [banking, batch, spring, java, interview]
+tested_with:
+  java: "25"
+  spring-boot: "4.2.0"
+  spring-batch: "6.1.0"
+  postgresql: "18.7 (postgres:18-alpine)"
+cards:
+  - q: "A payment arrives at 16:30 Phnom Penh time on a Friday; cut-off is 16:00. Which business date does it get?"
+    a: "The next business day, Monday (if it isn't a holiday). Compute it with ZoneId Asia/Phnom_Penh, never the server's default zone."
+  - q: "JobInstance vs JobExecution in Spring Batch?"
+    a: "A JobInstance is the logical run, identified by the job name and identifying parameters (for example businessDate). A JobExecution is one attempt; a failed instance can have several."
+  - q: "What happens when you start a completed Spring Batch job again with the same parameters?"
+    a: "It throws JobInstanceAlreadyCompleteException. Same parameters after a failure means restart from the last committed chunk."
+  - q: "Why is restartability not enough to make an EOD job safe?"
+    a: "Someone can start a new instance (new parameters) for the same date. A unique key such as (account_id, business_date) makes the write itself idempotent."
+  - q: "What does @Scheduled not give you that Spring Batch does?"
+    a: "A job repository: run history, restart from the last commit, and refusal to run a completed date twice. It also runs on every instance unless you add a lock."
+related:
+  - banking/how-a-bank-system-fits-together
+  - banking/reconciliation
+  - spring/transactional
+  - java/money-with-bigdecimal
+sources:
+  - title: "Java SE 25 API: java.time package"
+    url: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/time/package-summary.html
+  - title: "Spring Batch reference: domain language (Job, JobInstance, JobExecution, JobRepository)"
+    url: https://docs.spring.io/spring-batch/reference/domain.html
+  - title: "Spring Batch reference: chunk-oriented processing"
+    url: https://docs.spring.io/spring-batch/reference/step/chunk-oriented-processing.html
+  - title: "Spring Framework: @Scheduled annotation"
+    url: https://docs.spring.io/spring-framework/reference/integration/scheduling.html
+  - title: "Spring Boot reference: Spring Batch"
+    url: https://docs.spring.io/spring-boot/how-to/batch.html
+---
+
+## TL;DR
+**End of day (EOD)** closes one **business date**: a cut-off, then batch jobs, then reconciliation, then the date roll. Compute dates with `java.time` in `Asia/Phnom_Penh`, never the server zone.
+Use **Spring Batch** when a job must be restartable and must not run twice; `@Scheduled` only triggers it.
+Make the writes idempotent too: a unique key per account and business date.
+
+<YouWillLearn items={[
+  "Business date vs timestamp, with a tested cut-off calculator",
+  "@Scheduled vs Spring Batch, and when each is enough",
+  "A tested restart: 10 rows, crash, resume, 25 rows, no duplicates",
+  "The assertUpdates trap with ON CONFLICT DO NOTHING",
+]} />
+
+The overview of EOD (cut-off, jobs, reconciliation, date roll) is in [how a bank system fits together](/docs/banking/how-a-bank-system-fits-together#end-of-day). This page shows how to build it.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Business date** | A calendar date that the bank is open for and books transactions on, so that each transaction belongs to exactly one day's close | Industry usage |
+| **Cut-off** | A local time after which new transactions get the next business date, so that a day can be closed | Industry usage |
+| **Value date** | The date from which money counts (for interest or availability); it may differ from the booking date | Industry usage |
+| **Job instance** | A logical run of a batch job, identified by its name and identifying parameters, so that "EOD for 18 Dec" exists once | Spring Batch reference |
+| **Job execution** | One attempt to run a job instance, so that a failed run and its restart are both recorded | Spring Batch reference |
+| **Job repository** | A store of job, step and execution metadata, so that a job can be restarted where it stopped | Spring Batch reference |
+| **Chunk-oriented processing** | A step style that reads items one by one and writes them in groups inside one transaction per group, so that a crash loses at most one group | Spring Batch reference |
+
+Not the same as: a **timestamp** (`Instant`) is a point on the global timeline; a **business date** (`LocalDate`) is a bank decision about which day that point belongs to.
+
+## Example first: three payments near the cut-off
+
+Cut-off is 16:00 in Phnom Penh (UTC+7). Weekends are closed; 1 January 2027 is in the bank's holiday table. Results from the tested `BusinessCalendar` below:
+
+| Received (UTC) | Local time | Business date |
+|---|---|---|
+| Fri 2026-12-18 08:59:59Z | Fri 15:59:59 | **2026-12-18** |
+| Fri 2026-12-18 09:00:00Z | Fri 16:00:00 | **2026-12-21** (Monday) |
+| Thu 2026-12-17 17:30Z | **Fri** 00:30 | **2026-12-18** |
+| Thu 2026-12-31 10:00Z | Thu 17:00 | **2027-01-04** (skips the holiday and the weekend) |
+
+Row 3 is the classic bug: the UTC date is the 17th, but in Phnom Penh it's already Friday. A server running in UTC that calls `LocalDate.now()` books it on the wrong day.
+
+## Business dates with java.time
+
+```java
+import java.time.DayOfWeek;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.util.Set;
+
+final class BusinessCalendar {
+    static final ZoneId PHNOM_PENH = ZoneId.of("Asia/Phnom_Penh");
+
+    private final LocalTime cutOff;
+    private final Set<LocalDate> holidays;   // loaded from the bank's holiday table
+
+    BusinessCalendar(LocalTime cutOff, Set<LocalDate> holidays) {
+        this.cutOff = cutOff;
+        this.holidays = Set.copyOf(holidays);
+    }
+
+    boolean isBusinessDay(LocalDate d) {
+        DayOfWeek w = d.getDayOfWeek();
+        return w != DayOfWeek.SATURDAY && w != DayOfWeek.SUNDAY && !holidays.contains(d);
+    }
+
+    LocalDate nextBusinessDay(LocalDate d) {
+        LocalDate next = d.plusDays(1);
+        while (!isBusinessDay(next)) {
+            next = next.plusDays(1);
+        }
+        return next;
+    }
+
+    /** The business date a payment received at this instant is booked on. */
+    LocalDate businessDateOf(Instant receivedAt) {
+        ZonedDateTime local = receivedAt.atZone(PHNOM_PENH);
+        LocalDate day = local.toLocalDate();
+        if (isBusinessDay(day) && local.toLocalTime().isBefore(cutOff)) {
+            return day;
+        }
+        return nextBusinessDay(day);
+    }
+}
+```
+
+| Rule | Why |
+|---|---|
+| Store `Instant` (`timestamptz`) for *when*, and `LocalDate` for the *business date*, as two columns | You can't derive the business date later if the cut-off or holidays change |
+| Pass a `Clock` or the instant in; never call `LocalDate.now()` deep inside | Testable, and no hidden server zone |
+| Holidays come from a table maintained by operations | Public holidays are announced each year; they are data, not code |
+| The **current business date** is a row the date roll advances | Not "today": EOD can finish after midnight |
+
+## Problem: a nightly job that runs twice
+
+A first version uses `@Scheduled(cron = "0 30 16 * * MON-FRI")` and a loop that posts interest for every account. It crashes at account 17,000 of 40,000. Someone restarts the app, the job runs again from account 1, and 17,000 customers get interest twice. With two app instances, every customer gets it twice anyway.
+
+## Solution: @Scheduled triggers, Spring Batch runs
+
+| Need | `@Scheduled` alone | Spring Batch |
+|---|---|---|
+| Run at 16:30 Phnom Penh time | Yes (`zone = "Asia/Phnom_Penh"`) | No scheduler of its own: trigger it |
+| Run history, status, counts | No | Yes, in the job repository |
+| Restart from the last commit after a crash | No | Yes, per chunk |
+| Refuse to run a completed date again | No | Yes, same identifying parameters |
+| Only one app instance runs it | No: add a lock (for example ShedLock) | Two launches of one instance conflict in the repository; still trigger from one place |
+
+So: `@Scheduled` (or an external scheduler) **starts** the job with `businessDate` as an identifying parameter; Spring Batch does the work.
+
+### The tested job
+Spring Boot 4.2.0 brings Spring Batch 6.1.0. The JDBC job repository comes with `spring-boot-starter-batch-jdbc`. Batch 6 moved packages: `Job` is now in `org.springframework.batch.core.job`, and readers and writers in `org.springframework.batch.infrastructure.item`.
+
+```java title="EodInterestJobConfig.java (excerpt; compiled and run with spring-boot-starter-batch-jdbc)"
+@Bean
+Step accrueInterest(JobRepository jobs, PlatformTransactionManager tx,
+                    JdbcCursorItemReader<AccountRow> reader,
+                    ItemProcessor<AccountRow, Accrual> processor,
+                    JdbcBatchItemWriter<Accrual> writer) {
+    return new StepBuilder("accrueInterest", jobs)
+            .<AccountRow, Accrual>chunk(10)
+            .transactionManager(tx)
+            .reader(reader)
+            .processor(processor)
+            .writer(writer)
+            .build();
+}
+
+@Bean
+JdbcCursorItemReader<AccountRow> accountReader(DataSource ds) {
+    return new JdbcCursorItemReaderBuilder<AccountRow>()
+            .name("accountReader") // the name keys its restart position in the job repository
+            .dataSource(ds)
+            .sql("SELECT id, balance, annual_rate FROM account WHERE status = 'ACTIVE' ORDER BY id")
+            .rowMapper((rs, n) -> new AccountRow(rs.getLong(1), rs.getBigDecimal(2), rs.getBigDecimal(3)))
+            .build();
+}
+
+@Bean
+@StepScope
+ItemProcessor<AccountRow, Accrual> accrue(@Value("#{jobParameters['businessDate']}") LocalDate businessDate) {
+    return a -> new Accrual(a.id(), businessDate,
+            a.balance().multiply(a.annualRate()).divide(DAYS_IN_YEAR, 2, RoundingMode.HALF_EVEN));
+}
+
+@Bean
+JdbcBatchItemWriter<Accrual> accrualWriter(DataSource ds) {
+    return new JdbcBatchItemWriterBuilder<Accrual>()
+            .dataSource(ds)
+            .sql("""
+                 INSERT INTO interest_accrual (account_id, business_date, amount)
+                 VALUES (:accountId, :businessDate, :amount)
+                 ON CONFLICT (account_id, business_date) DO NOTHING
+                 """)
+            .beanMapped()
+            .assertUpdates(false) // ON CONFLICT DO NOTHING returns 0 rows for a duplicate
+            .build();
+}
+```
+
+The trigger (compiled, not run):
+
+```java title="EodScheduler.java (excerpt; compiled with spring-boot-starter-batch-jdbc)"
+@Scheduled(cron = "0 30 16 * * MON-FRI", zone = "Asia/Phnom_Penh")
+void runEod() throws Exception {
+    LocalDate businessDate = businessDates.current(); // the open date, not LocalDate.now()
+    JobParameters params = new JobParametersBuilder()
+            .addLocalDate("businessDate", businessDate)
+            .toJobParameters();
+    operator.start(eodInterestJob, params);
+}
+```
+
+Interest here is rounded to 2 decimals per day to keep the example small. Many banks accrue with more decimals and round when they post: check your product rules. See [money with BigDecimal](/docs/java/money-with-bigdecimal).
+
+### What the test showed (PostgreSQL 18.7, 25 accounts, chunk size 10)
+
+| Run | Parameters | Result | Rows in `interest_accrual` |
+|---|---|---|---|
+| 1 | `businessDate=2026-12-18`, simulated crash at account 17 | `FAILED`: chunk 1 committed, chunk 2 rolled back | 10 |
+| 2 | Same | **Restart**, same job instance: read 15, wrote 15 | 25 |
+| 3 | Same | `JobInstanceAlreadyCompleteException` | 25 |
+| 4 | Same + `run.id=2` (a new instance) | `COMPLETED`: read 25, every insert skipped by `ON CONFLICT` | **25** |
+
+Run 4 is why restartability is not enough: anyone can start a new instance. The unique key `(account_id, business_date)` is the last line of defence.
+
+**The trap we hit:** before adding `.assertUpdates(false)`, run 4 **failed** with `EmptyResultDataAccessException: Item 0 of 10 did not update any rows`. `JdbcBatchItemWriter` checks by default that each statement changed a row, and `ON CONFLICT DO NOTHING` changes none for a duplicate.
+
+## Real-world analogy
+<Analogy>
+A shop closes its till at 16:00. Sales after that go on tomorrow's sheet. Counting the till, the cashier writes a tick after every 10 notes, so if she is interrupted she starts again from the last tick, not from zero. And each day's sheet has the date on top, so nobody can count the same day twice.
+</Analogy>
+
+## ▶ Flow: watch it work
+<Flow
+  id="banking-eod-batch"
+  title="A crashed EOD job, restarted"
+  nodes={[
+    { id: 'sched', label: '@Scheduled', subtitle: '16:30 ICT', icon: 'class', category: 'concrete', rank: 0, order: 0 },
+    { id: 'job', label: 'Spring Batch job', subtitle: 'Chunks of 10', icon: 'service', category: 'service', rank: 1, order: 0 },
+    { id: 'repo', label: 'Job repository', subtitle: 'Run history', icon: 'db', category: 'data', rank: 2, order: 0 },
+    { id: 'db', label: 'interest_accrual', subtitle: 'Unique per date', icon: 'db', category: 'data', rank: 2, order: 1 },
+  ]}
+  steps={[
+    { edge: 'sched->job', title: 'Start', text: 'businessDate=2026-12-18 is the identifying parameter.', label: 'start' },
+    { edge: 'job->db', title: 'Chunk 1 commits', text: 'Accounts 1 to 10 written in one transaction.', label: 'chunk 1' },
+    { edge: 'job->repo', title: 'Crash in chunk 2', text: 'Chunk 2 rolls back; the repository records FAILED and read position 10.', kind: 'error', label: 'FAILED' },
+    { edge: 'sched->job', title: 'Restart', text: 'Same parameters: the same job instance, a new execution.', label: 'restart' },
+    { edge: 'repo->job', title: 'Resume at 11', text: 'The reader skips the 10 committed accounts.', kind: 'response', label: 'position' },
+    { edge: 'job->db', title: 'Finish', text: '15 more rows; 25 in total, no duplicates.', label: 'chunks 2-3' },
+  ]}
+/>
+
+## When you DON'T need this
+A small clean-up (delete expired sessions) that is naturally idempotent can be a plain `@Scheduled` method with a lock. Use Spring Batch when the job moves money, processes many rows, or must be restartable and auditable.
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "Restart from the last committed chunk instead of from zero.",
+    "The job repository refuses to run a completed business date again.",
+    "Run history with read, write and rollback counts for operations.",
+  ]}
+  cons={[
+    "Extra tables, concepts and configuration compared with a scheduled method.",
+    "Restart needs stable item order and named readers.",
+    "Still needs idempotent writes, because a new instance can run the same date.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'How a bank system fits together', href: '/docs/banking/how-a-bank-system-fits-together', summary: 'Where EOD fits: cut-off, jobs, reconciliation, date roll.' },
+    { name: 'Reconciliation', href: '/docs/banking/reconciliation', summary: 'The job that runs after EOD postings.' },
+    { name: '@Transactional', href: '/docs/spring/transactional', summary: 'Why one transaction per chunk, not one per job.' },
+  ]}
+/>
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"End of day closes one business date: a cut-off, then batch jobs like interest accrual, then reconciliation, then the date roll. I compute business dates with java.time in Asia/Phnom_Penh and keep the timestamp and the business date as separate columns. A scheduler only triggers the job; Spring Batch runs it in chunks, with the business date as an identifying parameter, so a crash restarts from the last committed chunk and a completed date can't run again. I still put a unique key on account and business date, because someone can start a new instance. The cost is Batch's extra tables and concepts, so for small idempotent clean-ups I'd use @Scheduled with a lock."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "A cron job runs every night." | "A scheduled trigger starts a Batch job keyed by business date; history, restart and no-double-run come from the job repository." |
+| "Use `LocalDate.now()` for the date." | "The business date comes from the cut-off in `Asia/Phnom_Penh` and the holiday table, stored next to the `Instant`." |
+| "If it crashes, run it again." | "Restart resumes after the last committed chunk; the unique key makes any re-run harmless." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Why chunks instead of one transaction for the whole job? | One huge transaction holds locks for hours and loses everything on failure; chunks commit progress. |
+| How do you stop two app instances running EOD? | Trigger from one place or use a lock like ShedLock; the job repository also rejects a second run of a running instance. |
+| What if EOD finishes after midnight? | Fine: the business date is a stored value advanced by the date roll, not the wall-clock date. |
+| What does a skip policy do? | Lets a step skip bad items (up to a limit) and record them, instead of failing the whole job. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A loan system posts daily penalty interest with `@Scheduled(cron = "0 0 0 * * *")` on 3 pods running in UTC. Customers in Phnom Penh say penalties are dated one day early, and some loans were charged three times on one day.
+
+1. Why the wrong date?
+2. Why three charges?
+3. Fix both, and make a crash safe.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Midnight UTC is 07:00 in Phnom Penh, and `LocalDate.now()` on a UTC pod returns the UTC date. Use `zone = "Asia/Phnom_Penh"` on the trigger and take the business date from the bank's calendar, not the clock.
+2. `@Scheduled` runs on **every** pod: 3 pods, 3 runs.
+3. Trigger once (a lock such as ShedLock, or an external scheduler) and run a Spring Batch job with `businessDate` as an identifying parameter, chunked, so a crash restarts from the last commit and a completed date can't run again. Add a unique key `(loan_id, business_date)` on the penalty table with `ON CONFLICT DO NOTHING`.
+
+**Say it:** "The cron ran in UTC on every pod. I'd trigger once in Phnom Penh time, run it as a Spring Batch job keyed by business date, and add a unique key so even a second instance can't charge twice."
+
+</details>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "A payment arrives at 2026-12-17T17:30Z. Cut-off is 16:00 in Phnom Penh. What is its business date?",
+    options: [
+      { label: "2026-12-18", description: "17:30Z is 00:30 on Friday the 18th in Phnom Penh, before the cut-off.", correct: true },
+      { label: "2026-12-17", description: "That is the UTC date; the bank's day is in Phnom Penh time." },
+      { label: "2026-12-21", description: "Only payments after 16:00 local on Friday move to Monday." }
+    ]
+  },
+  {
+    question: "An EOD job failed halfway. You start it with the same identifying parameters. What does Spring Batch do?",
+    options: [
+      { label: "Restarts the same job instance from the last committed chunk", description: "Tested: read 15 of 25 items on the restart.", correct: true },
+      { label: "Starts from the first item again", description: "Only a new job instance (different parameters) starts from zero." },
+      { label: "Throws JobInstanceAlreadyCompleteException", description: "That happens only after the instance completed." }
+    ]
+  },
+  {
+    question: "Spot the bug: a JdbcBatchItemWriter uses INSERT ... ON CONFLICT DO NOTHING with default settings, and a re-run fails. Why?",
+    options: [
+      { label: "assertUpdates is true by default, so a skipped insert (0 rows) throws EmptyResultDataAccessException", description: "Set assertUpdates(false) when 0 rows is a valid result.", correct: true },
+      { label: "PostgreSQL doesn't support ON CONFLICT in batches", description: "It does; the writer's own check fails." },
+      { label: "The job repository blocks the insert", description: "The repository stores metadata; it doesn't inspect your SQL." }
+    ]
+  },
+  {
+    question: "Earlier topic: why does the interest calculation use divide(DAYS_IN_YEAR, 2, RoundingMode.HALF_EVEN)?",
+    options: [
+      { label: "BigDecimal division needs an explicit scale and rounding, or it can throw for non-terminating results", description: "1000 x 0.05 / 365 never ends in decimal.", correct: true },
+      { label: "HALF_EVEN is the only mode BigDecimal supports", description: "There are eight rounding modes; the product rules choose one." },
+      { label: "To make the result a double", description: "Money never uses double." }
+    ]
+  }
+]} />

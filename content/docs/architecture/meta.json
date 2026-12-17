@@ -16,10 +16,14 @@
     "ddd-tactical",
     "cqrs",
     "event-driven-outbox",
+    "saga-vs-two-phase-commit",
     "event-sourcing",
     "caching-redis",
+    "distributed-locks-fencing",
     "database-indexing",
     "database-partitioning",
+    "sharding-and-replication",
+    "cap-pacelc-consistency",
     "normalization-vs-denormalization",
     "transactions-isolation",
     "orm-pitfalls",
@@ -28,11 +32,13 @@
     "failure-modes-resilience",
     "performance-budget",
     "queues-async",
+    "kafka-delivery-and-ordering",
     "api-design",
     "graphql-trade-offs",
     "grpc-protobuf",
     "rest-graphql-grpc-decision",
-    "c4-model"
+    "c4-model",
+    "design-a-payment-system"
   ],
   "icon": "architecture"
 }

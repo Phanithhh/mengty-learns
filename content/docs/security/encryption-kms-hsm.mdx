@@ -1,0 +1,397 @@
+---
+title: "Encryption at Rest, KMS, HSM and Key Rotation"
+description: Encryption in transit vs at rest, envelope encryption with DEKs and KEKs, KMS vs HSM, key rotation, pgcrypto vs app-level encryption, and card tokenization.
+updated: "2026-12-17"
+verified: "2026-12-17"
+kind: concept
+type: explanation
+level: intermediate
+tags: [security, encryption, kms, hsm, vault, pci-dss, java, interview]
+tested_with:
+  java: "25 (eclipse-temurin:25-jdk, 25.0.5.1; AES-GCM envelope demo run)"
+  vault: "2.2.2 (hashicorp/vault dev server: transit encrypt, rotate, rewrap, min_decryption_version, datakey)"
+  postgresql: "18.7 (postgres:18-alpine: pgcrypto pgp_sym_encrypt and log_statement=all)"
+cards:
+  - q: "What is envelope encryption?"
+    a: "Data is encrypted with a data encryption key (DEK); the DEK is encrypted (wrapped) with a key encryption key (KEK) that stays inside a KMS or HSM. You store the ciphertext next to the wrapped DEK."
+  - q: "Why does envelope encryption make key rotation cheap?"
+    a: "Rotating the KEK only re-wraps the small DEKs. The large data ciphertext does not have to be re-encrypted."
+  - q: "KMS vs HSM in one line?"
+    a: "An HSM is tamper-resistant hardware that keeps keys and does crypto inside it. A KMS is a service with an API, access policies and audit logs that manages keys, often backed by HSMs."
+  - q: "What breaks AES-GCM completely?"
+    a: "Reusing the same IV (nonce) with the same key. Generate a new random 12-byte IV for every encryption."
+  - q: "Why is pgcrypto with the key in the SQL risky?"
+    a: "The key travels to the database inside the statement, so it can land in server logs, pg_stat_statements and the DBA's view. App-level encryption keeps the key away from the database."
+related:
+  - security/secrets-management
+  - platform/vault-secrets
+  - security/pci-dss-for-developers
+  - security/compliance-pci-gdpr-soc2
+  - foundations/reverse-proxy-tls
+sources:
+  - title: "NIST SP 800-57 Part 1 Rev. 5: Recommendation for Key Management"
+    url: https://csrc.nist.gov/pubs/sp/800/57/pt1/r5/final
+  - title: "NIST SP 800-38D: GCM mode"
+    url: https://csrc.nist.gov/pubs/sp/800/38/d/final
+  - title: "NIST FIPS 140-3 and the Cryptographic Module Validation Program"
+    url: https://csrc.nist.gov/projects/cryptographic-module-validation-program
+  - title: "OWASP Cryptographic Storage Cheat Sheet"
+    url: https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html
+  - title: "HashiCorp Vault: Transit secrets engine"
+    url: https://developer.hashicorp.com/vault/docs/secrets/transit
+  - title: "PostgreSQL docs: pgcrypto"
+    url: https://www.postgresql.org/docs/current/pgcrypto.html
+  - title: "PCI DSS v4.0.1 (requirements 3.5, 3.6, 3.7)"
+    url: https://www.pcisecuritystandards.org/document_library/
+---
+
+## TL;DR
+TLS protects data **in transit**; encryption **at rest** protects stolen disks, backups and dumps. Neither stops an attacker who is inside your app.
+Use **envelope encryption**: a per-record **DEK** encrypts data, a **KEK** in a KMS or HSM wraps the DEK. Rotating the KEK only re-wraps DEKs.
+For card numbers, prefer **tokenization**, so your systems never hold the PAN at all.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Encryption in transit** | Encryption of data while it moves between two systems (usually TLS), so that nobody on the network can read or change it | NIST SP 800-52 Rev. 2 |
+| **Encryption at rest** | Encryption of stored data (disk, database, backup), so that a copy of the storage is useless without the key | OWASP Cryptographic Storage Cheat Sheet |
+| **DEK (data encryption key)** | A symmetric key that encrypts the data itself, so that each record or file can have its own key | NIST SP 800-57 Pt 1 (data-encryption key) |
+| **KEK (key encryption key)** | A key that only encrypts other keys, so that the key protecting the data never leaves the KMS or HSM in plain form | NIST SP 800-57 Pt 1 (key-wrapping key) |
+| **Envelope encryption** | A key hierarchy in which a DEK encrypts the data and a KEK wraps the DEK, so that bulk crypto runs locally while the root key stays protected | AWS KMS and Google Cloud KMS docs |
+| **HSM** | A tamper-resistant hardware module that generates, stores and uses keys inside its boundary, so that keys can't be copied out | FIPS 140-3 |
+| **KMS** | A key management service with an API, policies and audit logs, so that applications use keys without ever seeing the root key | NIST SP 800-57; cloud KMS docs |
+| **Tokenization** | Replacing a PAN with a surrogate value that has no use outside the token vault, so that systems holding only tokens leave PCI scope | PCI SSC tokenization guidelines |
+
+Not the same as: **hashing**. A hash can't be reversed, so you can't show the data again. PCI DSS 3.5.1.1 requires a **keyed** hash for PAN, because plain hashes of 16-digit numbers can be brute-forced.
+
+## Example first: a stolen backup
+MiniBank stores customers' national ID numbers. A contractor copies last night's database backup to a USB stick.
+
+| Protection | What the attacker gets |
+|---|---|
+| Only TLS | Every ID in plain text. TLS ended when the data reached the server |
+| Disk or volume encryption | Every ID. The backup is a logical dump, made by a process that reads decrypted data |
+| App-level encryption, key in a KMS | Ciphertext. Without a call to the KMS, the IDs stay unreadable |
+
+So "we encrypt at rest" can mean very different things. Ask: **who can decrypt, and where does the key live?**
+
+## The layers, and what each one stops
+
+| Layer | Stops | Doesn't stop |
+|---|---|---|
+| TLS (in transit) | Network sniffing, tampering | Anyone who reads the database |
+| Disk / volume encryption | Stolen disks, old drives | A DBA, a SQL injection, a logical backup |
+| Database (TDE, pgcrypto) | Stolen data files | Anyone with SQL access and the key in the query |
+| App-level (field) encryption | DBAs, backups, dumps, most SQL injection | A bug or attacker inside the app itself |
+| Tokenization | All of the above, for that field | The token vault (it holds the real data) |
+
+PostgreSQL has no built-in transparent data encryption in the community version; check your vendor or cloud for TDE. Managed databases (RDS, Cloud SQL) encrypt storage with a KMS key.
+
+## Envelope encryption
+
+<Flow
+  id="security-envelope-encryption"
+  title="Encrypting one field with a DEK wrapped by a KEK"
+  nodes={[
+    { id: 'app', label: 'Customer service', subtitle: 'Java, AES-GCM', icon: 'service', category: 'service', rank: 0, order: 0 },
+    { id: 'kms', label: 'KMS or HSM', subtitle: 'holds the KEK', icon: 'gateway', category: 'external', rank: 1, order: 0 },
+    { id: 'db', label: 'PostgreSQL', subtitle: 'ciphertext + DEK', icon: 'db', category: 'data', rank: 1, order: 1 },
+  ]}
+  steps={[
+    { edge: 'app->kms', title: 'Ask for a data key', text: 'The service asks the KMS for a new DEK. It gets the DEK in plain form and the same DEK wrapped by the KEK.', label: 'datakey' },
+    { edge: 'kms->app', title: 'Plain + wrapped DEK', text: 'The KEK never leaves the KMS. Every call is checked by policy and logged.', kind: 'response', label: 'DEK' },
+    { edge: 'app->db', title: 'Store both', text: 'The service encrypts the ID locally, stores ciphertext and wrapped DEK, then forgets the plain DEK.', label: 'INSERT' },
+    { edge: 'app->kms', title: 'Read later: unwrap', text: 'To read, send only the small wrapped DEK to the KMS. The data never goes to the KMS.', label: 'decrypt' },
+  ]}
+/>
+
+Why this shape:
+- **Speed.** Bulk encryption runs in your process; one KMS call per record (or per batch, with caching).
+- **Blast radius.** One leaked DEK opens one record, not the table.
+- **Rotation.** A new KEK version only re-wraps DEKs. The data ciphertext stays as it is.
+- **Crypto-shredding.** Delete a customer's DEK, and every copy of their data, including backups, becomes unreadable. See [compliance](/docs/security/compliance-pci-gdpr-soc2).
+
+## Code: AES-GCM with envelope encryption in Java
+
+This runs as-is on JDK 25. In production the KEK lives in a KMS or HSM, and `seal`/`open` call it instead of holding a `SecretKey`.
+
+```java
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.SecureRandom;
+import java.util.Arrays;
+import javax.crypto.AEADBadTagException;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
+
+class EnvelopeDemo {
+    public static void main(String[] args) throws GeneralSecurityException {
+        SecretKey kekV1 = AesGcm.newKey();
+        byte[] aad = "customer:42:national_id".getBytes(StandardCharsets.UTF_8);
+
+        SealedField field = Envelope.seal(kekV1, "N123456789".getBytes(StandardCharsets.UTF_8), aad);
+        System.out.println("ciphertext bytes: " + field.ciphertext().length);
+        System.out.println("opened: " + new String(Envelope.open(kekV1, field, aad), StandardCharsets.UTF_8));
+
+        try {
+            Envelope.open(kekV1, field, "customer:43:national_id".getBytes(StandardCharsets.UTF_8));
+        } catch (AEADBadTagException e) {
+            System.out.println("wrong AAD: " + e.getClass().getSimpleName());
+        }
+
+        SecretKey kekV2 = AesGcm.newKey();
+        SealedField rotated = Envelope.rewrap(kekV1, kekV2, field, aad);
+        System.out.println("data ciphertext unchanged: " + Arrays.equals(field.ciphertext(), rotated.ciphertext()));
+        System.out.println("opened with v2: " + new String(Envelope.open(kekV2, rotated, aad), StandardCharsets.UTF_8));
+    }
+}
+
+final class AesGcm {
+    private static final int IV_BYTES = 12;
+    private static final int TAG_BITS = 128;
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    private AesGcm() {
+    }
+
+    static SecretKey newKey() throws GeneralSecurityException {
+        KeyGenerator generator = KeyGenerator.getInstance("AES");
+        generator.init(256);
+        return generator.generateKey();
+    }
+
+    /** Returns IV || ciphertext || tag. */
+    static byte[] encrypt(SecretKey key, byte[] plaintext, byte[] aad) throws GeneralSecurityException {
+        byte[] iv = new byte[IV_BYTES];
+        RANDOM.nextBytes(iv); // a new IV for every message: reusing one with the same key breaks GCM
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(TAG_BITS, iv));
+        cipher.updateAAD(aad);
+        byte[] body = cipher.doFinal(plaintext);
+        return ByteBuffer.allocate(IV_BYTES + body.length).put(iv).put(body).array();
+    }
+
+    static byte[] decrypt(SecretKey key, byte[] blob, byte[] aad) throws GeneralSecurityException {
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(TAG_BITS, blob, 0, IV_BYTES));
+        cipher.updateAAD(aad);
+        return cipher.doFinal(blob, IV_BYTES, blob.length - IV_BYTES);
+    }
+}
+
+record SealedField(byte[] wrappedDek, byte[] ciphertext) {
+}
+
+final class Envelope {
+    private Envelope() {
+    }
+
+    static SealedField seal(SecretKey kek, byte[] plaintext, byte[] aad) throws GeneralSecurityException {
+        SecretKey dek = AesGcm.newKey();
+        byte[] ciphertext = AesGcm.encrypt(dek, plaintext, aad);
+        byte[] wrappedDek = AesGcm.encrypt(kek, dek.getEncoded(), aad);
+        return new SealedField(wrappedDek, ciphertext);
+    }
+
+    static byte[] open(SecretKey kek, SealedField field, byte[] aad) throws GeneralSecurityException {
+        SecretKey dek = new SecretKeySpec(AesGcm.decrypt(kek, field.wrappedDek(), aad), "AES");
+        return AesGcm.decrypt(dek, field.ciphertext(), aad);
+    }
+
+    /** Key rotation: only the small wrapped DEK changes; the data ciphertext stays the same. */
+    static SealedField rewrap(SecretKey oldKek, SecretKey newKek, SealedField field, byte[] aad)
+            throws GeneralSecurityException {
+        byte[] dek = AesGcm.decrypt(oldKek, field.wrappedDek(), aad);
+        return new SealedField(AesGcm.encrypt(newKek, dek, aad), field.ciphertext());
+    }
+}
+```
+
+Output (run on `eclipse-temurin:25-jdk`, Java 25.0.5.1):
+
+```text
+ciphertext bytes: 38
+opened: N123456789
+wrong AAD: AEADBadTagException
+data ciphertext unchanged: true
+opened with v2: N123456789
+```
+
+Points an interviewer looks for:
+- **GCM is authenticated.** A changed byte, or the wrong **AAD** (associated data), fails with `AEADBadTagException`. The AAD binds the ciphertext to `customer:42:national_id`, so an attacker can't copy customer 42's value into customer 43's row.
+- **38 bytes** = 12 IV + 10 data + 16 tag. Store the IV with the ciphertext; it isn't secret.
+- **Never ECB, never a fixed IV.** `Cipher.getInstance("AES")` defaults to ECB on most providers.
+
+## Vault transit: a KMS you can run locally
+
+Vault's transit engine is "encryption as a service": the app sends data, Vault encrypts it with a key the app never sees. Run on `hashicorp/vault:2.2.2` in dev mode (`4111111111111111` is a public test card number):
+
+```bash
+vault secrets enable transit
+vault write -f transit/keys/card-pan                       # type aes256-gcm96, latest_version 1
+vault write -field=ciphertext transit/encrypt/card-pan plaintext=$(printf 4111111111111111 | base64)
+# vault:v1:...                                             the key version is part of the ciphertext
+vault write -f transit/keys/card-pan/rotate                # latest_version 2; v1 still decrypts
+vault write -field=ciphertext transit/rewrap/card-pan ciphertext=vault:v1:...
+# vault:v2:...                                             re-encrypted server-side; plaintext never returned
+vault write transit/keys/card-pan/config min_decryption_version=2
+vault write transit/decrypt/card-pan ciphertext=vault:v1:...
+# Code: 400 ... ciphertext or signature version is disallowed by policy (too old)
+vault write -f transit/datakey/wrapped/card-pan            # envelope: a DEK wrapped by the transit key
+```
+
+That is the whole rotation story: **rotate** (new version for new writes), **rewrap** old ciphertexts in a background job, then raise **`min_decryption_version`** to retire the old key. How apps log in to Vault and get short-lived tokens is in [Vault secrets](/docs/platform/vault-secrets).
+
+## KMS vs HSM
+
+| | HSM | Cloud KMS | Vault transit |
+|---|---|---|---|
+| What it is | Hardware module | Managed API service | Software service you run |
+| Where the root key lives | Inside the hardware | Provider's HSMs | Vault's barrier (seal can use an HSM or KMS) |
+| Typical use | Card PIN and payment keys, CA root keys | App data keys, disk and DB encryption | Field encryption, rotation, rewrap |
+| Evidence for auditors | FIPS 140-3 certificate (Level 2–3 common) | Provider's FIPS certificates | Depends on the seal and edition |
+
+**FIPS 140-3** is the US/Canada standard for crypto modules, with security **levels 1 to 4** (Level 3 adds strong tamper response and identity-based authentication). NIST's CMVP says FIPS 140-2 certificates move to the **historical list after 21 September 2026**: existing systems may keep using them, new ones should pick FIPS 140-3 modules. Check the CMVP list for the module you buy.
+
+Payment HSMs (for PIN blocks and card keys) also follow PCI PTS HSM rules; that is beyond a typical developer's job.
+
+## Key rotation
+
+| Question | Answer |
+|---|---|
+| Why rotate? | Limit how much data one key protects, and limit damage when a key leaks. NIST SP 800-57 calls this the **cryptoperiod** |
+| How often? | Your policy decides (often yearly for KEKs, or after a set amount of data). PCI DSS 3.6/3.7 require you to **define** cryptoperiods and procedures. Check the standard for the exact wording |
+| What changes? | New writes use the new version. Old data keeps working until you rewrap it |
+| After a leak? | Rotate **now**, rewrap everything, then disable the old version. Treat data under the leaked key as exposed |
+
+## PostgreSQL pgcrypto vs app-level encryption
+
+`pgcrypto` encrypts inside the database. It works, but the key has to reach the database. Proved on PostgreSQL 18.7 with `log_statement=all`:
+
+```sql
+CREATE EXTENSION pgcrypto;
+INSERT INTO customer VALUES (42, pgp_sym_encrypt('N123456789', 'demo-key-123'));
+SELECT pgp_sym_decrypt(national_id, 'demo-key-123') FROM customer;   -- N123456789
+```
+
+```text
+LOG:  statement: INSERT INTO customer VALUES (42, pgp_sym_encrypt('N123456789', 'demo-key-123'))
+```
+
+The server log now holds **both the key and the plain value**. The same text can show up in `pg_stat_statements`, `pg_stat_activity` and slow-query logs.
+
+| | pgcrypto | App-level (DEK/KEK) |
+|---|---|---|
+| Key exposure | Key in SQL, logs, DBA's view | Key stays in the app and KMS |
+| Protects from a DBA | No | Yes |
+| Search and index | Possible on decrypted values (slow) | Only exact match, with a keyed hash (blind index) column |
+| Effort | Low | Medium: a library, KMS calls, a rotation job |
+
+Use pgcrypto for low-risk data or `crypt()` password hashing in legacy systems. For IDs, account numbers and anything regulated, encrypt in the app.
+
+## Tokenization of card numbers
+
+Encryption keeps the PAN in your database, so the database stays in **PCI DSS scope** (PCI DSS 3.5.1 lists strong cryptography as one way to make PAN unreadable, with key management under 3.6 and 3.7). Tokenization takes it out:
+
+1. The card form posts the PAN **directly** to the payment provider (hosted field or iframe).
+2. The provider returns a token such as `tok_4f9c...` plus the last four digits.
+3. MiniBank stores only the token and `•••• 1111`. To charge again, it sends the token.
+
+Your servers then never see a PAN. What this means for scope and for payment pages is in [PCI DSS for developers](/docs/security/pci-dss-for-developers).
+
+## When you DON'T need this
+Data that is public, or already tokenized, gains nothing from field encryption. Don't encrypt columns you must sort or range-search by; reduce what you store instead.
+
+## Gotchas
+- **Key next to the data.** A key in `application.yml` in the same repo as the schema is not encryption, it's obfuscation. Load it from a KMS or [a secret manager](/docs/security/secrets-management).
+- **Logging the plaintext.** Encrypting the column but logging the request body undoes everything.
+- **Losing the key loses the data.** Back up KMS keys (or keep them non-deletable), and test a restore that includes decrypting.
+- **IV reuse.** A counter that resets on restart, or a fixed IV, breaks GCM's confidentiality and integrity.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Encryption at rest means stored data is useless without a key. I use envelope encryption: each record gets its own data key, AES-256-GCM in the app, and that data key is wrapped by a key-encryption key that never leaves the KMS or HSM. That keeps DBAs and backups out and makes rotation cheap: a new KEK version only re-wraps the data keys. For card numbers I go further and tokenize at the payment provider, so the PAN never enters our systems. The cost is a KMS dependency and no range queries on encrypted fields."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "We use HTTPS and the disk is encrypted." | "TLS covers transit, disk encryption covers stolen drives. For a DBA or a dump I need app-level encryption with the key in a KMS." |
+| "We encrypt with AES." | "AES-256-GCM, a new random 12-byte IV per message, AAD bound to the record id, so tampering and copy-paste fail." |
+| "We change the key every year." | "We rotate the KEK, rewrap DEKs in a job, then raise the minimum decryption version. Data doesn't need re-encrypting." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Why not encrypt everything with the KMS directly? | KMS calls are slow, rate-limited and size-limited (often a few KB). Envelope encryption sends only the small DEK. |
+| How do you search an encrypted email column? | Add a blind index: an HMAC of the normalised value, with a separate key. Exact match only. |
+| What does an HSM give you over a KMS? | Keys that can't leave certified hardware, for root keys and payment keys. Many KMSs use HSMs underneath. |
+| Encrypt or tokenize PANs? | Tokenize when you can; encrypted PANs keep your systems in PCI scope. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A wallet service stores customers' national IDs. Today it uses `pgp_sym_encrypt(id, 'Wallet2024!')`; the key is in `application.yml`. An auditor asks: who can read the IDs, how do you rotate the key, and what happens if a backup leaks? Redesign it.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Who can read now:** anyone with the repo, anyone with SQL access (the key is in every query), and anyone reading database logs. A leaked backup plus the repo exposes everything.
+2. **Redesign:** encrypt in the app with AES-256-GCM and a per-record DEK; wrap DEKs with a KEK in a KMS (or Vault transit). Bind AAD to `customer_id`. Store `ciphertext` and `wrapped_dek`. Load KMS credentials from the platform's identity, not a file.
+3. **Rotation:** rotate the KEK on a schedule; a background job rewraps DEKs; then disable the old version. Rotate the leaked `Wallet2024!` key **now** by re-encrypting every row once.
+4. **Backup leak:** the backup holds ciphertext and wrapped DEKs only. Without KMS access it is unreadable.
+5. **Search:** add an HMAC blind-index column for exact-match lookups.
+
+**Say it:** "The key was in the repo and in every SQL statement, so it protected nothing. I moved encryption into the app with envelope encryption, the root key in a KMS, and a rewrap job for rotation, so a stolen backup is just ciphertext."
+
+</details>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "You rotate the KEK in an envelope encryption design. What must you re-encrypt?",
+    options: [
+      { label: "Only the wrapped DEKs", description: "The data was encrypted with the DEKs, which don't change; only their wrapping does.", correct: true },
+      { label: "Every row of data", description: "That would be needed only if the DEKs themselves were exposed." },
+      { label: "Nothing; rotation is automatic", description: "New writes use the new version, but old wrapped DEKs stay under the old KEK until rewrapped." }
+    ]
+  },
+  {
+    question: "A DBA can run any SQL. Which protection stops them reading national IDs?",
+    options: [
+      { label: "App-level encryption with the key in a KMS", description: "The database only ever sees ciphertext and wrapped keys.", correct: true },
+      { label: "Encrypted disks", description: "The database process reads decrypted pages, so SQL returns plain values." },
+      { label: "pgcrypto with the key in the query", description: "The key passes through the database and its logs, where the DBA can see it." }
+    ]
+  },
+  {
+    question: "What does AEADBadTagException in AES-GCM tell you?",
+    options: [
+      { label: "The ciphertext, IV, tag or AAD doesn't match: tampered or wrong context", description: "GCM checks integrity before returning any plaintext.", correct: true },
+      { label: "The key is too short", description: "A wrong key size fails at init with InvalidKeyException." },
+      { label: "The IV was reused", description: "GCM can't detect IV reuse; that's why you must prevent it yourself." }
+    ]
+  },
+  {
+    question: "Earlier topic: where should a service get the credentials it uses to call the KMS?",
+    options: [
+      { label: "From its workload identity (Kubernetes service account, cloud IAM role), short-lived", description: "No long-lived secret to leak; see Vault secrets and secrets management.", correct: true },
+      { label: "From application.yml in the repo", description: "Anyone with the repo could then decrypt everything." },
+      { label: "Hard-coded in the Docker image", description: "Images are copied to registries and laptops; the secret spreads with them." }
+    ]
+  }
+]} />
+
+## Sources
+- [NIST SP 800-57 Part 1 Rev. 5](https://csrc.nist.gov/pubs/sp/800/57/pt1/r5/final): key types, cryptoperiods
+- [NIST SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final): GCM and IV uniqueness
+- [NIST CMVP](https://csrc.nist.gov/projects/cryptographic-module-validation-program): FIPS 140-3, and the FIPS 140-2 sunset on 21 September 2026 (checked 2026-12-17)
+- [OWASP Cryptographic Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html)
+- [Vault transit secrets engine](https://developer.hashicorp.com/vault/docs/secrets/transit)
+- [PostgreSQL: pgcrypto](https://www.postgresql.org/docs/current/pgcrypto.html)
+- [PCI DSS v4.0.1](https://www.pcisecuritystandards.org/document_library/), requirements 3.5–3.7

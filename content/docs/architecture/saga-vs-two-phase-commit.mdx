@@ -1,0 +1,316 @@
+---
+title: "Saga vs two-phase commit"
+description: "How to keep a money movement correct across two services: two-phase commit and why it is rare, sagas with compensations, and orchestration vs choreography."
+updated: "2026-12-17"
+verified: "2026-12-17"
+kind: concept
+type: explanation
+level: intermediate
+tags: [architecture, distributed-systems, saga, transactions, banking, interview]
+tested_with:
+  java: "25 (compiled only, not run)"
+cards:
+  - q: "Why does two-phase commit block when the coordinator crashes?"
+    a: "A participant that voted yes must wait for the decision. Until the coordinator returns, it holds its locks and can neither commit nor roll back."
+  - q: "What is a compensating transaction?"
+    a: "A new local transaction that semantically undoes an earlier committed step, for example releasing a hold or posting a reversal entry. It never deletes history."
+  - q: "Orchestration vs choreography?"
+    a: "Orchestration: one orchestrator tells each service what to do next and stores the saga state. Choreography: each service reacts to the previous service's event; there is no central coordinator."
+  - q: "Why does a saga need holds or PENDING states?"
+    a: "A saga has no isolation: other requests see the results of steps before the saga ends. A semantic lock such as a hold stops them from spending money that may still be compensated."
+related:
+  - architecture/event-driven-outbox
+  - architecture/design-a-payment-system
+  - architecture/monolith-vs-microservices
+  - banking/payment-states-and-timeouts
+  - architecture/transactions-isolation
+sources:
+  - title: "Garcia-Molina and Salem (1987): Sagas, ACM SIGMOD"
+    url: https://doi.org/10.1145/38713.38742
+  - title: "microservices.io: Saga"
+    url: https://microservices.io/patterns/data/saga.html
+  - title: "PostgreSQL docs: PREPARE TRANSACTION"
+    url: https://www.postgresql.org/docs/current/sql-prepare-transaction.html
+  - title: "Martin Fowler: Patterns of Distributed Systems, Two-Phase Commit"
+    url: https://martinfowler.com/articles/patterns-of-distributed-systems/two-phase-commit.html
+---
+
+## TL;DR
+**Two-phase commit (2PC)** makes several databases commit together, but it **blocks** if the coordinator fails, and HTTP services can't join it.
+A **saga** runs one local transaction per service and undoes earlier steps with **compensations**. It is eventually consistent, so add **holds**.
+Across services, use a saga. Inside one database, use one transaction.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Two-phase commit (2PC)** | An atomic commit protocol in which a coordinator first asks every participant to prepare, then tells all to commit or all to abort, so that a transaction over several resources commits everywhere or nowhere | Fowler, *Two-Phase Commit*; PostgreSQL `PREPARE TRANSACTION` |
+| **Saga** | A sequence of local transactions, each with a compensating transaction, so that a business process across services ends fully done or semantically undone without a distributed lock | Garcia-Molina and Salem (1987); microservices.io |
+| **Compensating transaction** | A new local transaction that reverses the business effect of an earlier committed step, so that the saga can back out after a later step fails | microservices.io, *Saga* |
+| **Orchestration** | A saga style in which one orchestrator sends each step as a command and stores the saga state, so that the flow is in one place | microservices.io, *Saga* |
+| **Choreography** | A saga style in which each service reacts to the previous service's event, so that no central coordinator is needed | microservices.io, *Saga* |
+| **Pivot step** | The step after which the saga can no longer go back, only forward, so that every later step must be retried until it succeeds | Richardson, *Microservices Patterns* (2018), ch. 4 |
+
+Not the same as: a **rollback**. A rollback erases uncommitted changes; a compensation is a new committed change, and both entries stay in the ledger.
+
+## Example first: savings to wallet
+A customer moves $100 from a **savings account** (Core Banking service, its own database) to their **e-wallet** (Wallet service, another database). There is no single transaction around both.
+
+What can go wrong: Core debits $100, then the Wallet call times out. Was the wallet credited? If you debit again, or never credit, the customer loses money.
+
+### Option A: two-phase commit
+
+| Phase | Coordinator | Each participant |
+|---|---|---|
+| 1. Prepare | "Can you commit?" | Writes the change durably, keeps the locks, votes yes or no |
+| 2. Commit | "All said yes: commit" (or "abort") | Commits or rolls back, then releases the locks |
+
+PostgreSQL has the building block: `PREPARE TRANSACTION 'id'`, then `COMMIT PREPARED 'id'`. Its docs say the command is meant for an external transaction manager, not for applications, and `max_prepared_transactions` is 0 by default, so it is off.
+
+Why 2PC is rare between services:
+
+| Problem | What happens in the bank |
+|---|---|
+| **Blocking** | Coordinator crashes after "prepare": both accounts stay locked until it comes back |
+| **No HTTP participant** | A REST API, a payment hub or most brokers can't "prepare" |
+| **Latency and locks** | Locks are held over two network round trips, on every transfer |
+| **Availability** | Every participant must be up: one slow service stops all of them |
+
+2PC still fits **inside** one vendor's stack (for example, several databases under one XA transaction manager) when the systems are close, few and reliable.
+
+### Option B: a saga
+
+| Step | Service | Local transaction | Compensation |
+|---|---|---|---|
+| 1 | Core Banking | Place a $100 **hold** on savings | Release the hold |
+| 2 | Wallet | Credit the wallet $100 (**pivot**) | None after this point: go forward |
+| 3 | Core Banking | **Capture** the hold: post the debit entries | Retried until it succeeds |
+
+If step 2 is refused (wallet blocked), the orchestrator runs the compensation of step 1: release the hold. Money never left savings. If step 2 **times out**, the outcome is unknown: ask the wallet for the status with the same saga id before deciding ([payment states and timeouts](/docs/banking/payment-states-and-timeouts)).
+
+**Order matters** (Richardson calls these compensatable, pivot and retriable steps): compensatable steps first, then the pivot, then steps that only need retries. A hold first means nothing visible to the customer has to be undone.
+
+## ▶ Flow: watch it work
+<Flow
+  id="arch-saga-transfer"
+  title="Savings to wallet as an orchestrated saga"
+  variants={[
+    {
+      id: 'ok',
+      label: 'Success',
+      nodes: [
+        { id: 'orch', label: 'Orchestrator', subtitle: 'Saga state', icon: 'service', category: 'service', rank: 0, order: 0 },
+        { id: 'core', label: 'Core Banking', subtitle: 'Savings', icon: 'db', category: 'data', rank: 1, order: 0 },
+        { id: 'wallet', label: 'Wallet service', subtitle: 'E-wallet', icon: 'db', category: 'data', rank: 1, order: 1 },
+      ],
+      steps: [
+        { edge: 'orch->core', title: '1. Hold $100', text: 'Local transaction in Core: available balance drops, nothing is posted yet.', label: 'hold' },
+        { edge: 'orch->wallet', title: '2. Credit wallet', text: 'The pivot. The wallet dedupes by saga id.', label: 'credit' },
+        { edge: 'wallet->orch', title: 'Credited', text: 'The saga can only go forward now.', kind: 'response', label: 'ok' },
+        { edge: 'orch->core', title: '3. Capture hold', text: 'Post the debit entries. Retried until it succeeds.', label: 'capture' },
+      ],
+    },
+    {
+      id: 'comp',
+      label: 'Compensate',
+      nodes: [
+        { id: 'orch', label: 'Orchestrator', subtitle: 'Saga state', icon: 'service', category: 'service', rank: 0, order: 0 },
+        { id: 'core', label: 'Core Banking', subtitle: 'Savings', icon: 'db', category: 'data', rank: 1, order: 0 },
+        { id: 'wallet', label: 'Wallet service', subtitle: 'E-wallet', icon: 'db', category: 'data', rank: 1, order: 1 },
+      ],
+      steps: [
+        { edge: 'orch->core', title: '1. Hold $100', text: 'Same start: a hold, committed in Core.', label: 'hold' },
+        { edge: 'orch->wallet', title: '2. Credit wallet', text: 'The wallet is blocked by compliance.', label: 'credit' },
+        { edge: 'wallet->orch', title: 'Refused', text: 'A definite no, not a timeout.', kind: 'error', label: 'refused' },
+        { edge: 'orch->core', title: 'Compensate step 1', text: 'Release the hold: a new committed change. Savings is whole again.', kind: 'error', label: 'release' },
+      ],
+    },
+  ]}
+/>
+
+## Orchestration vs choreography
+
+| | Orchestration | Choreography |
+|---|---|---|
+| Who decides the next step | The orchestrator (commands) | Each service, on events |
+| Where the saga state lives | One table in the orchestrator | Spread over services |
+| Easy to see the flow | Yes: one class, one state machine | No: follow the events |
+| Coupling | Orchestrator knows every service | Services know only events |
+| Good for | Money flows with 3+ steps, audits | 2–3 steps, simple reactions |
+
+For a bank, **orchestration** is the usual default: auditors and on-call engineers can read one state table. Either way, every step publishes through an [outbox](/docs/architecture/event-driven-outbox), and every receiver is idempotent.
+
+## The saga's missing "I"
+A saga is atomic in the end (all or compensated), but it has **no isolation**: other requests see step 1 before step 3. Countermeasures from Richardson, *Microservices Patterns*, ch. 4:
+
+| Countermeasure | Bank example |
+|---|---|
+| Semantic lock | The hold, or a `PENDING` status that other flows respect |
+| Commutative updates | Ledger entries are appended, so order doesn't change the sum |
+| Reread value | Check the balance again before the capture |
+
+Isolation levels inside one database are in [transactions and isolation](/docs/architecture/transactions-isolation).
+
+## Code
+A small orchestrator. Each step and its state change is saved before the next call, so a restart continues from the last saved state (compiled, not run).
+
+```java
+import java.util.UUID;
+
+interface CoreBanking {
+    void hold(UUID sagaId, String account, long cents);
+
+    void releaseHold(UUID sagaId);
+
+    void captureHold(UUID sagaId);
+}
+
+interface Wallet {
+    enum Result { CREDITED, REFUSED, UNKNOWN }
+
+    // The wallet dedupes by sagaId, so a retry never credits twice.
+    Result credit(UUID sagaId, String walletId, long cents);
+}
+
+interface SagaLog {
+    enum State { STARTED, HELD, CREDITED, DONE, COMPENSATED, NEEDS_CHECK }
+
+    void save(UUID sagaId, State state);
+}
+
+final class SavingsToWalletSaga {
+    private final CoreBanking core;
+    private final Wallet wallet;
+    private final SagaLog log;
+
+    SavingsToWalletSaga(CoreBanking core, Wallet wallet, SagaLog log) {
+        this.core = core;
+        this.wallet = wallet;
+        this.log = log;
+    }
+
+    SagaLog.State run(UUID sagaId, String account, String walletId, long cents) {
+        log.save(sagaId, SagaLog.State.STARTED);
+        core.hold(sagaId, account, cents);
+        log.save(sagaId, SagaLog.State.HELD);
+
+        switch (wallet.credit(sagaId, walletId, cents)) {
+            case REFUSED -> {
+                core.releaseHold(sagaId);
+                log.save(sagaId, SagaLog.State.COMPENSATED);
+                return SagaLog.State.COMPENSATED;
+            }
+            case UNKNOWN -> {
+                // Keep the hold: a status check decides, never a blind retry or release.
+                log.save(sagaId, SagaLog.State.NEEDS_CHECK);
+                return SagaLog.State.NEEDS_CHECK;
+            }
+            case CREDITED -> log.save(sagaId, SagaLog.State.CREDITED);
+        }
+
+        core.captureHold(sagaId);
+        log.save(sagaId, SagaLog.State.DONE);
+        return SagaLog.State.DONE;
+    }
+}
+```
+
+In production the orchestrator sends each command through an outbox and is resumed by a job that reads unfinished sagas. Frameworks such as Eventuate Tram or Temporal store this state for you; check their current versions before you choose one.
+
+## When you DON'T need this
+If both accounts live in one database, a saga is pure cost: use one transaction ([safe money transfer](/docs/banking/safe-money-transfer)). Often the better fix is to not split the data across services at all ([monolith vs microservices](/docs/architecture/monolith-vs-microservices)).
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "No locks held across services, so one slow service doesn't freeze the others.",
+    "Works with HTTP APIs, brokers and partners that can't do 2PC.",
+    "Every step and compensation is an auditable ledger change.",
+  ]}
+  cons={[
+    "Eventually consistent: others can see the middle of the saga.",
+    "Each step needs a compensation, idempotency and tests for each failure.",
+    "Timeouts give UNKNOWN outcomes that need status checks.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'Event-driven outbox', href: '/docs/architecture/event-driven-outbox', summary: 'How each saga step sends its message reliably.' },
+    { name: 'Design a payment system', href: '/docs/architecture/design-a-payment-system', summary: 'An interbank transfer as a saga with a hold.' },
+    { name: 'Payment states and timeouts', href: '/docs/banking/payment-states-and-timeouts', summary: 'What to do when a step times out.' },
+  ]}
+/>
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A saga is a sequence of local transactions, one per service, where each step has a compensating transaction that undoes its business effect. I use it because across services there is no shared transaction, and two-phase commit blocks when the coordinator fails and can't include HTTP partners. For savings to wallet, I hold the money in Core, credit the wallet, then capture the hold; if the wallet refuses, I release the hold. The trade-off is no isolation and more failure cases, so I use holds, idempotent steps and an orchestrator with a state table."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Use a distributed transaction." | "2PC blocks on coordinator failure and HTTP services can't prepare; I use a saga." |
+| "If step 2 fails, roll back step 1." | "Step 1 is committed. I run a compensation, a new entry, and only on a definite failure, not a timeout." |
+| "Choreography is more modern." | "For money I prefer orchestration: one state table to audit and resume." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| What if a compensation fails? | Retry it; it must be idempotent. After N tries, alert and park the saga for a person. |
+| How do you resume after a crash? | The orchestrator saves state before each call; a job picks up unfinished sagas. |
+| Is Kafka's exactly-once a replacement? | No. It covers Kafka-to-Kafka writes, not the database or HTTP calls in each step. |
+| Where is 2PC still used? | XA between databases or queues under one transaction manager, inside one data centre. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A loan disbursement saga: (1) Loans marks the loan `DISBURSING`, (2) Core credits the customer's account, (3) Notifications sends an SMS. A developer adds "compensate step 2 by deleting the credit row" and runs step 3 first "so the customer knows quickly".
+
+1. What is wrong with each choice?
+2. Give the correct step order and compensations.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Deleting a ledger row** destroys history; a compensation must post a **reversal entry**. **SMS first** tells the customer about money that may never arrive, and an SMS can't be compensated.
+2. Order: (1) `DISBURSING`, compensation: mark `CANCELLED`. (2) Credit the account: the pivot. (3) Mark the loan `ACTIVE`, then send the SMS: both only retried, never compensated.
+
+**Say it:** "Compensations are new entries, never deletes. Steps that can't be undone, like an SMS, go after the pivot, so they only need retries."
+
+</details>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "The 2PC coordinator crashes after all participants voted yes. What happens?",
+    options: [
+      { label: "Participants stay prepared, holding locks, until the coordinator returns", description: "They promised to commit if told, so they can't decide alone.", correct: true },
+      { label: "Each participant commits after a timeout", description: "That could break atomicity if the coordinator had decided to abort." },
+      { label: "Each participant rolls back after a timeout", description: "Same problem: another participant may already have committed." }
+    ]
+  },
+  {
+    question: "Step 2 of a saga (credit wallet) times out. What does the orchestrator do?",
+    options: [
+      { label: "Keep the hold and check the wallet's status with the same saga id", description: "A timeout is UNKNOWN; compensating could lose the customer's money.", correct: true },
+      { label: "Release the hold at once", description: "If the wallet did credit, the bank paid out without debiting." },
+      { label: "Send the credit again with a new id", description: "A new id defeats deduplication and can credit twice." }
+    ]
+  },
+  {
+    question: "Earlier topic (outbox): how does each saga step send its command reliably?",
+    options: [
+      { label: "Write the state change and an outbox row in one local transaction", description: "The relay sends the command only if the step committed.", correct: true },
+      { label: "Call the next service inside the @Transactional method", description: "The call can succeed while the local transaction rolls back." },
+      { label: "Use @TransactionalEventListener(AFTER_COMMIT)", description: "In memory: a crash after commit loses the command." }
+    ]
+  }
+]} />
+
+## Sources
+- [Garcia-Molina and Salem (1987): Sagas](https://doi.org/10.1145/38713.38742)
+- [microservices.io: Saga](https://microservices.io/patterns/data/saga.html)
+- [PostgreSQL docs: PREPARE TRANSACTION](https://www.postgresql.org/docs/current/sql-prepare-transaction.html)
+- [Martin Fowler: Two-Phase Commit](https://martinfowler.com/articles/patterns-of-distributed-systems/two-phase-commit.html)

@@ -1,0 +1,292 @@
+---
+title: "Sharding, consistent hashing and replication lag"
+description: "Spread data over servers with a shard key, move fewer keys with consistent hashing, and handle replica lag with read-your-writes and monotonic reads."
+updated: "2026-12-17"
+verified: "2026-12-17"
+kind: concept
+type: explanation
+level: intermediate
+tags: [architecture, database, sharding, replication, postgresql, interview]
+tested_with:
+  java: "25 (compiled only, not run)"
+  spring-boot: "4.2.0"
+cards:
+  - q: "Sharding vs replication?"
+    a: "Sharding splits different data over servers so that writes and storage scale. Replication copies the same data to several servers so that reads scale and a failure loses nothing."
+  - q: "Why does hash(key) mod N hurt when you add a server?"
+    a: "Most keys change server. Going from 4 to 5 servers moves about 4 in 5 keys; consistent hashing moves only about 1 in 5."
+  - q: "What is replication lag, and what bug does it cause?"
+    a: "The delay before a replica shows a write committed on the primary. A user who reads from a replica right after writing doesn't see their own change."
+  - q: "How do you give read-your-writes with PostgreSQL replicas?"
+    a: "Read from the primary for a short time after a write, or remember the commit's WAL position and use a replica only once pg_last_wal_replay_lsn() has passed it."
+related:
+  - architecture/database-partitioning
+  - architecture/cap-pacelc-consistency
+  - architecture/saga-vs-two-phase-commit
+  - architecture/design-a-payment-system
+sources:
+  - title: "PostgreSQL docs: High availability, load balancing and replication"
+    url: https://www.postgresql.org/docs/current/high-availability.html
+  - title: "PostgreSQL docs: Backup control and WAL functions (pg_last_wal_replay_lsn)"
+    url: https://www.postgresql.org/docs/current/functions-admin.html
+  - title: "Karger et al. (1997): Consistent hashing and random trees, ACM STOC"
+    url: https://doi.org/10.1145/258533.258660
+  - title: "Kleppmann, Designing Data-Intensive Applications, 2nd ed. (2026): replication and sharding chapters"
+    url: https://dataintensive.net/
+  - title: "Jepsen: Consistency models (read your writes, monotonic reads)"
+    url: https://jepsen.io/consistency
+---
+
+## TL;DR
+**Replication** copies the same data (for reads and safety); **sharding** splits data over servers (for writes and size).
+Pick a **shard key** that keeps one transaction on one shard; use **consistent hashing** so adding a server moves few keys.
+Replicas **lag**: give **read-your-writes** by reading the primary after a write, or by waiting for the replica's WAL position.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Replication** | Keeping copies of the same data on several servers, so that reads can be spread and a failed server loses no data | PostgreSQL docs, High availability |
+| **Sharding** | Splitting data across several database servers by a shard key, so that storage and write load grow past one machine | Kleppmann, *DDIA* 2nd ed., sharding chapter |
+| **Shard key** | The column whose value decides which shard holds a row, so that the app can route each query to one shard | Kleppmann, *DDIA* 2nd ed. |
+| **Consistent hashing** | A hashing scheme that places servers and keys on one ring, so that adding or removing a server moves only the keys next to it | Karger et al. (1997) |
+| **Replication lag** | The delay between a commit on the primary and the same change being visible on a replica, so that replica reads can be stale | PostgreSQL docs, High availability |
+| **Monotonic reads** | A guarantee that a client never sees older data after it has seen newer data, so that a refresh never "goes back in time" | Jepsen, *Consistency models* |
+
+Not the same as: **PostgreSQL partitioning**, which splits a table inside **one** server. See [database partitioning](/docs/architecture/database-partitioning).
+
+## Example first: a bank that outgrew one primary
+A bank keeps 20 million accounts. Reads (statements, history) are 90% of traffic; writes are transfers.
+
+| Step | Pain | Fix | New problem |
+|---|---|---|---|
+| 1 | Statement queries slow the primary | Add **read replicas** | A customer pays, refreshes, and doesn't see the payment (lag) |
+| 2 | Ledger table is huge | **Partition** by month on the same server | None across servers |
+| 3 | Writes exceed one primary, after tuning | **Shard** by customer id | Transfers between customers on different shards |
+
+Most banks stop at step 1 or 2 for a long time. Sharding is the last step, not the first.
+
+## Replication
+
+| Mode | Commit waits for | Risk |
+|---|---|---|
+| Asynchronous (PostgreSQL streaming default) | Primary only | Failover can lose the last commits; replicas lag |
+| Synchronous (`synchronous_standby_names`) | Primary + chosen standbys | Every commit is slower; a missing standby stops commits |
+| Quorum (`ANY 1 (s1, s2)`) | Any 1 of the listed standbys | Balance of the two |
+
+Lag is normally small, but it grows with long queries on the replica, big batch writes, or network trouble. Design as if it can be seconds.
+
+### Bugs lag causes, and fixes
+
+| Bug | Guarantee missing | Fix |
+|---|---|---|
+| "I paid, but the payment isn't in my history" | Read-your-writes | Read the primary for a few seconds after this user's write, or wait for the WAL position |
+| History shows a payment, refresh hides it | Monotonic reads | Stick each user to one replica (hash user id) |
+| Balance on a replica used to approve a debit | Linearizable read | Never: money decisions read the primary with a lock |
+
+The models are defined in [CAP, PACELC and consistency](/docs/architecture/cap-pacelc-consistency).
+
+## Sharding
+
+### Choosing the shard key
+
+| Key | Good | Bad |
+|---|---|---|
+| Customer id | A customer's accounts, transfers and holds are on one shard | Transfers to another customer cross shards |
+| Account id | Even spread | One customer's accounts on several shards |
+| Date | Easy archiving | All of today's writes hit one shard (hot spot) |
+| Branch | Simple | Big branches become hot shards |
+
+A transfer between two shards can't be one local transaction. It becomes a [saga](/docs/architecture/saga-vs-two-phase-commit): hold on shard 1, credit on shard 2, capture the hold.
+
+### Range vs hash vs consistent hashing
+
+| Method | How | Adding a server |
+|---|---|---|
+| Range | Ids 1–1M on shard 1, 1M–2M on shard 2 | Split a range; risk of hot newest range |
+| `hash(key) mod N` | Even spread | With N → N+1, about N/(N+1) of keys move (4 → 5: about 80%) |
+| Consistent hashing | Servers and keys on a ring; a key goes to the next server clockwise | About 1/(N+1) of keys move (4 → 5: about 20%) |
+
+**Virtual nodes**: each server appears many times on the ring, so the spread is even and a removed server's keys go to many servers, not one. Many systems also use a fixed number of logical shards (for example 1,024) mapped to servers, and move whole logical shards.
+
+## ▶ Flow: watch it work
+<Flow
+  id="arch-read-your-writes"
+  title="Read-your-writes with a lagging replica"
+  nodes={[
+    { id: 'app', label: 'Mobile app', subtitle: 'Customer', icon: 'user', category: 'client', rank: 0, order: 0 },
+    { id: 'svc', label: 'Account service', subtitle: 'Read router', icon: 'service', category: 'service', rank: 1, order: 0 },
+    { id: 'primary', label: 'Primary', subtitle: 'All writes', icon: 'db', category: 'data', rank: 2, order: 0 },
+    { id: 'replica', label: 'Replica', subtitle: 'Async, lags', icon: 'db', category: 'data', rank: 3, order: 0 },
+  ]}
+  steps={[
+    { edge: 'app->svc', title: 'Pay $20', text: 'The customer sends a payment.', label: 'POST' },
+    { edge: 'svc->primary', title: 'Commit', text: 'The service saves the commit WAL position (LSN) in the session.', label: 'write' },
+    { edge: 'primary->replica', title: 'Streaming', text: 'The replica replays WAL a little later.', label: 'WAL' },
+    { edge: 'svc->replica', title: 'History read', text: 'Has the replica replayed past the saved LSN? If yes, read here.', label: 'check' },
+    { edge: 'svc->primary', title: 'Else primary', text: 'If not yet, read the primary. The customer always sees their payment.', label: 'fallback' },
+  ]}
+/>
+
+## Code
+A consistent-hash ring with virtual nodes, and a read router that gives read-your-writes (compiled, not run):
+
+```java
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+final class ShardRing {
+    private final TreeMap<Long, String> ring = new TreeMap<>();
+
+    ShardRing(List<String> shards, int virtualNodes) {
+        for (String shard : shards) {
+            for (int i = 0; i < virtualNodes; i++) {
+                ring.put(hash(shard + "#" + i), shard);
+            }
+        }
+    }
+
+    String shardFor(String customerId) {
+        Map.Entry<Long, String> next = ring.ceilingEntry(hash(customerId));
+        return next != null ? next.getValue() : ring.firstEntry().getValue();
+    }
+
+    private static long hash(String s) {
+        try {
+            byte[] d = MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8));
+            long h = 0;
+            for (int i = 0; i < 8; i++) {
+                h = (h << 8) | (d[i] & 0xff);
+            }
+            return h;
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}
+
+final class ReadRouter {
+    private final JdbcClient primary;
+    private final JdbcClient replica;
+
+    ReadRouter(JdbcClient primary, JdbcClient replica) {
+        this.primary = primary;
+        this.replica = replica;
+    }
+
+    // Call on the primary right after the user's write commits; keep the result in the session.
+    String commitPosition() {
+        return primary.sql("SELECT pg_current_wal_lsn()::text").query(String.class).single();
+    }
+
+    JdbcClient forRead(String lastWriteLsn) {
+        if (lastWriteLsn == null) {
+            return replica;
+        }
+        Boolean caughtUp = replica.sql("SELECT pg_last_wal_replay_lsn() >= ?::pg_lsn")
+                .param(lastWriteLsn)
+                .query(Boolean.class)
+                .single();
+        return Boolean.TRUE.equals(caughtUp) ? replica : primary;
+    }
+}
+```
+
+`pg_current_wal_lsn()` after the commit is at or past the commit's position, so "replica replayed past it" means the write is visible there.
+
+## When you DON'T need this
+One PostgreSQL primary with a replica or two serves a lot of banks. Before sharding, try: indexes, partitioning, read replicas, archiving, a bigger machine. Sharding adds cross-shard transactions, routing and rebalancing forever.
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "Replicas scale reads and survive a server loss.",
+    "Sharding scales writes and storage past one machine.",
+    "Consistent hashing keeps data movement small when servers change.",
+  ]}
+  cons={[
+    "Replica lag breaks read-your-writes unless you route reads carefully.",
+    "Cross-shard transfers need sagas; cross-shard queries need fan-out.",
+    "Resharding live data is one of the hardest operations in a database.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'Database partitioning', href: '/docs/architecture/database-partitioning', summary: 'Splitting a table inside one server first.' },
+    { name: 'CAP, PACELC and consistency', href: '/docs/architecture/cap-pacelc-consistency', summary: 'The consistency models behind replica reads.' },
+    { name: 'Saga vs two-phase commit', href: '/docs/architecture/saga-vs-two-phase-commit', summary: 'Transfers between shards.' },
+  ]}
+/>
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Replication copies the same data to scale reads and survive failures; sharding splits data by a shard key to scale writes. I'd shard a bank by customer id, so a customer's accounts and holds are on one shard, and use consistent hashing or fixed logical shards so adding a server moves few keys. Replicas lag, so after a customer pays I read from the primary, or from a replica only once it has replayed past the commit's WAL position. The cost: transfers between shards become sagas, so I only shard after replicas and partitioning are not enough."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Shard by `id mod N`." | "Mod N moves most keys when N changes; I use consistent hashing or logical shards." |
+| "Replicas are copies, so reads are correct." | "Async replicas lag; I give read-your-writes and never approve a debit from one." |
+| "Shard early for scale." | "Replicas, partitioning and tuning first; sharding makes every cross-customer transfer a saga." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| What about a hot customer (a big merchant)? | Their shard is hot whatever the hash. Split their data by sub-key or give them a dedicated shard. |
+| How do you report across shards? | Stream changes to a warehouse, or fan out queries and merge; don't join across shards online. |
+| What is failover data loss? | With async replication, commits the replica hadn't received are lost when it is promoted. |
+| What are virtual nodes for? | Even spread, and a failed server's keys spread over many servers. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A wallet app shards by `account_id mod 4`. They add a fifth shard and copy data overnight. Next day: (1) many accounts "not found", (2) a customer sees a top-up, refreshes, and it disappears, (3) a transfer between two customers is debited but not credited after a crash.
+
+Explain each, and fix it.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Mod N moved most keys** (about 80% from 4 to 5 shards), and routing changed before all data moved. Use consistent hashing or logical shards, and move data shard by shard with routing switched per logical shard.
+2. **Monotonic reads**: the first read went to an up-to-date replica, the refresh to a lagging one. Stick a user to one replica, or read the primary after their writes.
+3. **Cross-shard transfer as two local transactions** with no saga. Hold on shard A, credit on shard B, capture the hold, with the state saved and idempotent steps; or shard by customer so most transfers stay local.
+
+**Say it:** "Mod-N sharding moved most keys, the refresh hit a lagging replica, and a cross-shard transfer had no saga. I'd use logical shards, sticky replica reads, and a hold-credit-capture saga."
+
+</details>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "You go from 4 to 5 servers. About what share of keys move with hash mod N, and with consistent hashing?",
+    options: [
+      { label: "About 80% with mod N, about 20% with consistent hashing", description: "Mod N remaps almost everything; the ring moves only keys next to the new server.", correct: true },
+      { label: "About 20% with both", description: "Mod N changes the result for most keys." },
+      { label: "None with both, because hashes are stable", description: "The hash is stable; the mapping to servers is what changes." }
+    ]
+  },
+  {
+    question: "A customer doesn't see their own payment right after paying. Which fix is correct?",
+    options: [
+      { label: "Read from the primary (or a caught-up replica) right after this user's write", description: "That gives read-your-writes.", correct: true },
+      { label: "Add more replicas", description: "More replicas don't make any one of them less stale." },
+      { label: "Shard the database", description: "Sharding scales writes; it doesn't fix replica lag." }
+    ]
+  },
+  {
+    question: "Earlier topic (partitioning): you need to drop 7-year-old ledger data quickly on ONE server. What do you use?",
+    options: [
+      { label: "PostgreSQL range partitioning by month, then drop old partitions", description: "Partitioning works inside one server; no sharding needed.", correct: true },
+      { label: "Shard by date", description: "Sharding spreads over servers and makes today's shard hot." },
+      { label: "A read replica", description: "A replica copies all data; it doesn't help deletion." }
+    ]
+  }
+]} />

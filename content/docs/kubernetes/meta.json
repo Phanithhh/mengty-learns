@@ -7,6 +7,7 @@
     "pods-deployments",
     "probes",
     "requests-limits-oom",
+    "troubleshooting-drills",
     "configmaps-secrets",
     "helm-basics",
     "kubectl-cheatsheet"

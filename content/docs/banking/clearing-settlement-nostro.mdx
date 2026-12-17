@@ -1,0 +1,291 @@
+---
+title: "Clearing, settlement, nostro and suspense accounts"
+description: Clearing vs settlement, net vs gross (RTGS), nostro and vostro accounts, suspense accounts, and how breaks show up when you reconcile a nostro statement.
+updated: "2026-12-17"
+verified: "2026-12-17"
+kind: concept
+type: explanation
+level: intermediate
+tags: [banking, payments, settlement, reconciliation, cambodia, interview]
+tested_with:
+  postgresql: "18.7 (postgres:18-alpine)"
+cards:
+  - q: "Gross vs net settlement in one line each?"
+    a: "Gross settles every payment on its own (RTGS: one by one, in real time). Net offsets payments first and settles only each bank's net position, later."
+  - q: "What is a nostro account?"
+    a: "Our account at another bank, usually in a foreign currency. The other bank calls the same account a vostro (your account with us)."
+  - q: "Money arrives on the nostro with no reference we recognise. Where do we post it?"
+    a: "To a suspense account, not to a guessed customer. Someone investigates, then moves it to the right account with a reviewed posting."
+  - q: "Our nostro books say -300.00, the statement says -310.00. What is the usual cause?"
+    a: "A fee the correspondent took. It is an amount break: report it, then book the fee; never edit the original entry."
+  - q: "Why does net settlement need less money than gross?"
+    a: "Payments in both directions cancel out, so each bank only funds its net debit, not every outgoing payment."
+related:
+  - banking/how-a-bank-system-fits-together
+  - banking/reconciliation
+  - banking/double-entry-ledger
+  - banking/khqr-and-bakong-overview
+  - banking/payment-states-and-timeouts
+sources:
+  - title: "BIS CPMI glossary (clearing, settlement, netting, RTGS)"
+    url: https://www.bis.org/cpmi/publ/d00b.htm
+  - title: "BIS CPMI: Correspondent banking (2016)"
+    url: https://www.bis.org/cpmi/publ/d147.htm
+  - title: "ISO 20022 message catalogue (camt.053 statement)"
+    url: https://www.iso20022.org/iso-20022-message-definitions
+  - title: "Bakong, National Bank of Cambodia (checked 2026-12-17)"
+    url: https://bakong.nbc.gov.kh/
+  - title: "National Bank of Cambodia (payment system pages; checked 2026-12-17)"
+    url: https://www.nbc.gov.kh/
+  - title: "PostgreSQL docs: Joined tables (FULL OUTER JOIN)"
+    url: https://www.postgresql.org/docs/current/queries-table-expressions.html
+---
+
+## TL;DR
+**Clearing** exchanges and checks payment instructions; **settlement** moves the money between banks and makes the payment final. Gross = one by one, net = offset first.
+A **nostro** is our account at another bank; we reconcile its statement against our books every day.
+Money we can't match goes to a **suspense** account, and every difference is a **break** that a person investigates.
+
+<YouWillLearn items={[
+  "Net vs gross settlement with numbers",
+  "Nostro, vostro and suspense accounts as postings",
+  "A tested SQL query that finds the three kinds of break",
+  "What we know (and don't) about Cambodia's FAST, RFT and Bakong",
+]} />
+
+The short version of clearing vs settlement is in [how a bank system fits together](/docs/banking/how-a-bank-system-fits-together#clearing-vs-settlement). This page goes one level deeper.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Clearing** | A process that transmits, reconciles and sometimes confirms payment orders before settlement, so that banks agree what each one owes | CPMI glossary |
+| **Settlement** | A transfer of funds that discharges an obligation between institutions, so that the payment becomes final | CPMI glossary |
+| **Netting** | An agreed offsetting of obligations, so that many payments become one net amount per bank | CPMI glossary |
+| **RTGS** | A settlement system that settles each payment on its own, in real time, so that a payment is final at once | CPMI glossary |
+| **Deferred net settlement (DNS)** | A settlement system that settles net positions at set times, so that banks need less money in their settlement accounts | CPMI glossary |
+| **Nostro / vostro account** | A bank account one bank holds at another bank ("ours with you" / "yours with us"), so that it can pay and receive in that bank's currency or country | Industry usage; CPMI *Correspondent banking* |
+| **Suspense account** | A ledger account that holds items not yet identified or matched, so that money is recorded at once but not credited to a guessed customer | Industry usage |
+| **Break** | A difference between two records of the same money with no known cause yet | [Reconciliation](/docs/banking/reconciliation) |
+
+Not the same as: **clearing** is about information; only **settlement** moves money. A "cleared" payment can still fail to settle.
+
+## Example first: three banks, one afternoon
+
+Four payments between Bank A, Bank B and Bank C (USD):
+
+| Payment | Amount |
+|---|---|
+| A pays B | 100.00 |
+| B pays A | 70.00 |
+| A pays C | 50.00 |
+| C pays B | 30.00 |
+
+**Gross** (RTGS): four settlements, 250.00 moves. Bank A may need up to 150.00 ready, because its two payments settle one by one.
+
+**Net**: add up what each bank pays and receives.
+
+| Bank | Pays | Receives | Net position |
+|---|---|---|---|
+| A | 150.00 | 70.00 | **-80.00** (pays) |
+| B | 70.00 | 130.00 | **+60.00** |
+| C | 30.00 | 50.00 | **+20.00** |
+
+The net positions add to zero. Only A pays 80.00, once. That is the trade: net needs far less money, but nothing is final until the settlement time, and if A can't pay, every payment in the batch is at risk. Gross needs more money but each payment is final at once.
+
+## Nostro, vostro and suspense as postings
+
+Bank A (in Phnom Penh) pays USD to a supplier abroad. It has no account at the foreign central bank, so it holds a USD account at a **correspondent bank**. Bank A calls it its **nostro**; the correspondent calls it a **vostro**.
+
+In Bank A's ledger the nostro is an **asset** (money we have at another bank). See [double-entry ledger](/docs/banking/double-entry-ledger).
+
+| Event | Debit | Credit |
+|---|---|---|
+| Customer pays 1,200.00 abroad | Customer account 1,200.00 | Nostro (correspondent) 1,200.00 |
+| 5,000.00 arrives, reference unknown | Nostro 5,000.00 | **Suspense** 5,000.00 |
+| Ops finds the owner (Sophea) | Suspense 5,000.00 | Sophea's account 5,000.00 |
+| Correspondent deducted a 10.00 fee | Fee expense 10.00 | Nostro 10.00 |
+
+Rules for a suspense account:
+- It should be **empty** most days. Every item has an owner, an age and a reason.
+- Clearing it is a normal posting, ideally under [maker-checker](/docs/banking/maker-checker). Never delete the suspense entry.
+- Old items are a risk signal: unknown money may belong to someone who is waiting for it.
+
+## How breaks show up in reconciliation
+
+Each morning Bank A loads the correspondent's statement (often ISO 20022 `camt.053`) and matches each line to its own nostro entries.
+
+| Break | Usual cause | What to do |
+|---|---|---|
+| **Only in our books** | Not settled yet (cut-off, value date), or the payment failed | Wait one cycle; if still missing, check the payment status |
+| **Only on the statement** | A fee, an incoming payment we didn't expect, or a return | Fee: book it. Unknown money: suspense |
+| **Amount differs** | Fee deducted from the payment, FX difference | Book the difference as its own entry |
+
+### Tested query (PostgreSQL 18.7)
+
+```sql
+-- nostro_entry(our_ref, value_date, amount): our books
+-- statement_line(stmt_ref, our_ref, value_date, amount): the correspondent's statement
+SELECT coalesce(n.our_ref, s.our_ref, s.stmt_ref) AS ref,
+       n.amount AS our_amount,
+       s.amount AS bank_amount,
+       CASE
+         WHEN s.stmt_ref IS NULL THEN 'ONLY_IN_OUR_BOOKS'
+         WHEN n.our_ref IS NULL THEN 'ONLY_ON_STATEMENT'
+         WHEN n.amount <> s.amount THEN 'AMOUNT_DIFFERS'
+       END AS break_type
+FROM nostro_entry n
+FULL OUTER JOIN statement_line s ON s.our_ref = n.our_ref
+WHERE s.stmt_ref IS NULL OR n.our_ref IS NULL OR n.amount <> s.amount
+ORDER BY ref;
+```
+
+With 4 entries on each side, the result was:
+
+| ref | our_amount | bank_amount | break_type |
+|---|---|---|---|
+| PAY-2 | -300.00 | -310.00 | AMOUNT_DIFFERS |
+| PAY-3 | -950.00 | | ONLY_IN_OUR_BOOKS |
+| S-04 | | -15.00 | ONLY_ON_STATEMENT |
+
+Our total was 2,550.00, the statement's 3,475.00, a difference of -925.00. The three breaks explain it exactly (+10.00 - 950.00 + 15.00). **Always check that the breaks add up to the total difference**: if they don't, your matching has a bug.
+
+Real matching is fuzzier (references get cut, one statement line can cover many payments), but start with exact keys and report the rest. Like every reconciliation job, this one **reports** and never fixes.
+
+## Cambodia: FAST, RFT and Bakong
+
+Checked on 2026-12-17. NBC's own PDF reports refused automated download, so treat this table as a starting point and confirm with NBC's documents or your bank's payments team.
+
+| System | What I could confirm | Confidence |
+|---|---|---|
+| **Bakong** | NBC's payment system, launched in 2020; KHQR runs on it ([KHQR and Bakong](/docs/banking/khqr-and-bakong-overview)) | Official (bakong.nbc.gov.kh) |
+| **FAST** ("Fast and Secure Transfer") | Interbank transfer in riel (KHR), real time for the customer, launched by NBC in 2016 | Search results quoting NBC reports and news; not read in an NBC document |
+| **RFT** | Member banks list "Retail Fund Transfer (RFT)" or "Real-Time Fund Transfer (Retail Pay)", developed by NBC | **Not confirmed** on an official NBC page |
+
+Search results also quoted recent NBC reports describing an **Integrated Payment System** that combines Bakong with a **deferred net settlement** module for cards and cheques. I could not open those reports, so check the current version before you repeat it in an interview. What you *can* say safely: "I'd ask whether the rail settles gross or net, and at what times, because that decides when our payment is final."
+
+## Real-world analogy
+<Analogy>
+Three friends share a flat. Every day they pay for things for each other. Paying back each coffee at once is gross settlement. Writing it all in a notebook and settling the net once a week is clearing plus net settlement. The notebook can be wrong, so at the end of the week each friend checks it against their own phone history: that is reconciliation.
+</Analogy>
+
+## ▶ Flow: watch it work
+<Flow
+  id="banking-clearing-settlement"
+  title="One outgoing payment, cleared, settled and reconciled"
+  nodes={[
+    { id: 'bankA', label: 'Bank A', subtitle: 'Payer bank', icon: 'service', category: 'service', rank: 0, order: 0 },
+    { id: 'rail', label: 'Clearing system', subtitle: 'Checks, nets', icon: 'gateway', category: 'edge', rank: 1, order: 0 },
+    { id: 'settle', label: 'Settlement agent', subtitle: 'Central bank', icon: 'db', category: 'data', rank: 2, order: 0 },
+    { id: 'bankB', label: 'Bank B', subtitle: 'Payee bank', icon: 'service', category: 'external', rank: 3, order: 0 },
+  ]}
+  steps={[
+    { edge: 'bankA->rail', title: 'Send instruction', text: 'Bank A debits its customer and sends the payment order.', label: 'pay order' },
+    { edge: 'rail->bankB', title: 'Clear', text: 'The rail checks and forwards it; Bank B knows money is coming, but none has moved.', label: 'forward' },
+    { edge: 'rail->settle', title: 'Positions', text: 'Gross: this one payment. Net: one amount per bank at the settlement time.', label: 'positions' },
+    { edge: 'settle->bankB', title: 'Settle', text: 'Funds move between settlement accounts. Now the payment is final.', kind: 'response', label: 'final' },
+    { edge: 'settle->bankA', title: 'Statement', text: 'Next morning Bank A reconciles the statement against its books.', kind: 'response', label: 'statement' },
+  ]}
+/>
+
+## When you DON'T need this
+Inside one bank, a transfer between two of its own customers is just two postings in one ledger: no clearing, no settlement, no nostro.
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "Net settlement needs much less money than gross.",
+    "RTGS makes each payment final at once, which limits risk.",
+    "Suspense accounts record unknown money at once without guessing the owner.",
+  ]}
+  cons={[
+    "Net settlement is only final at the settlement time; one failing bank affects the batch.",
+    "RTGS needs enough money in the settlement account for every payment.",
+    "Nostro accounts need daily reconciliation, and suspense items need owners and follow-up.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'How a bank system fits together', href: '/docs/banking/how-a-bank-system-fits-together', summary: 'The short clearing vs settlement overview and end of day.' },
+    { name: 'Reconciliation', href: '/docs/banking/reconciliation', summary: 'Report breaks, wait out time windows, never auto-fix.' },
+    { name: 'Double-entry ledger', href: '/docs/banking/double-entry-ledger', summary: 'Why the nostro is an asset and how postings balance.' },
+  ]}
+/>
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Clearing is exchanging and checking payment instructions; settlement is the transfer of funds between banks that makes the payment final. With gross settlement, like RTGS, each payment settles alone at once; with net settlement, payments are offset and each bank pays only its net position at a set time. For foreign currency a bank pays through a nostro, its account at a correspondent, and reconciles that statement every day. Unknown money goes to suspense, never to a guessed customer. The trade-off is liquidity against finality: net needs less money, gross is final sooner."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Clearing and settlement are the same." | "Clearing moves information; settlement moves money and gives finality. A cleared payment can still fail to settle." |
+| "If we can't match money, we credit the closest customer." | "It goes to suspense with an owner and an age; clearing it is a reviewed posting." |
+| "Reconciliation compares totals." | "It matches line by line, classifies breaks, and checks the breaks add up to the total difference." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Why would a central bank choose RTGS for large payments? | Large payments carry big risk; settling each one at once removes the exposure between banks. |
+| What is a value date, and why does it cause breaks? | The date the money counts. A payment sent after cut-off can appear on tomorrow's statement: a timing break. |
+| Nostro vs vostro? | The same account seen from each side: "ours with you" vs "yours with us". |
+| Who closes a break? | Operations or finance, with a posting under maker-checker. The job only reports. |
+
+## Practice: solve it, then explain it
+
+**Problem.** Bank A's USD nostro statement for 17 December shows an incoming 2,400.00 with reference "INV 77". No customer payment matches. Two days later the statement also shows -25.00 "CHG". Your team's matching job credited the 2,400.00 to the customer whose name was closest to the payer's.
+
+1. What was wrong with the job's choice?
+2. What postings should it have made?
+3. What does the -25.00 most likely mean, and how do you book it?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. It **guessed** the owner. If the guess is wrong, one customer can spend money that isn't theirs, and the real owner is still waiting. A job must never decide ownership.
+2. Debit nostro 2,400.00, credit **suspense** 2,400.00, and raise a break. When ops confirms the owner: debit suspense, credit the customer, with a second person approving.
+3. A **charge** by the correspondent. Book it as fee expense against the nostro (debit fee expense, credit nostro), then the break closes.
+
+**Say it:** "Unknown incoming money goes to suspense, never to a guessed customer. Ops finds the owner and clears it with a reviewed posting. Statement-only charges are booked as fees, so our nostro balance matches the correspondent's."
+
+</details>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "Bank A pays 100 to B and B pays 70 to A. Under net settlement, what moves?",
+    options: [
+      { label: "A pays B 30, once", description: "The payments offset; only the net position settles.", correct: true },
+      { label: "100 from A to B, then 70 from B to A", description: "That is gross settlement: each payment settles on its own." },
+      { label: "Nothing, because clearing already moved the money", description: "Clearing moves information only; settlement moves the funds." }
+    ]
+  },
+  {
+    question: "An incoming payment on the nostro has no reference you recognise. What should the system do?",
+    options: [
+      { label: "Post it to a suspense account and raise a break", description: "The money is recorded at once, and a person finds the owner.", correct: true },
+      { label: "Return it to the sender at once", description: "It may be a valid payment with a cut reference; investigate first, within the rail's return rules." },
+      { label: "Credit the customer with the most similar name", description: "Guessing the owner can give money to the wrong person." }
+    ]
+  },
+  {
+    question: "Your recon finds three breaks, but they don't add up to the total difference between the two sides. What does it mean?",
+    options: [
+      { label: "The matching logic has a bug, for example a duplicate match", description: "Breaks must explain the whole difference; if not, the job itself is wrong.", correct: true },
+      { label: "It is normal rounding", description: "Money is stored with a fixed scale; there is no rounding in a sum of exact decimals." },
+      { label: "The statement is wrong", description: "Possible, but first prove your own matching explains every cent." }
+    ]
+  },
+  {
+    question: "Earlier topic: why should the reconciliation query read both sides in one SQL statement?",
+    options: [
+      { label: "Both sides then come from the same snapshot", description: "Postings that commit during the run can't create false breaks.", correct: true },
+      { label: "It is faster than two queries", description: "Maybe, but correctness is the reason." },
+      { label: "PostgreSQL can't join two tables in separate queries", description: "It can; the point is a consistent snapshot." }
+    ]
+  }
+]} />

@@ -1,0 +1,322 @@
+---
+title: "Design a payment system: a bank fund transfer, end to end"
+description: "A full system design answer for a bank transfer: requirements, estimates, the design, and deep dives on holds, unknown outcomes and hot accounts."
+updated: "2026-12-17"
+verified: "2026-12-17"
+kind: concept
+type: explanation
+level: intermediate
+tags: [architecture, system-design, payments, banking, interview]
+tested_with:
+  java: "25 (compiled only, not run)"
+  spring-boot: "4.2.0"
+cards:
+  - q: "In a transfer design, why is money held (reserved) before an interbank payment is sent?"
+    a: "The customer can't spend the same money twice while the hub works. On success the hold becomes a debit; on failure it is released."
+  - q: "The payment hub does not answer within the timeout. What state is the transfer in, and what do you do?"
+    a: "UNKNOWN. Keep the hold, ask the hub for the status with the same reference, and let reconciliation settle anything still open. Never resend blindly."
+  - q: "Where does the balance shown after a transfer come from, and why?"
+    a: "From the primary database (or the response of the write itself), not a lagging replica, so the customer reads their own write."
+  - q: "What are the three hard parts of a bank transfer design?"
+    a: "No double payment (idempotency), no half-done money movement across systems (holds, states, outbox), and hot accounts (lock contention)."
+related:
+  - career/system-design-framework
+  - banking/safe-money-transfer
+  - banking/idempotency-keys
+  - banking/double-entry-ledger
+  - architecture/event-driven-outbox
+  - architecture/saga-vs-two-phase-commit
+sources:
+  - title: "microservices.io: Transactional outbox"
+    url: https://microservices.io/patterns/data/transactional-outbox.html
+  - title: "microservices.io: Saga"
+    url: https://microservices.io/patterns/data/saga.html
+  - title: "PostgreSQL docs: Explicit locking"
+    url: https://www.postgresql.org/docs/current/explicit-locking.html
+  - title: "AWS Well-Architected: Reliability pillar"
+    url: https://docs.aws.amazon.com/wellarchitected/latest/reliability-pillar/welcome.html
+  - title: "Stripe API docs: Idempotent requests"
+    url: https://docs.stripe.com/api/idempotent_requests
+---
+
+## TL;DR
+Use the 4 steps: **requirements, estimates, design, deep dives**. The core is one PostgreSQL transaction per internal transfer.
+For other banks, **hold the money first**, send through an **outbox**, and treat a timeout as **UNKNOWN**, never as failed.
+The hard parts are double payment, half-done movement, hot accounts and reconciliation, not raw traffic.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Hold** (reservation) | A ledger amount that lowers the available balance without moving money yet, so that the same money can't be spent twice while a payment is in progress | [Double-entry ledger](/docs/banking/double-entry-ledger) |
+| **Idempotency key** | A client-chosen id sent with a request, so that a retry returns the first result instead of paying again | [Idempotency keys](/docs/banking/idempotency-keys); Stripe API docs |
+| **Transactional outbox** | A table row written in the business transaction and sent later by a relay, so that a message goes out only if the change committed | microservices.io, *Transactional outbox* |
+| **UNKNOWN state** | A payment state for "we sent it, but got no answer", so that a timeout is never treated as success or failure | [Payment states and timeouts](/docs/banking/payment-states-and-timeouts) |
+| **Reconciliation** | A process that compares our records with the partner's records, so that every difference is found and fixed | [Reconciliation](/docs/banking/reconciliation) |
+| **Hot account** | An account that gets a large share of the writes, so that its row lock becomes the bottleneck | [System design framework](/docs/career/system-design-framework) |
+
+Not the same as: **available balance** vs **ledger balance**. Ledger balance counts posted entries; available balance also subtracts holds.
+
+## The prompt
+"Design a fund-transfer system for a mobile banking app. Customers send money to accounts in our bank and in other banks."
+
+This page is a **worked answer**. The method (timing, how to talk) is in [the 45-minute system design framework](/docs/career/system-design-framework); here we go deeper on the parts interviewers push on.
+
+## Step 1: requirements (5 minutes)
+
+| Functional | Non-functional |
+|---|---|
+| Transfer to an account in our bank (internal) | Money is never created, lost or moved twice |
+| Transfer to another bank through a national payment hub | A retry never pays twice |
+| Show status and history | Every change is auditable (who, what, when) |
+| Daily limit per customer; step-up auth above a limit | Internal transfer answers in about 1 second |
+| Notify the sender and receiver | Survives a crash of any one server |
+
+Say what is **out of scope**: cards, foreign exchange, loans. Ask: "One currency or two (USD and KHR)? Is the hub synchronous or asynchronous? Who owns fraud checks?"
+
+## Step 2: estimates (5 minutes)
+Use the same interview inputs as the [framework page](/docs/career/system-design-framework) (1,000,000 users, 2 transfers a day, peak = 10 × average):
+
+| Quantity | Result | What it decides |
+|---|---|---|
+| Peak rate | ≈ 230 transfers per second | One well-sized PostgreSQL primary is enough; no sharding yet |
+| Row writes at peak | ≈ 1,600 per second | Short transactions; no partner calls inside them |
+| Storage | ≈ 730 GB a year | Partition ledger and audit tables by month |
+| One merchant at 50 credits/s, 20 ms lock each | Row busy 100% of the time | A hot-account plan is needed |
+
+The numbers say: **correctness and hot rows** are the risk, not total traffic. How to compute them is in [back-of-envelope estimates](/docs/career/back-of-envelope).
+
+## Step 3: high-level design (10 minutes)
+
+<Flow
+  id="arch-payment-system"
+  title="An interbank transfer, end to end"
+  nodes={[
+    { id: 'app', label: 'Mobile app', subtitle: 'Sends a key', icon: 'user', category: 'client', rank: 0, order: 0 },
+    { id: 'svc', label: 'Transfer service', subtitle: 'Auth, rules, limits', icon: 'service', category: 'service', rank: 1, order: 0 },
+    { id: 'db', label: 'PostgreSQL', subtitle: 'Ledger, outbox', icon: 'db', category: 'data', rank: 2, order: 0 },
+    { id: 'kafka', label: 'Kafka + adapter', subtitle: 'Events, one sender', icon: 'queue', category: 'data', rank: 3, order: 0 },
+    { id: 'hub', label: 'Payment hub', subtitle: 'Other banks', icon: 'gateway', category: 'external', rank: 4, order: 0 },
+  ]}
+  steps={[
+    { edge: 'app->svc', title: 'Request with a key', text: 'POST /transfers with an Idempotency-Key header. The gateway checks the token and rate limits.', label: 'HTTPS' },
+    { edge: 'app->svc', title: 'Validate', text: 'Ownership (no BOLA), limits, step-up auth above the limit.', label: 'call' },
+    { edge: 'svc->db', title: 'One transaction', text: 'Save the key, put a HOLD on the sender, write the transfer as CREATED and an outbox row. Commit.', label: 'SQL' },
+    { edge: 'db->kafka', title: 'Relay publishes', text: 'A relay reads committed outbox rows and publishes them, at least once.', label: 'outbox' },
+    { edge: 'kafka->hub', title: 'Adapter consumes', text: 'It dedupes by transfer id, marks SENT, then calls the hub with our reference.', label: 'event' },
+    { edge: 'kafka->hub', title: 'Send to the hub', text: 'Success: the hold becomes a debit. Rejected: release the hold. Timeout: UNKNOWN.', label: 'ISO 20022' },
+    { edge: 'hub->kafka', title: 'Answer or silence', text: 'No answer means UNKNOWN: keep the hold, query status later, reconcile daily.', kind: 'response', label: 'status' },
+  ]}
+/>
+
+**API.** `POST /transfers` (header `Idempotency-Key`) returns `202` with a transfer id and status; `GET /transfers/{id}` returns the status. Money is a decimal amount plus a currency code, never a float.
+
+**Data model (one PostgreSQL database, one module per area):**
+
+| Table | Holds | Key rule |
+|---|---|---|
+| `account` | Balance, available balance, version | Lock with `SELECT ... FOR UPDATE`, in id order |
+| `ledger_entry` | Append-only debits and credits | Sum of a transfer's entries is zero |
+| `transfer` | Status: CREATED, SENT, SUCCEEDED, FAILED, UNKNOWN | Status changes only forward |
+| `idempotency_key` | Key, request hash, response | `UNIQUE (customer_id, key)` |
+| `hold` | Amount held for an open transfer: OPEN, CAPTURED, RELEASED | Available balance = balance − open holds |
+| `outbox` | Events to publish | Written in the same transaction |
+| `audit_event` | Who did what | Never updated or deleted |
+
+**Internal transfer** is one ACID transaction: the full six steps are in [a safe money transfer](/docs/banking/safe-money-transfer). The entries follow the [double-entry ledger](/docs/banking/double-entry-ledger). No Kafka on this path, so the customer gets a final answer at once.
+
+**Interbank transfer** can't be one transaction, because the hub is another system. So it is a small **saga**: hold, send, then settle or release. Why not a distributed transaction is in [saga vs two-phase commit](/docs/architecture/saga-vs-two-phase-commit).
+
+## Step 4: deep dives (15–20 minutes)
+Pick two. Interviewers for bank roles usually ask the first two.
+
+### Deep dive 1: no double payment
+Three layers, each for a different duplicate:
+
+| Duplicate from | Guard | Page |
+|---|---|---|
+| The app retries after a timeout | `UNIQUE` idempotency key; replay returns the first response | [Idempotency keys](/docs/banking/idempotency-keys) |
+| The relay or Kafka redelivers | Consumer dedupes by transfer id (inbox table) | [Event-driven outbox](/docs/architecture/event-driven-outbox) |
+| The adapter resends to the hub | Same end-to-end reference every time; hub rejects duplicates | [Payment states](/docs/banking/payment-states-and-timeouts) |
+
+Kafka's own exactly-once does not cover the hub call. See [Kafka delivery and ordering](/docs/architecture/kafka-delivery-and-ordering).
+
+### Deep dive 2: the hub times out
+A timeout means "we don't know". The adapter marks the transfer **UNKNOWN**, keeps the hold, and asks the hub for the status with the same reference. Only a definite answer moves the state. An end-of-day **reconciliation** file catches the rest. The customer sees "Processing", not "Failed", because a false "Failed" makes them pay again.
+
+### Deep dive 3: the hot merchant account
+Every credit to one merchant locks one row. At 50 credits per second with a 20 ms lock, the row is always busy.
+
+| Option | How | Cost |
+|---|---|---|
+| Batch credits | Write credits to a queue table; one job posts a sum every second | Merchant balance is about 1 s late |
+| Sub-accounts | Split into N rows, pick one at random, sum for the balance | Reads sum N rows |
+| Append-only credits | Insert ledger rows without locking the balance; compute balance on read | Slower reads; needs snapshots |
+
+Debits still lock the account, because you must check the balance before you spend. Lock rules are in [lost updates and row locks](/docs/sql/lost-update-and-locks).
+
+### Deep dive 4: scaling and failure
+- **Read replicas** for history and statements. The balance after a transfer is read from the primary, so the customer **reads their own write** ([sharding and replication](/docs/architecture/sharding-and-replication)).
+- **Partition** `ledger_entry` and `audit_event` by month ([database partitioning](/docs/architecture/database-partitioning)).
+- **Synchronous standby** in a second zone, so a committed transfer survives the loss of the primary.
+- Only **one** hub adapter instance sends a given transfer: Kafka assigns each partition to one consumer in the group, keyed by transfer id.
+
+## Wrap up (3 minutes)
+Risks: hot accounts, transfers stuck in UNKNOWN, reconciliation breaks. Watch: lock wait time, count and age of UNKNOWN transfers, outbox lag, daily breaks. Next step: a load test at 2 × peak.
+
+## Code
+
+The hub adapter's send step, with the timeout treated as UNKNOWN (compiled, not run):
+
+```java
+import java.net.http.HttpTimeoutException;
+import java.util.UUID;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+interface PaymentHub {
+    enum Answer { ACCEPTED, REJECTED }
+
+    // The hub rejects a second message with the same reference.
+    Answer send(UUID reference, String toBank, String toAccount, String amount) throws HttpTimeoutException;
+}
+
+@Service
+class HubSender {
+    private final JdbcClient jdbc;
+    private final PaymentHub hub;
+    private final TransactionTemplate tx;
+
+    HubSender(JdbcClient jdbc, PaymentHub hub, PlatformTransactionManager txManager) {
+        this.jdbc = jdbc;
+        this.hub = hub;
+        this.tx = new TransactionTemplate(txManager);
+    }
+
+    // No @Transactional here: the slow partner call must not hold a database transaction open.
+    public void send(UUID transferId, String toBank, String toAccount, String amount) {
+        int marked = jdbc.sql("UPDATE transfer SET status = 'SENT' WHERE id = ? AND status = 'CREATED'")
+                .param(transferId)
+                .update();
+        if (marked == 0) {
+            return; // a redelivered event: another run already sent it
+        }
+        try {
+            PaymentHub.Answer answer = hub.send(transferId, toBank, toAccount, amount);
+            finish(transferId, answer == PaymentHub.Answer.ACCEPTED ? "SUCCEEDED" : "FAILED");
+        } catch (HttpTimeoutException e) {
+            jdbc.sql("UPDATE transfer SET status = 'UNKNOWN' WHERE id = ? AND status = 'SENT'")
+                    .param(transferId)
+                    .update();
+        }
+    }
+
+    private void finish(UUID transferId, String status) {
+        tx.executeWithoutResult(s -> {
+            jdbc.sql("UPDATE transfer SET status = ? WHERE id = ? AND status IN ('SENT', 'UNKNOWN')")
+                    .params(status, transferId)
+                    .update();
+            // SUCCEEDED turns the hold into a debit; FAILED releases it.
+            jdbc.sql("UPDATE hold SET state = ? WHERE transfer_id = ? AND state = 'OPEN'")
+                    .params(status.equals("SUCCEEDED") ? "CAPTURED" : "RELEASED", transferId)
+                    .update();
+        });
+    }
+}
+```
+
+A crash after `SENT` but before the hub call leaves the transfer in `SENT`. The status job treats an old `SENT` exactly like `UNKNOWN`: ask the hub, never resend blindly.
+
+## When you DON'T need this
+A transfer between two accounts in one database needs no saga, no Kafka and no holds: one transaction is enough. Add the interbank parts only when money leaves your database.
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "Internal transfers stay one ACID transaction, simple and fast.",
+    "Holds stop double spending while an interbank payment is open.",
+    "Outbox and UNKNOWN make every failure recoverable and visible.",
+  ]}
+  cons={[
+    "Interbank transfers are eventually consistent: 'Processing' can last minutes.",
+    "More states and jobs to test: relay, status checks, reconciliation.",
+    "Hot-account fixes make some balances a little late.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'System design framework', href: '/docs/career/system-design-framework', summary: 'The 45-minute method this answer follows.' },
+    { name: 'Safe money transfer', href: '/docs/banking/safe-money-transfer', summary: 'The internal transfer transaction in detail.' },
+    { name: 'Saga vs two-phase commit', href: '/docs/architecture/saga-vs-two-phase-commit', summary: 'Why the interbank path is a saga.' },
+  ]}
+/>
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A transfer system moves money between accounts so that money is never lost, created or sent twice. Inside our bank I do it in one PostgreSQL transaction: idempotency key, account locks in id order, two ledger entries, audit and an outbox row. For another bank I can't share a transaction with the hub, so I hold the money, send from an outbox, and treat a timeout as UNKNOWN that a status check or reconciliation settles. The cost is eventual consistency for interbank payments and more states to test; at 230 per second the risk is hot accounts, not traffic."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Microservices, Kafka and a cache for scale." | "One database is enough at 230/s. I spend the time on idempotency, holds, UNKNOWN and hot accounts." |
+| "If the hub times out, I retry." | "A timeout is UNKNOWN. I query status with the same reference and let reconciliation close it." |
+| "I read the balance from a replica." | "The balance after a write comes from the primary; history can come from a replica." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Why not a distributed transaction with the hub? | The hub doesn't take part in our transactions, and 2PC blocks if the coordinator fails. A saga with holds is the usual answer. |
+| How do you stop two debits racing? | Lock both accounts with `FOR UPDATE` in id order, or a conditional `UPDATE ... WHERE balance >= amount`. |
+| What if the relay crashes after publishing? | It publishes again; consumers dedupe by transfer id. |
+| When would you shard? | When one primary can't take the writes after tuning and partitioning; shard by account id, and keep a transfer's own rows on one shard. |
+
+## Practice: solve it, then explain it
+
+**Problem.** In your design, an interbank transfer of $500 times out at the hub. The customer taps "Send" again with a **new** idempotency key, because the app showed "Failed". The next day both payments arrive at the other bank.
+
+1. Which two design mistakes caused this?
+2. Fix each one.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **The app showed "Failed" for a timeout**, so the customer started a new payment. And **the first transfer had no hold kept in UNKNOWN**, or the hold was released on timeout, so the money was available to spend again.
+2. Map a timeout to **UNKNOWN** and show "Processing". Keep the hold until a definite answer; the second payment then fails the available-balance check if money is short. Run a status query with the same reference, and reconcile daily. Optionally warn the customer about a recent similar pending payment.
+
+**Say it:** "A timeout is not a failure. We showed 'Failed' and released the hold, so the customer paid twice. I would keep the hold, show 'Processing', and settle it with a status query and reconciliation."
+
+</details>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "At 230 transfers per second, what is the main design risk?",
+    options: [
+      { label: "Hot accounts and correctness (double payment, half-done transfers)", description: "One PostgreSQL primary can take this rate; one busy row can't.", correct: true },
+      { label: "Total traffic, so shard from day one", description: "Sharding adds cross-shard transfers and isn't needed at this rate." },
+      { label: "Cache misses on the balance", description: "Balances for money movement are read with a lock, not from a cache." }
+    ]
+  },
+  {
+    question: "Why is the internal transfer path kept off Kafka?",
+    options: [
+      { label: "Both accounts are in one database, so one ACID transaction gives a final answer at once", description: "Kafka adds eventual consistency where none is needed.", correct: true },
+      { label: "Kafka can't carry money amounts", description: "It carries any bytes; the problem is the extra async step." },
+      { label: "Kafka loses messages", description: "With acks=all and replication it is durable; it's just not needed here." }
+    ]
+  },
+  {
+    question: "Earlier topic (idempotency): the hub adapter gets the same event twice from Kafka. What stops a double send?",
+    options: [
+      { label: "UPDATE ... SET status = 'SENT' WHERE status = 'CREATED' returns 0 rows the second time", description: "A conditional state change makes the consumer idempotent.", correct: true },
+      { label: "Kafka exactly-once", description: "It covers Kafka-to-Kafka only, not the HTTP call to the hub." },
+      { label: "The idempotency key from the app", description: "That guards the API request, not the event redelivery." }
+    ]
+  }
+]} />

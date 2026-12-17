@@ -13,6 +13,7 @@
     "sso-architecture-keycloak",
     "internal-vs-external-apis",
     "compliance-pci-gdpr-soc2",
+    "pci-dss-for-developers",
     "xss-csp",
     "sql-injection",
     "csrf-ssrf",
@@ -20,6 +21,7 @@
     "file-uploads",
     "rate-limiting",
     "secrets-management",
+    "encryption-kms-hsm",
     "supply-chain"
   ],
   "icon": "security"

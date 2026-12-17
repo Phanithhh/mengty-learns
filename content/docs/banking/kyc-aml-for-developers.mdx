@@ -1,0 +1,275 @@
+---
+title: KYC and AML for developers
+description: KYC tiers, CDD and EDD, sanctions and PEP screening, monitoring rules, STRs and record keeping, from FATF and Cambodia's 2020 AML/CFT law.
+updated: "2026-12-17"
+verified: "2026-12-17"
+kind: concept
+type: explanation
+level: intermediate
+tags: [banking, compliance, kyc, aml, cambodia, interview]
+tested_with:
+  java: "25 (compile only)"
+cards:
+  - q: "CDD vs EDD?"
+    a: "CDD is the normal check: identify and verify the customer and beneficial owner, understand the purpose, monitor. EDD adds more checks for high risk, such as source of funds and senior approval."
+  - q: "Which FATF Recommendations cover CDD, record keeping, PEPs and suspicious transaction reports?"
+    a: "R.10 CDD, R.11 record keeping (at least five years), R.12 PEPs, R.20 reporting suspicious transactions. R.21 forbids tipping off."
+  - q: "Who receives suspicious transaction reports in Cambodia?"
+    a: "The Cambodia Financial Intelligence Unit (CAFIU). Thresholds, forms and deadlines: check with compliance."
+  - q: "Why must a customer-facing API never show that an STR was filed?"
+    a: "Telling the customer is tipping off, which FATF R.21 requires countries to forbid. Keep STR data out of customer views, logs and error messages."
+  - q: "A sanctions list changes. Which customers do you screen again?"
+    a: "All of them, not only new ones. Screening runs at onboarding, on every list update, and on payments."
+related:
+  - banking/maker-checker
+  - banking/audit-trail
+  - banking/regulation-for-developers
+  - security/compliance-pci-gdpr-soc2
+sources:
+  - title: "FATF Recommendations (international AML/CFT standards, as amended)"
+    url: https://www.fatf-gafi.org/en/publications/Fatfrecommendations/Fatf-recommendations.html
+  - title: "Cambodia Financial Intelligence Unit (CAFIU) (checked 2026-12-17; the page did not render for automated reading)"
+    url: https://cafiu.gov.kh/
+  - title: "Tilleke & Gibbins: analysis of Cambodia's new AML/CFT law (secondary source, checked 2026-12-17)"
+    url: https://www.tilleke.com/insights/analysis-cambodias-new-law-anti-money-laundering/
+  - title: "UN Security Council Consolidated List"
+    url: https://main.un.org/securitycouncil/en/content/un-sc-consolidated-list
+---
+
+## TL;DR
+**KYC** = know who the customer is; **AML** = notice and report money that looks criminal. The rules come from the **FATF Recommendations** and, in Cambodia, the **2020 Law on AML/CFT**, supervised by **CAFIU**.
+Developers build the risk rating, screening, monitoring rules, case handling and record keeping. **Compliance** decides the thresholds; you make them configurable and auditable.
+
+<YouWillLearn items={[
+  "CDD vs EDD, and where KYC tiers fit",
+  "Sanctions and PEP screening as a system, not a one-time check",
+  "A transaction monitoring rule in Java",
+  "What you must never do: tip off, delete early, hard-code thresholds",
+]} />
+
+<Callout title="This page is for building systems, not legal advice">
+Where a rule is not confirmed on an official page, it says **check with compliance**. Your bank's compliance officer owns the interpretation.
+</Callout>
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **KYC** (know your customer) | A set of checks that identify and verify a customer, so that the bank knows who it deals with | FATF R.10 (as CDD) |
+| **CDD** (customer due diligence) | A set of measures that identify and verify the customer and beneficial owner, understand the relationship's purpose and monitor it, so that risk is known | FATF R.10 |
+| **EDD** (enhanced due diligence) | CDD with extra measures for higher risk (source of funds, senior approval, closer monitoring), so that high-risk customers get more scrutiny | FATF R.10, R.12, R.19 |
+| **Beneficial owner** | The natural person who in the end owns or controls a customer, so that companies can't hide who is behind them | FATF glossary |
+| **PEP** (politically exposed person) | A person with a prominent public function, or their family or close associate, so that corruption risk gets extra checks | FATF R.12 |
+| **Targeted financial sanctions** | Freezing and no-payment duties against listed people and entities, so that terrorism and proliferation can't be funded | FATF R.6, R.7 |
+| **STR** (suspicious transaction report) | A report to the financial intelligence unit about funds suspected to be criminal proceeds, so that authorities can investigate | FATF R.20 |
+| **Tipping off** | Telling a customer (or anyone) that an STR was or will be filed, which the law forbids | FATF R.21 |
+
+Not the same as: **sanctions screening** checks names against lists of people you **must not** deal with; **PEP screening** finds people you **may** deal with, but with EDD.
+
+## Example first: one customer, four checks
+
+Sokha opens an account in a mobile app.
+
+1. **Onboarding (CDD):** ID card photo, selfie, address. The system verifies the ID and gives a **risk rating** (low, medium, high).
+2. **Screening:** her name runs against the sanctions lists and a PEP list. A fuzzy match on "Sokha" with a listed "Sok Ha" creates an **alert**, not an automatic refusal. An analyst clears it as a false match.
+3. **Monitoring:** months later, 9 cash deposits in 2 days, each just under the bank's cash-report threshold. A rule fires an alert: possible **structuring**.
+4. **Reporting:** the analyst escalates; compliance files an **STR** with CAFIU. Sokha's app shows **nothing** different.
+
+## Cambodia: what is confirmed
+
+Checked on 2026-12-17.
+
+| Fact | Status |
+|---|---|
+| Cambodia has a **Law on Anti-Money Laundering and Combating the Financing of Terrorism**, issued 27 June 2020, replacing the 2007 law and its 2013 sub-decree | From Tilleke & Gibbins' analysis; check the official text with compliance |
+| The FIU is the **Cambodia Financial Intelligence Unit (CAFIU)** | cafiu.gov.kh title. Which body it sits under: check with compliance |
+| Reporting entities report large cash transactions and suspicious transactions above thresholds that CAFIU sets | Secondary source; thresholds and forms: **check with compliance** |
+| EDD for high-risk cases, including foreign PEPs; the law covers domestic, foreign and "international" PEPs | Secondary source; check with compliance |
+| A report "within 24 hours" for suspected large transactions | Secondary source only; **check with compliance** |
+| How many years records must be kept in Cambodia | **Not confirmed. Check with compliance.** FATF R.11 says at least five years |
+
+## What developers build
+
+### 1. KYC tiers and risk rating
+Many wallets and banks use **tiers**: a low tier with small limits after a light check, higher tiers after full CDD. The tier names and limits come from the regulator and bank policy: **check with compliance**, and keep them in configuration, not code.
+
+| Field | Why |
+|---|---|
+| `risk_rating` + `rating_reason` | EDD and monitoring depend on it; auditors ask why |
+| `kyc_tier`, `verified_at`, `next_review_at` | CDD is ongoing: high-risk customers are reviewed more often |
+| `beneficial_owners` (for companies) | R.10 requires them |
+| `pep_status`, `sanctions_status` + last screening time | Shows the check ran, and against which list version |
+
+### 2. Screening as a pipeline
+- Screen at **onboarding**, on **every list update** (the whole customer base), and on **payments** (payer and payee).
+- Use **fuzzy matching**: Khmer names are romanised in many ways, and word order varies. Too strict misses real matches; too loose floods analysts with alerts. Tune it with compliance and record the settings.
+- A match makes an **alert** for a person. Closing an alert needs a reason, and for a true match a second person ([maker-checker](/docs/banking/maker-checker)).
+- Store the **list version** with each result, so you can prove what you knew at the time.
+
+### 3. Transaction monitoring rules
+Rules look at patterns over time, not one payment: structuring, rapid in-and-out, sudden volume changes, high-risk countries. Each rule has a threshold set by compliance, a test, and an owner.
+
+```java
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+
+/** Flags many cash deposits just under the reporting threshold in a short window. */
+record StructuringRule(BigDecimal reportThreshold, BigDecimal nearRatio, int minCount, Duration window) {
+
+    record CashDeposit(String customerId, BigDecimal amount, Instant at) {}
+
+    record Alert(String customerId, String rule, int count, BigDecimal total) {}
+
+    Optional<Alert> evaluate(String customerId, List<CashDeposit> deposits, Instant now) {
+        BigDecimal floor = reportThreshold.multiply(nearRatio);
+        List<CashDeposit> near = deposits.stream()
+                .filter(d -> d.at().isAfter(now.minus(window)))
+                .filter(d -> d.amount().compareTo(floor) >= 0 && d.amount().compareTo(reportThreshold) < 0)
+                .toList();
+        if (near.size() < minCount) {
+            return Optional.empty();
+        }
+        BigDecimal total = near.stream().map(CashDeposit::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        return Optional.of(new Alert(customerId, "STRUCTURING", near.size(), total));
+    }
+}
+```
+
+Compiled with JDK 25, not run. The threshold, ratio, count and window are **inputs**: the real values come from compliance and CAFIU rules, never from this page.
+
+### 4. Cases, reports and tipping off
+- Alerts become **cases** with an owner, notes, evidence and a decision. Every action goes to the [audit trail](/docs/banking/audit-trail).
+- STR data is **need-to-know**: a separate role, no customer-facing API field, nothing in logs, emails or error messages. A payment blocked for AML reasons returns a neutral message.
+- Never let a support agent's screen reveal "STR filed".
+
+### 5. Record keeping
+FATF R.11: keep CDD and transaction records for **at least five years** after the relationship ends or the transaction, detailed enough to rebuild a transaction. Cambodia's exact period: **check with compliance**.
+This can clash with privacy rules ("delete my data"). The usual answer is **restrict** access and delete after the period; see [compliance: PCI, GDPR, SOC 2](/docs/security/compliance-pci-gdpr-soc2).
+
+## Real-world analogy
+<Analogy>
+A gold shop owner checks a buyer's ID, remembers regulars, and notices when a stranger pays cash in ten small bags. She doesn't call the buyer a thief; she quietly tells the police and keeps her receipts in case they ask years later.
+</Analogy>
+
+## ▶ Flow: watch it work
+<Flow
+  id="banking-kyc-aml"
+  title="From payment to suspicious transaction report"
+  nodes={[
+    { id: 'pay', label: 'Payment', subtitle: 'Cash deposit', icon: 'user', category: 'client', rank: 0, order: 0 },
+    { id: 'tm', label: 'Monitoring rules', subtitle: 'Patterns', icon: 'service', category: 'service', rank: 1, order: 0 },
+    { id: 'case', label: 'Case', subtitle: 'Analyst', icon: 'class', category: 'concrete', rank: 2, order: 0 },
+    { id: 'co', label: 'Compliance', subtitle: 'Second review', icon: 'user', category: 'client', rank: 3, order: 0 },
+    { id: 'fiu', label: 'CAFIU', subtitle: 'FIU', icon: 'gateway', category: 'external', rank: 4, order: 0 },
+  ]}
+  steps={[
+    { edge: 'pay->tm', title: 'Every transaction', text: 'Rules look at patterns over days, not one payment.', label: 'event' },
+    { edge: 'tm->case', title: 'Alert', text: 'Structuring rule fires: 9 near-threshold deposits in 2 days.', label: 'alert' },
+    { edge: 'case->co', title: 'Escalate', text: 'The analyst adds evidence; the decision is reviewed, and audited.', label: 'escalate' },
+    { edge: 'co->fiu', title: 'File STR', text: 'Compliance reports. The customer is not told.', label: 'STR' },
+  ]}
+/>
+
+## When you DON'T need this
+Internal tools with no customers or money movement. Even a small e-wallet that holds customer funds usually falls under AML rules: check with compliance before assuming you are out of scope.
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "Configurable rules and tiers let compliance tune without a release.",
+    "List versions and audit trails make every decision provable later.",
+    "Fuzzy screening finds real matches despite spelling differences.",
+  ]}
+  cons={[
+    "False positives cost analyst time; tuning never ends.",
+    "Re-screening the whole customer base on each list update is heavy.",
+    "Long retention conflicts with privacy rules and raises breach impact.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'Maker-checker', href: '/docs/banking/maker-checker', summary: 'A second person for alert closures and overrides.' },
+    { name: 'Audit trail', href: '/docs/banking/audit-trail', summary: 'Who decided what, when, and with which evidence.' },
+    { name: 'Regulation for developers', href: '/docs/banking/regulation-for-developers', summary: 'The wider NBC rules around this page.' },
+  ]}
+/>
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"KYC is identifying and verifying the customer; AML is detecting and reporting money that looks criminal. FATF sets the standards: customer due diligence in R.10, records for at least five years in R.11, PEPs in R.12, suspicious transaction reports in R.20; in Cambodia reports go to CAFIU. As a developer I build the risk rating, screening on onboarding and every list update, monitoring rules with configurable thresholds, case handling under maker-checker, and a full audit trail. The trade-off is false positives against missed cases, so thresholds are tuned with compliance, not chosen by developers."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "We check the ID card at sign-up." | "CDD is ongoing: risk rating, periodic review, re-screening on list changes, monitoring." |
+| "If the name matches the sanctions list, block the customer." | "A fuzzy match is an alert; an analyst decides, a second person confirms a true match, and we store the list version." |
+| "We delete data when the customer asks." | "AML records have a legal retention period; we restrict access and delete after it ends." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| What is structuring? | Splitting cash into amounts just under a reporting threshold to avoid a report. |
+| Where do thresholds live in your code? | In configuration owned by compliance, with change approval and an audit trail. |
+| How do you avoid tipping off in an API? | Neutral error messages, STR data in a separate restricted store, no customer-visible flags. |
+| What triggers EDD? | High risk: foreign PEPs, high-risk countries, unusual or complex transactions, correspondent banking. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A wallet blocks a transfer because the monitoring engine raised an alert. The app shows "Transfer blocked: suspicious activity under review (case 4471)". The support team can see the case notes, and the rule's threshold is a constant in `MonitoringService.java`. Last month a developer lowered the constant to fix "too many alerts" without telling anyone.
+
+List the problems and fix them.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Tipping off.** The message tells the customer there is a suspicion and a case. Show a neutral message ("We can't complete this transfer now; please contact us").
+2. **Too much access.** Support should not see case notes. Give AML cases their own role and keep them out of support tools and logs.
+3. **Threshold in code, changed silently.** A compliance decision was made by a developer with no approval or record. Move thresholds to configuration owned by compliance, changed under [maker-checker](/docs/banking/maker-checker), with every change in the [audit trail](/docs/banking/audit-trail).
+4. Ask compliance whether alerts missed during the lowered period must be reviewed again.
+
+**Say it:** "The message tipped off the customer, support could see AML cases, and a developer quietly changed a compliance threshold. I'd make the message neutral, restrict case data to the AML role, and move thresholds into approved, audited configuration."
+
+</details>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "A customer's name fuzzy-matches a name on a sanctions list. What should the system do first?",
+    options: [
+      { label: "Create an alert for an analyst and hold the action until it is decided", description: "Most fuzzy matches are false; a person decides, and a true match follows the freeze rules.", correct: true },
+      { label: "Close the account and tell the customer why", description: "Possibly a false match, and telling them may be tipping off." },
+      { label: "Ignore it unless the match is exact", description: "Spelling varies, especially with romanised Khmer names; exact-only misses real matches." }
+    ]
+  },
+  {
+    question: "Which FATF Recommendation requires reporting suspicious transactions to the FIU?",
+    options: [
+      { label: "R.20", description: "Reporting of suspicious transactions.", correct: true },
+      { label: "R.10", description: "R.10 is customer due diligence." },
+      { label: "R.11", description: "R.11 is record keeping." }
+    ]
+  },
+  {
+    question: "A sanctions list adds 40 names today. Who must be screened again?",
+    options: [
+      { label: "The whole customer base", description: "An existing customer may now be listed.", correct: true },
+      { label: "Only customers onboarded today", description: "That misses every existing customer who was just listed." },
+      { label: "Nobody until their next periodic review", description: "Sanctions duties apply at once, not at the next review." }
+    ]
+  },
+  {
+    question: "Earlier topic: why should closing a true-match alert need a second person?",
+    options: [
+      { label: "Maker-checker: one person alone can't make a high-risk decision", description: "It stops both mistakes and insider abuse.", correct: true },
+      { label: "To make the closure faster", description: "It makes it slower, on purpose." },
+      { label: "Because the database needs two commits", description: "It's a control, not a technical need." }
+    ]
+  }
+]} />

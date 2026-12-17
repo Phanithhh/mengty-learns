@@ -1,0 +1,283 @@
+---
+title: "PCI DSS v4.0.1 for Developers"
+description: "PCI DSS v4.0.1 for developers: shrink scope, never store CVV, mask PANs, secure development (Req 6), payment-page scripts (6.4.3, 11.6.1) and logging."
+updated: "2026-12-17"
+verified: "2026-12-17"
+kind: concept
+type: explanation
+level: intermediate
+tags: [security, pci-dss, payments, cards, logging, java, interview]
+tested_with:
+  java: "25 (compiled only)"
+cards:
+  - q: "May you store the CVV after authorization if it is encrypted?"
+    a: "No. PCI DSS 3.3.1 and 3.3.1.2: sensitive authentication data, including the card verification code, is not stored after authorization, even if encrypted."
+  - q: "What is the most a screen may show of a PAN for staff without a business need?"
+    a: "The BIN and the last four digits (PCI DSS 3.4.1). Most apps show only the last four."
+  - q: "What do PCI DSS 6.4.3 and 11.6.1 require for a payment page?"
+    a: "6.4.3: every script in the consumer's browser is authorized, integrity-checked and listed with a reason. 11.6.1: a mechanism alerts on unauthorized changes to scripts and security headers, at least weekly or as your risk analysis sets."
+  - q: "How long must audit logs be kept under PCI DSS 10.5.1?"
+    a: "At least 12 months, with the most recent three months immediately available for analysis."
+  - q: "What is the best way for a developer to reduce PCI DSS work?"
+    a: "Reduce scope: let a PCI-compliant provider collect the card in a hosted field or iframe and store only a token, so your systems never see the PAN."
+related:
+  - security/compliance-pci-gdpr-soc2
+  - security/encryption-kms-hsm
+  - security/xss-csp
+  - security/supply-chain
+  - banking/audit-trail
+sources:
+  - title: "PCI DSS v4.0.1: Requirements and Testing Procedures (June 2024)"
+    url: https://www.pcisecuritystandards.org/document_library/
+  - title: "PCI SSC: Tokenization Product Security Guidelines"
+    url: https://www.pcisecuritystandards.org/document_library/
+  - title: "OWASP ASVS 5.0.0"
+    url: https://github.com/OWASP/ASVS
+  - title: "OWASP Logging Cheat Sheet"
+    url: https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html
+  - title: "W3C: Subresource Integrity"
+    url: https://www.w3.org/TR/SRI/
+---
+
+## TL;DR
+*Engineering notes, not a compliance opinion.* The cheapest control is **scope**: let a provider take the card and keep only a **token**.
+If you touch card data: never store **CVV** (3.3.1.2), **mask** the PAN to at most BIN + last 4 (3.4.1), make stored PAN **unreadable** (3.5.1).
+Requirement 6 makes secure coding auditable; 6.4.3 and 11.6.1 guard payment-page scripts; Requirement 10 says what to log and for how long.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Account data** | Cardholder data (PAN, name, expiry, service code) plus sensitive authentication data, so that the standard can set rules for each part | PCI DSS v4.0.1, Req 3 overview and glossary |
+| **SAD** | Sensitive authentication data (full track, card verification code, PIN or PIN block), which must not be kept after authorization, so that stolen data can't make new payments | PCI DSS v4.0.1, 3.3.1 |
+| **CDE** | The cardholder data environment: system components, people and processes that store, process or send account data, plus anything that can affect them, so that scope is clear | PCI DSS v4.0.1 glossary |
+| **Scope reduction** | Design that keeps account data out of as many systems as possible (segmentation, tokenization, hosted fields), so that fewer systems need PCI controls | PCI DSS v4.0.1, scoping section |
+| **Bespoke and custom software** | Software your organisation writes or has written for it, so that Requirement 6 can apply secure-development rules to it | PCI DSS v4.0.1, Req 6 |
+| **Payment page** | A web page (or iframe) that collects payment data in the consumer's browser, so that 6.4.3 and 11.6.1 know which scripts to control | PCI DSS v4.0.1 glossary |
+
+The basics (PAN, tokenization, CDE, version dates) are in [PCI, GDPR and SOC 2](/docs/security/compliance-pci-gdpr-soc2). This page goes deeper into what you build.
+
+## Example first: a card top-up feature
+MiniBank lets customers top up a wallet with a Visa card. The first design:
+
+1. The React form posts `{pan, expiry, cvv, amount}` to `POST /topups`.
+2. The Spring service logs the request body at `DEBUG`, saves the card for next time, and calls the acquirer.
+3. The marketing team adds an analytics script to every page, including the payment page.
+
+Everything in this design is now in the CDE: the web server, the API, its logs, the log platform, the database and its backups. Plus a CVV stored after authorization (forbidden even if encrypted), and an unreviewed third-party script on the page that collects card numbers.
+
+**The fix: shrink scope first.**
+
+<Flow
+  id="pci-scope-reduction"
+  title="Card top-up with hosted fields: the PAN skips MiniBank"
+  nodes={[
+    { id: 'browser', label: 'Browser', subtitle: 'MiniBank page', icon: 'user', category: 'client', rank: 0, order: 0 },
+    { id: 'psp', label: 'Payment provider', subtitle: 'holds card data', icon: 'gateway', category: 'external', rank: 1, order: 0 },
+    { id: 'api', label: 'Top-up API', subtitle: 'tokens only', icon: 'service', category: 'service', rank: 2, order: 0 },
+    { id: 'db', label: 'Wallet DB', subtitle: 'token + last 4', icon: 'db', category: 'data', rank: 3, order: 0 },
+  ]}
+  steps={[
+    { edge: 'browser->psp', title: 'Card goes to the provider', text: 'The PAN, expiry and CVV are typed into the provider\'s iframe and sent straight to the provider.', label: 'PAN, CVV' },
+    { edge: 'psp->browser', title: 'A token comes back', text: 'The page receives a one-time token and the last four digits. No card data touches MiniBank.', kind: 'response', label: 'token' },
+    { edge: 'browser->api', title: 'Top-up with the token', text: 'POST /topups carries the token, amount and an idempotency key.', label: 'token' },
+    { edge: 'api->psp', title: 'Charge the token', text: 'The API asks the provider to charge the token. The provider authorises with the card network.', label: 'charge' },
+    { edge: 'api->db', title: 'Store what you need', text: 'Save the provider\'s reusable token, card brand and last four digits. Never the CVV.', label: 'INSERT' },
+  ]}
+/>
+
+The page that hosts the iframe is still a **payment page** in the eyes of 6.4.3 and 11.6.1, so its scripts still matter. How a merchant's Self-Assessment Questionnaire (SAQ) treats iframes has changed over time; **check the current SAQ and FAQs** with your QSA.
+
+## What a developer must do
+
+All numbers below were checked against the official *PCI DSS v4.0.1 Requirements and Testing Procedures* (June 2024).
+
+### Requirement 3: don't keep what you don't need
+
+| Req | The rule (short) | What you build |
+|---|---|---|
+| 3.2.1 | Keep account data to a minimum, with retention rules | A purge job; no "save card" without a reason |
+| 3.3.1 | SAD is not stored after authorization, **even if encrypted** | No CVV column, no CVV in logs, queues or error reports |
+| 3.3.1.2 | The card verification code is not stored after authorization | Clear it from memory and request objects after the call |
+| 3.4.1 | PAN is masked when displayed: **BIN and last four** are the maximum, unless a role needs more | A masking function used by every screen, report and export |
+| 3.5.1 | Stored PAN is unreadable: keyed hash of the whole PAN (3.5.1.1), truncation, index tokens, or strong cryptography | Prefer a provider token; else encrypt with keys in a KMS |
+| 3.6 / 3.7 | Protect keys; define key-management procedures, including cryptoperiods | See [encryption, KMS and HSM](/docs/security/encryption-kms-hsm) |
+| 6.5.5 | Live PANs are not used in pre-production (unless that environment is in the CDE) | Test card numbers only in dev, test and UAT |
+
+### Requirement 6: secure development you can prove
+
+| Req | The rule (short) | What it means day to day |
+|---|---|---|
+| 6.2.1 | Bespoke and custom software is developed securely, following industry standards and PCI DSS | A written secure SDLC: threat modelling, ASVS as the checklist |
+| 6.2.2 | Developers are trained at least once every 12 months, in secure design, coding and their tools | A yearly course and a record of it |
+| 6.2.3 | Code is reviewed **before release** for vulnerabilities, and fixes are made before release | Required reviewers on the main branch; SAST in CI |
+| 6.2.4 | Techniques are used to prevent common attacks: injection, attacks on data structures, crypto misuse, business-logic abuse, access-control bypass and more | Parameterised SQL, output encoding, authorization checks; see the [OWASP Top 10](/docs/security/owasp-top-10) |
+| 6.3.1 / 6.3.3 | Vulnerabilities are found, risk-ranked and patched (critical ones quickly) | Dependency scanning; critical patches within one month (6.3.3); see [supply chain](/docs/security/supply-chain) |
+| 6.3.2 | An inventory of bespoke software and its third-party components | An SBOM per release |
+| 6.4.1 / 6.4.2 | Public-facing web apps are protected; 6.4.2 requires an automated solution that detects and prevents web attacks | A WAF that blocks attacks, or alerts and someone investigates at once |
+| 6.5.1–6.5.6 | Change control, separated environments and roles, no live PANs and no test accounts in production | Pull requests, separate pipelines, remove test users before go-live |
+
+### 6.4.3 and 11.6.1: the payment page scripts
+
+Card-skimming attacks (often called Magecart) inject a few lines of JavaScript that copy what the customer types. These two requirements answer them:
+
+| | 6.4.3 | 11.6.1 |
+|---|---|---|
+| Goal | Only scripts you **approved** run on the payment page | You **notice** when scripts or security headers change |
+| Must have | A way to authorize each script; a way to assure its integrity; an inventory with a business or technical reason for each | A change- and tamper-detection mechanism that alerts on unauthorized changes to security-impacting HTTP headers and scripts, as the browser receives them |
+| Frequency | Ongoing | At least **weekly**, or as your targeted risk analysis (12.3.1) sets |
+| Tools | Subresource Integrity (`integrity=`), a strict CSP, a script inventory in the repo | CSP reporting, synthetic page checks, a commercial script monitor |
+
+```html title="Payment page: pinned scripts (excerpt)"
+<script src="https://js.psp.example/v3/fields.js"
+        integrity="sha384-...exact hash of the reviewed file..."
+        crossorigin="anonymous"></script>
+<!-- Content-Security-Policy: script-src 'self' https://js.psp.example; frame-src https://js.psp.example;
+     report-to csp-endpoint -->
+```
+
+SRI only works for files that never change. Providers that update their script in place often publish a versioned URL; otherwise rely on CSP plus monitoring. How CSP works is in [XSS and CSP](/docs/security/xss-csp).
+
+### Requirement 10: log the right things, never the card
+
+| Req | The rule (short) | What you build |
+|---|---|---|
+| 10.2.1.x | Audit logs capture access to cardholder data, all admin actions, access to the logs, failed logins, changes to identification and authentication, and more | An audit event for each of these, not just app debug logs |
+| 10.2.2 | Each event records user id, event type, date and time, success or failure, origin, and the affected data or component | A fixed audit schema |
+| 10.3.x | Logs are protected from reading and changing, and backed up promptly | Ship logs to a central, append-only store |
+| 10.4.1 | Security events and CDE logs are reviewed at least daily | Alerts and a review routine, often automated |
+| 10.5.1 | Keep audit logs for **at least 12 months**, the latest **3 months** immediately available | Hot and cold storage tiers |
+| 10.6.x | Clocks are synchronised | NTP on every host; log in UTC |
+
+And from Requirement 3: the log must never contain a full PAN or any SAD.
+
+```java
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+final class PanMasking {
+    // 13 to 19 digits, optionally split by spaces or dashes, as card numbers are typed.
+    private static final Pattern PAN = Pattern.compile("\\b(?:\\d[ -]?){12,18}\\d\\b");
+
+    private PanMasking() {
+    }
+
+    /** For screens: last four only, which is stricter than the BIN + last four that 3.4.1 allows. */
+    static String forDisplay(String pan) {
+        String digits = pan.replaceAll("\\D", "");
+        if (digits.length() < 13) {
+            throw new IllegalArgumentException("not a PAN");
+        }
+        return "•••• " + digits.substring(digits.length() - 4);
+    }
+
+    /** For logs and error messages: a last line of defence, not a substitute for not logging card data. */
+    static String scrub(String text) {
+        Matcher m = PAN.matcher(text);
+        StringBuilder out = new StringBuilder();
+        while (m.find()) {
+            m.appendReplacement(out, "[PAN REDACTED]");
+        }
+        return m.appendTail(out).toString();
+    }
+}
+```
+
+Compiled with JDK 25; not run. Use `scrub` in a logging filter (for example a Logback converter), and still design DTOs so card fields never reach `toString()`.
+
+## When you DON'T need this
+If a provider's hosted page collects the card and you store only tokens, most of Requirement 3 does not apply to your services. You still need secure development (Req 6) for the pages and APIs around it. Your QSA decides the final scope.
+
+## Gotchas
+- **"Encrypted CVV is fine."** It isn't. 3.3.1 says "even if encrypted".
+- **Error reports and APM.** Sentry, APM traces and HTTP access logs capture request bodies and query strings. Turn body capture off for payment endpoints.
+- **Plain SHA-256 of a PAN.** 3.5.1.1 requires a **keyed** hash; a plain hash of a 16-digit number with a known BIN can be brute-forced.
+- **Analytics and tag managers** on the payment page each count as scripts under 6.4.3. Remove them from that page.
+- **Test data.** A production database copied to UAT brings live PANs with it (6.5.5).
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"PCI DSS v4.0.1 is the card industry's security standard, and for a developer the biggest lever is scope. If a provider collects the card in an iframe and we store only a token, our services never see a PAN. Where we do touch card data, I never store the CVV, even encrypted, mask PANs to the last four, and keep stored PANs tokenized or encrypted with keys in a KMS. On the payment page, 6.4.3 and 11.6.1 mean every script is approved, integrity-checked and monitored. The trade-off is dependency on the provider, which is almost always worth it."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "We encrypt card data, so we're compliant." | "First we remove card data from our systems with tokenization; encryption still leaves the database in scope." |
+| "We don't log card numbers." | "Audit logs follow 10.2.2's fields, and a scrubbing filter plus DTO design keeps PAN and SAD out of logs, APM and error reports." |
+| "The PSP iframe handles security." | "The host page is still a payment page: 6.4.3 script inventory and integrity, 11.6.1 change detection on scripts and headers." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| What counts as SAD? | Full track data, the card verification code, and the PIN or PIN block. |
+| What may a call-centre screen show? | At most BIN and last four, unless the role has a documented business need (3.4.1). |
+| What changed with v4.0.1? | It's a limited revision of v4.0 (June 2024) with clarifications; v4.0 retired at the end of 2024. Details on the [compliance page](/docs/security/compliance-pci-gdpr-soc2). |
+| How is Requirement 6 audited? | Assessors look for evidence: SDLC documents, training records, review records, scan results and change tickets. |
+
+## Practice: solve it, then explain it
+
+**Problem.** Review this top-up design and list what violates PCI DSS v4.0.1, with the requirement and the fix:
+- `TopupRequest(String pan, String expiry, String cvv, BigDecimal amount)` is a Java record, logged at `INFO` on every request.
+- Saved cards are stored as `sha256(pan)` plus the encrypted PAN, and the CVV encrypted "for one-click payments".
+- The payment page loads a chat widget and a tag manager.
+- UAT is refreshed weekly from a production dump.
+
+<details>
+<summary>Show a model answer</summary>
+
+| Problem | Requirement | Fix |
+|---|---|---|
+| Record `toString()` logs PAN and CVV | 3.3.1, 3.5.1; 10 (logs must not hold card data) | Hosted fields so the API gets a token; never log request bodies; scrubbing filter |
+| CVV stored, even encrypted | 3.3.1, 3.3.1.2 | Delete it. One-click payments use the provider's stored token |
+| Plain SHA-256 of PAN, next to the encrypted PAN | 3.5.1.1 (keyed hash), 3.5.1 (correlation between versions) | Store only the provider token and last four |
+| Chat widget and tag manager on the payment page | 6.4.3, 11.6.1 | Remove them from that page; inventory, SRI/CSP and change detection for what remains |
+| Production dump in UAT | 6.5.5 | Synthetic data and test card numbers |
+
+**Say it:** "Almost every issue disappears with one change: the card goes straight to the provider and we keep a token. Then I'd lock down the payment page's scripts and stop production data reaching UAT."
+
+</details>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "A product owner wants to keep the CVV, encrypted with a KMS key, to speed up repeat payments. What do you say?",
+    options: [
+      { label: "No: SAD, including the CVV, must not be stored after authorization, even if encrypted", description: "PCI DSS 3.3.1 and 3.3.1.2. Use the provider's stored-card token instead.", correct: true },
+      { label: "Yes, if the KMS key is rotated yearly", description: "Key management doesn't make storing SAD allowed." },
+      { label: "Yes, for up to 90 days", description: "There is no retention window for SAD after authorization." }
+    ]
+  },
+  {
+    question: "Which requirement makes you keep an inventory, with reasons, of every script on the payment page?",
+    options: [
+      { label: "6.4.3", description: "Each script must be authorized, integrity-assured and listed with a justification.", correct: true },
+      { label: "11.6.1", description: "11.6.1 is about detecting and alerting on changes, not about the inventory." },
+      { label: "10.2.1", description: "10.2.1 is about audit logs being enabled." }
+    ]
+  },
+  {
+    question: "How long must audit logs be retained under 10.5.1?",
+    options: [
+      { label: "At least 12 months, the latest 3 months immediately available", description: "This is the requirement's exact split.", correct: true },
+      { label: "90 days", description: "That is only the immediately-available part." },
+      { label: "7 years", description: "Local banking or tax law may ask for longer, but PCI DSS says 12 months minimum." }
+    ]
+  },
+  {
+    question: "Earlier topic: why is a keyed hash (HMAC) required instead of plain SHA-256 for a PAN?",
+    options: [
+      { label: "A PAN has few unknown digits, so a plain hash can be brute-forced; a secret key stops that", description: "3.5.1.1 requires keyed cryptographic hashes with key management.", correct: true },
+      { label: "SHA-256 is broken", description: "SHA-256 is still strong; the input space is the problem." },
+      { label: "HMAC can be reversed when needed", description: "No hash can be reversed; use tokens or encryption if you must get the PAN back." }
+    ]
+  }
+]} />
+
+## Sources
+- [PCI DSS v4.0.1 Requirements and Testing Procedures](https://www.pcisecuritystandards.org/document_library/) (June 2024): requirement text for 3.2.1–3.5.1.1, 6.2.1–6.5.6, 10.2.1–10.6.1, 11.6.1, checked 2026-12-17
+- [OWASP ASVS 5.0.0](https://github.com/OWASP/ASVS) as the secure-coding checklist for 6.2.1
+- [OWASP Logging Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html)
+- [W3C Subresource Integrity](https://www.w3.org/TR/SRI/)
+- Overview here: [PCI, GDPR and SOC 2](/docs/security/compliance-pci-gdpr-soc2)

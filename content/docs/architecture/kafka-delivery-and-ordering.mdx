@@ -1,0 +1,330 @@
+---
+title: "Kafka delivery guarantees and ordering"
+description: "At-most-once, at-least-once and exactly-once in Kafka; the idempotent producer, transactions, per-partition order, consumer groups, offsets and rebalancing."
+updated: "2026-12-17"
+verified: "2026-12-17"
+kind: concept
+type: explanation
+level: intermediate
+tags: [architecture, kafka, messaging, ordering, reliability, banking, interview]
+tested_with:
+  kafka: "4.4.0 (apache/kafka:4.4.0, single KRaft node, CLI tools)"
+  java: "25 with kafka-clients 4.4.0 from the Spring Boot 4.2.0 BOM (compiled only, not run)"
+cards:
+  - q: "When is a Kafka consumer at-most-once vs at-least-once?"
+    a: "It depends on when it commits the offset: before processing is at-most-once (a crash loses the message); after processing is at-least-once (a crash repeats it)."
+  - q: "What does the idempotent producer prevent?"
+    a: "Duplicates and reordering in a partition caused by the producer's own retries. The broker dedupes by producer id and sequence number."
+  - q: "What must a consumer set to not see records from aborted Kafka transactions?"
+    a: "isolation.level=read_committed. The default is read_uncommitted."
+  - q: "Kafka keeps order within what?"
+    a: "Within one partition. Events with the same key go to the same partition, so use the account id as the key."
+  - q: "Why does adding partitions to a topic break per-key order?"
+    a: "The default partitioner maps a key by hashing it modulo the partition count. A new count sends the same key to a different partition, so old and new events for it are no longer in one ordered log."
+related:
+  - architecture/queues-async
+  - architecture/event-driven-outbox
+  - architecture/design-a-payment-system
+  - architecture/saga-vs-two-phase-commit
+sources:
+  - title: "Apache Kafka 4.4 docs: Design, Message delivery semantics"
+    url: https://kafka.apache.org/44/design/design/
+  - title: "Apache Kafka 4.4 docs: Producer configs"
+    url: https://kafka.apache.org/44/configuration/producer-configs/
+  - title: "Apache Kafka 4.4 docs: Consumer configs"
+    url: https://kafka.apache.org/44/configuration/consumer-configs/
+  - title: "Apache Kafka: 4.0.0 release announcement (ZooKeeper removed, KIP-848 GA)"
+    url: https://kafka.apache.org/blog/2025/03/18/apache-kafka-4.0.0-release-announcement/
+  - title: "Apache Kafka downloads (current releases)"
+    url: https://kafka.apache.org/community/downloads/
+---
+
+## TL;DR
+Kafka is **at-least-once by default**: commit the offset **after** the work, and make consumers idempotent.
+Order holds only **within a partition**, so key by **account id**. The idempotent producer and transactions give exactly-once **inside Kafka only**.
+Since Kafka 4.0 there is no ZooKeeper: clusters run in **KRaft** mode.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Partition** | An ordered, append-only log that is one part of a topic, so that a topic can be spread over brokers and read in parallel | Kafka docs, Design |
+| **Offset** | A record's position number in its partition, so that a consumer can say where it is | Kafka docs, Design |
+| **Committed offset** | The offset a consumer group has saved as "processed up to here", so that after a restart or rebalance a member resumes from there | Kafka docs, Consumer position |
+| **Consumer group** | A set of consumers that share a subscription, so that each partition is read by exactly one member at a time | Kafka docs, Design |
+| **Rebalance** | A process that moves partitions between group members when one joins, leaves or stops polling, so that every partition always has an owner | Kafka docs, Consumer configs |
+| **Idempotent producer** | A producer mode in which the broker gives it an id and dedupes by sequence number, so that a retry doesn't write a record twice | Kafka docs, Message delivery semantics |
+| **Kafka transaction** | A set of writes to several partitions, plus consumer offsets, that commit or abort together, so that read-process-write inside Kafka happens exactly once | Kafka docs, Using transactions |
+
+Basics (what a queue is, DLQs, the three semantics in one table) are in [queues and async work](/docs/architecture/queues-async). This page goes deeper on Kafka itself.
+
+## Example first: what we saw in one container
+We started `apache/kafka:4.4.0`, created a topic `transfers` with **3 partitions**, and sent 9 events keyed by account (A1, B1, C1, A2, …).
+
+| Partition | Offsets | Key: values in order |
+|---|---|---|
+| 0 | 0–5 | `acct-A`: A1, A2, A3 and `acct-C`: C1, C2, C3 (interleaved) |
+| 1 | — | empty |
+| 2 | 0–2 | `acct-B`: B1, B2, B3 |
+
+Three lessons from that run:
+
+1. **Per key, order held**: A1 → A2 → A3 in one partition.
+2. **Keys don't spread evenly**: two of three accounts hashed to partition 0, and partition 1 got nothing. With few keys, one partition (and one consumer) does most of the work.
+3. **No commit, no progress**: a consumer in group `fee-svc` read all 9 with `enable.auto.commit=false` and never committed. Starting the group again delivered **the same 9 again**. After a run that committed, the group's offsets were 6 and 3 (lag 0), and a third run read 0 new messages.
+
+That third point is at-least-once delivery, live: a crash before the offset commit means the work comes back.
+
+## Delivery semantics: where you commit
+
+| Semantic | Consumer does | Producer does | Bank use |
+|---|---|---|---|
+| At-most-once | Commit offset, then process | No retries | Metrics only |
+| At-least-once (default) | Process, then commit offset | Retries (`acks=all`) | Almost everything, with idempotent consumers |
+| Exactly-once (inside Kafka) | Commit offsets **inside** the producer's transaction | Transactional producer | Kafka-to-Kafka processing |
+
+The Kafka docs: "Kafka guarantees at-least-once delivery by default."
+
+**The exactly-once limit.** A Kafka transaction covers Kafka writes and Kafka offsets. Your PostgreSQL insert or the SMS gateway is outside it. So a consumer that writes to the database is still at-least-once: dedupe with an inbox table or a unique key in the **same** database transaction ([event-driven outbox](/docs/architecture/event-driven-outbox)).
+
+## The producer side
+
+| Setting (Kafka 4.4 default) | What it does |
+|---|---|
+| `acks=all` | The leader waits for all in-sync replicas before it says OK |
+| `enable.idempotence=true` | Broker dedupes retries by producer id + sequence number |
+| `retries=2147483647` | Retry transient errors until `delivery.timeout.ms` runs out |
+| `max.in.flight.requests.per.connection=5` | Up to 5 unacknowledged batches; idempotence needs 5 or fewer |
+| `transactional.id` (unset) | Set it to use transactions; it turns on idempotence too |
+
+Without idempotence, a retry after a lost acknowledgement writes the record **twice**, and with several batches in flight a retried batch can land **after** a later one. The idempotent producer fixes both, but only for one producer session; a restarted app with no `transactional.id` is a new producer, so your own retries above Kafka still need an id the consumer can dedupe.
+
+## The consumer side
+
+| Setting (Kafka 4.4 default) | Why it matters |
+|---|---|
+| `enable.auto.commit=true` | Commits on a timer during `poll()`. Fine if you finish each batch before the next poll; it can skip work if you hand records to other threads |
+| `isolation.level=read_uncommitted` | Sees records from aborted transactions. Set `read_committed` when producers use transactions |
+| `auto.offset.reset=latest` | A **new** group starts at the end and skips old records. Use `earliest` when it must read history |
+| `max.poll.interval.ms=300000` | Process longer than 5 minutes between polls, and the member is removed: its partitions move and uncommitted work repeats |
+
+### Rebalancing
+When a member joins, leaves or stops polling, its partitions move to others. Anything it processed but hadn't committed is delivered again to the new owner. So duplicates come not only from crashes but also from **deploys and slow handlers**.
+
+Kafka 4.0 made the new consumer group protocol (KIP-848) generally available. The broker side is on by default, but clients must opt in with `group.protocol=consumer`; the 4.4 default is still `classic`. Check the current docs before you rely on either.
+
+## Ordering
+
+| Rule | Consequence |
+|---|---|
+| Order is per partition | Key by account id so one account's events stay in order |
+| Key → partition is a hash modulo the partition count | **Adding partitions** moves keys; order across the change is lost |
+| One partition → one consumer in a group | Max parallelism = partition count |
+| A retry topic or DLQ is another log | Re-publishing a failed event puts it **after** newer events for that key |
+
+For money, if event 2 for an account must never run before event 1, don't move a failed event to a retry topic and carry on: stop that key (or the partition), alert, and fix. Or make handlers order-tolerant, for example with a version number the consumer checks.
+
+## ▶ Flow: watch it work
+<Flow
+  id="arch-kafka-redelivery"
+  title="Crash before the offset commit"
+  nodes={[
+    { id: 'prod', label: 'Outbox relay', subtitle: 'Producer', icon: 'service', category: 'service', rank: 0, order: 0 },
+    { id: 'topic', label: 'transfers p0', subtitle: 'Partition log', icon: 'queue', category: 'data', rank: 1, order: 0 },
+    { id: 'c1', label: 'Fee consumer 1', subtitle: 'Crashes', icon: 'pod', category: 'concrete', rank: 2, order: 0 },
+    { id: 'c2', label: 'Fee consumer 2', subtitle: 'New owner', icon: 'pod', category: 'concrete', rank: 2, order: 1 },
+    { id: 'db', label: 'PostgreSQL', subtitle: 'Fee + inbox', icon: 'db', category: 'data', rank: 3, order: 0 },
+  ]}
+  steps={[
+    { edge: 'prod->topic', title: 'Append A1', text: 'acks=all and idempotence: written once, in order, for key acct-A.', label: 'key acct-A' },
+    { edge: 'topic->c1', title: 'Consumer 1 polls', text: 'It owns partition 0 in group fee-svc.', label: 'poll' },
+    { edge: 'c1->db', title: 'Fee posted', text: 'Fee row and inbox row (message id) commit together.', label: 'commit' },
+    { edge: 'topic->c2', title: 'Crash, rebalance', text: 'Consumer 1 dies before committing the offset. Partition 0 moves to consumer 2, which reads A1 again.', kind: 'error', label: 'again' },
+    { edge: 'c2->db', title: 'Duplicate ignored', text: 'The inbox already has this message id: no second fee. Then the offset is committed.', kind: 'response', label: 'dedupe' },
+  ]}
+/>
+
+## Code
+Producer settings and a read-process-write loop with a Kafka transaction, using the plain `kafka-clients` API (compiled against the version in the Spring Boot 4.2.0 BOM, not run):
+
+```java
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Properties;
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.ConsumerRecords;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.consumer.OffsetAndMetadata;
+import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.KafkaException;
+import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.errors.ProducerFencedException;
+import org.apache.kafka.common.serialization.StringDeserializer;
+import org.apache.kafka.common.serialization.StringSerializer;
+
+final class FeeCalculator {
+    static KafkaProducer<String, String> producer(String bootstrap) {
+        Properties p = new Properties();
+        p.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrap);
+        p.put(ProducerConfig.ACKS_CONFIG, "all");
+        p.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
+        // Stable per instance, so a restarted instance fences off its old self.
+        p.put(ProducerConfig.TRANSACTIONAL_ID_CONFIG, "fee-calculator-1");
+        p.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
+        p.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
+        return new KafkaProducer<>(p);
+    }
+
+    static KafkaConsumer<String, String> consumer(String bootstrap) {
+        Properties c = new Properties();
+        c.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrap);
+        c.put(ConsumerConfig.GROUP_ID_CONFIG, "fee-calculator");
+        c.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
+        c.put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed");
+        c.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        c.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
+        c.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
+        return new KafkaConsumer<>(c);
+    }
+
+    static void run(KafkaConsumer<String, String> consumer, KafkaProducer<String, String> producer) {
+        producer.initTransactions();
+        consumer.subscribe(List.of("transfer.completed"));
+        while (true) {
+            ConsumerRecords<String, String> records = consumer.poll(Duration.ofSeconds(1));
+            if (records.isEmpty()) {
+                continue;
+            }
+            producer.beginTransaction();
+            try {
+                Map<TopicPartition, OffsetAndMetadata> next = new HashMap<>();
+                for (ConsumerRecord<String, String> r : records) {
+                    // Same key in, same key out: the fee event keeps the account's order.
+                    producer.send(new ProducerRecord<>("fee.charged", r.key(), "fee-for:" + r.value()));
+                    next.put(new TopicPartition(r.topic(), r.partition()), new OffsetAndMetadata(r.offset() + 1));
+                }
+                producer.sendOffsetsToTransaction(next, consumer.groupMetadata());
+                producer.commitTransaction();
+            } catch (ProducerFencedException e) {
+                producer.close();
+                throw e;
+            } catch (KafkaException e) {
+                producer.abortTransaction();
+                rewind(consumer);
+            }
+        }
+    }
+
+    // After an abort the consumer's position has already moved on; go back to the committed offsets.
+    private static void rewind(KafkaConsumer<String, String> consumer) {
+        Map<TopicPartition, OffsetAndMetadata> committed = consumer.committed(consumer.assignment());
+        for (TopicPartition tp : consumer.assignment()) {
+            OffsetAndMetadata o = committed.get(tp);
+            if (o == null) {
+                consumer.seekToBeginning(List.of(tp));
+            } else {
+                consumer.seek(tp, o.offset());
+            }
+        }
+    }
+}
+```
+
+The output topic and the input offsets commit together, so a crash never gives a fee event without its offset, or the reverse. In Spring, `spring-kafka`'s `KafkaTransactionManager` and `@KafkaListener` do the same loop for you.
+
+## When you DON'T need this
+If one service writes and reads its own events and order doesn't matter, a database table polled with `FOR UPDATE SKIP LOCKED` is simpler than Kafka ([queues and async work](/docs/architecture/queues-async)). Kafka transactions are only worth it for Kafka-to-Kafka pipelines.
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "A durable, replayable log: a new consumer can read history from offset 0.",
+    "Per-key order with parallelism across partitions.",
+    "Idempotent producer on by default; transactions for Kafka-to-Kafka exactly-once.",
+  ]}
+  cons={[
+    "Exactly-once stops at Kafka's edge: database and HTTP effects still need dedupe.",
+    "Rebalances and slow handlers cause redelivery.",
+    "Partition count is hard to change without breaking per-key order.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'Queues and async work', href: '/docs/architecture/queues-async', summary: 'Delivery semantics, DLQs and idempotent consumers in general.' },
+    { name: 'Event-driven outbox', href: '/docs/architecture/event-driven-outbox', summary: 'How events get into Kafka without a dual write.' },
+    { name: 'Design a payment system', href: '/docs/architecture/design-a-payment-system', summary: 'Where Kafka fits in a transfer flow.' },
+  ]}
+/>
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Kafka's delivery guarantee depends on where the consumer commits its offset: before the work is at-most-once, after is at-least-once, which is the default. Exactly-once exists, through the idempotent producer and transactions, but only for Kafka-to-Kafka processing. In a bank I key transfer events by account id, because Kafka orders only within a partition, and the fee consumer dedupes by message id in the same database transaction as the fee. The trade-off: duplicates still come from rebalances, and I can't add partitions later without breaking per-key order."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Kafka is exactly-once." | "Only inside Kafka. My database write is at-least-once, so I dedupe." |
+| "Kafka keeps messages in order." | "Per partition. I key by account id, and I don't add partitions to a keyed topic casually." |
+| "Duplicates only come from crashes." | "Also from rebalances: deploys, or a handler slower than `max.poll.interval.ms`." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| What happened to ZooKeeper? | Removed in Kafka 4.0. Metadata is managed by Kafka's own Raft quorum (KRaft). |
+| How do you read only committed transactional data? | `isolation.level=read_committed` on the consumer; the default is `read_uncommitted`. |
+| One key is very hot. What now? | Its partition and consumer are the bottleneck. Split the work by sub-key if order allows, or speed up the handler. |
+| Why did my new consumer group miss old events? | `auto.offset.reset=latest` by default: a new group starts at the end. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A `transfers` topic with 6 partitions, keyed by account id. The team (1) raises it to 12 partitions for more consumers, (2) sends failed events to `transfers-retry` and moves on, and (3) runs a handler that sometimes takes 7 minutes. Customers see "fee charged twice" and "refund before payment".
+
+Explain each symptom and fix it.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **12 partitions**: keys now hash to new partitions, so an account's new events may be read before its old ones still in the old partition. Fix: plan partition count up front; if you must change it, drain the topic first or create a new topic and switch over.
+2. **Retry topic**: a failed payment event is re-read **after** the account's refund event, so "refund before payment". Fix: for order-sensitive keys, block that key and retry in place, or check a version number in the handler.
+3. **7-minute handler**: longer than `max.poll.interval.ms` (5 minutes by default), so the consumer is removed, its partitions move, and uncommitted events are processed again: double fees. Fix: shorten the work or hand off to a job, and dedupe fees by message id in the same transaction.
+
+**Say it:** "Order lives in a partition, so resizing the topic and side-lining failures both break it. The double fee is a rebalance redelivery; the real fix is an idempotent consumer, because duplicates will happen anyway."
+
+</details>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "A consumer processes a record, writes to PostgreSQL, then crashes before committing the offset. What happens?",
+    options: [
+      { label: "The record is delivered again; the database write must be deduped", description: "At-least-once: the committed offset is still before this record.", correct: true },
+      { label: "Nothing: Kafka knows it was processed", description: "Kafka only knows committed offsets." },
+      { label: "The record is lost", description: "That happens only if the offset was committed before processing." }
+    ]
+  },
+  {
+    question: "Producer retries a batch after a lost acknowledgement. With enable.idempotence=true, what does the broker do?",
+    options: [
+      { label: "Detects the same producer id and sequence number and drops the duplicate", description: "That is the idempotent producer.", correct: true },
+      { label: "Writes it again at a new offset", description: "That is what happens without idempotence." },
+      { label: "Rejects the whole topic until an admin fixes it", description: "Retries are expected; dedupe handles them." }
+    ]
+  },
+  {
+    question: "Earlier topic (outbox): why not call kafkaProducer.send() inside the @Transactional transfer method?",
+    options: [
+      { label: "Kafka doesn't join the database transaction: the event can go out and the transfer still roll back", description: "Use an outbox row in the same transaction instead.", correct: true },
+      { label: "send() is blocking and too slow", description: "It is asynchronous; the problem is two separate writes." },
+      { label: "Kafka transactions make it safe", description: "A Kafka transaction doesn't include PostgreSQL." }
+    ]
+  }
+]} />

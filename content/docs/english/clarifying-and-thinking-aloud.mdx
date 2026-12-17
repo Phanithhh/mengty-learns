@@ -1,0 +1,250 @@
+---
+title: "Clarifying and thinking aloud in English"
+description: "Phrases for technical interviews: ask clarifying questions, buy time, repair a mistake, state trade-offs and check understanding."
+kind: lesson
+type: reference
+level: intermediate
+cefr: B1
+tags: [english, interviews, speaking, kh-focus]
+updated: "2026-12-17"
+status: stable
+cards:
+  - q: "What is a polite way to say you did not understand a question?"
+    a: "\"Sorry, I'm not sure I follow. Do you mean X or Y?\" It is softer than \"I don't understand\" and shows your best guess."
+  - q: "How do you buy time without going silent?"
+    a: "\"Let me think about that for a moment.\" or \"Give me a second to organise my thoughts.\" Then think aloud: say what you already know."
+  - q: "How do you correct your own mistake in an interview?"
+    a: "\"Sorry, let me correct that. I said X, but I meant Y.\" Say it calmly and go on. Fixing it yourself is a good signal."
+  - q: "What sentence shape states a trade-off clearly?"
+    a: "\"If we use X, we get A, but we lose B.\" or \"X is simpler, but Y scales better. Here I'd choose X because...\""
+  - q: "Why is \"Can you repeat again?\" wrong?"
+    a: "Repeat already means \"say again\", so \"again\" is extra. Say \"Could you repeat that, please?\""
+related:
+  - career/think-aloud
+  - career/interview-plan-cambodia
+  - career/system-design-framework
+  - english/g1/questions
+  - english/top-20-mistakes
+sources:
+  - title: "Tech Interview Handbook: Coding Interview"
+    url: https://www.techinterviewhandbook.org/coding-interview-prep/
+  - title: "Cambridge Dictionary: English Grammar Today"
+    url: https://dictionary.cambridge.org/grammar/british-grammar/
+  - title: "Google Technical Writing"
+    url: https://developers.google.com/tech-writing
+---
+
+## TL;DR
+
+In a technical interview, the words around your answer matter: they show how you think. Learn five small phrase sets: **clarify, buy time, repair, trade-off, check**.
+Short, polite, ready-made sentences keep you calm and keep the interviewer with you.
+
+## You will learn
+
+<YouWillLearn
+  items={[
+    "Ask clarifying questions that change your solution",
+    "Buy time and repair mistakes without losing your flow",
+    "State a trade-off and check understanding in one clear sentence",
+  ]}
+/>
+
+[How to think aloud](/docs/career/think-aloud) explains **what** to say at each step of a coding interview. This page is about the **English**: the exact phrases, the grammar behind them, and the mistakes to avoid.
+
+## 1. An example first
+
+<Dialogue
+  title="Technical round: a transfer endpoint"
+  speakers={["Interviewer", "Candidate"]}
+  lines={[
+    { speaker: "Interviewer", text: "Design an endpoint to transfer money between two accounts." },
+    { speaker: "Candidate", text: "Sure. Before I start, can I ask a few questions? Are both accounts in the same bank, and in the same currency?", note: "Clarify: two questions that change the design." },
+    { speaker: "Interviewer", text: "Same bank. Currency can be USD or KHR." },
+    { speaker: "Candidate", text: "OK. So should I assume no currency exchange, so a USD account only sends to a USD account?", note: "Clarify: states an assumption and asks to confirm it." },
+    { speaker: "Interviewer", text: "Yes, assume that." },
+    { speaker: "Candidate", text: "Let me think for a second... OK. I'd use a POST endpoint with an idempotency key, and do the debit and credit in one transaction.", note: "Buy time, then a clear plan." },
+    { speaker: "Candidate", text: "Sorry, let me correct that. I said PUT earlier, but I mean POST, because each transfer is a new resource.", note: "Repair: calm and short." },
+    { speaker: "Candidate", text: "Locking both rows is simpler, but it can slow down busy accounts. For a first version I'd lock, because correctness comes first. Does that sound reasonable?", note: "Trade-off, then check." },
+  ]}
+/>
+
+Nothing here is advanced English. The candidate uses short sentences and the same few patterns again and again.
+
+## 2. Clarifying questions
+
+Ask before you solve. A good clarifying question is one where the answer **changes your solution**.
+
+| Goal | Say this |
+|---|---|
+| Check the input | "What does the input look like? Can it be empty?" |
+| Offer two options | "Do you mean X or Y?" |
+| State an assumption | "Can I assume the list is sorted?" / "Should I assume one currency?" |
+| Check the size | "Roughly how many requests per second should this handle?" |
+| Check the scope | "Should I focus on the API design or on the database?" |
+| Check the output | "Should I return the transaction id, or just success or failure?" |
+
+**Grammar note.** "Can I assume...?", "Should I...?" and "Do you mean...?" are all *question* forms: the helper verb comes first. Not "I can assume...?" with rising voice only. More in [Questions](/docs/english/g1/questions).
+
+## 3. Buying time
+
+Silence of five seconds feels long. One sentence fixes it.
+
+| Situation | Say this |
+|---|---|
+| You need a moment | "Let me think about that for a moment." |
+| A hard question | "That's a good question. Give me a second." |
+| You want to organise | "Let me organise my thoughts. There are two parts to this." |
+| You need to write | "Can I write this down first?" |
+| You start from what you know | "Let me start with what I know. A simple version would be..." |
+
+Then **think aloud**: say what you know, what is unclear, and what you will try. "Let me think" followed by one minute of silence does not help.
+
+## 4. Repairing a mistake
+
+Everyone makes mistakes. A calm repair is a good signal: it shows you check your own work.
+
+| Situation | Say this |
+|---|---|
+| Wrong word | "Sorry, I mean POST, not PUT." |
+| Wrong idea | "Wait, that's not right. Let me correct that." |
+| A bug you just found | "I see a problem here: this fails when the list is empty. Let me fix it." |
+| Lost your sentence | "Let me say that again more clearly." |
+| You don't know | "I'm not sure about the exact method name, but the idea is..." |
+| You don't know at all | "I haven't used that directly. My guess would be X. Is that close?" |
+
+Avoid long apologies like "Sorry, sorry, my English is bad." Say one short "sorry" and continue.
+
+## 5. Stating trade-offs
+
+A mid-level answer names both sides and makes a choice. Three sentence shapes cover almost every case.
+
+<PatternBank
+  title="Trade-off sentence shapes"
+  patterns={[
+    { pattern: "If we use ___, we get ___, but we lose ___.", example: "If we use a cache, we get faster reads, but we lose some freshness." },
+    { pattern: "___ is simpler, but ___ is better for ___.", example: "A single database is simpler, but read replicas are better for heavy reporting." },
+    { pattern: "In this case I'd choose ___ because ___.", example: "In this case I'd choose a database lock because a wrong balance is worse than a slow one." },
+    { pattern: "It depends on ___. If ___, I'd ___; if not, I'd ___.", example: "It depends on traffic. If it's low, I'd keep one server; if not, I'd add a queue." },
+  ]}
+/>
+
+**Grammar note.** "I'd" means "I would". Use it for choices in a hypothetical design: "I'd add an index." It sounds more natural than "I will add" when nothing is built yet. Say "It **depends** on", not "It is depend on".
+
+## 6. Checking understanding
+
+Check after a big step, not after every sentence.
+
+| Goal | Say this |
+|---|---|
+| Check direction | "Does that sound reasonable so far?" |
+| Invite correction | "Is this the direction you had in mind?" |
+| Summarise | "So, to sum up: POST endpoint, one transaction, idempotency key." |
+| Check their meaning | "Just to check: by 'fast', do you mean low latency or high throughput?" |
+| Before moving on | "Should I go deeper here, or move on to testing?" |
+
+## 7. Common mistakes
+
+| Avoid | Say instead | Why |
+|---|---|---|
+| "Can you repeat again?" | "Could you repeat that, please?" | *Repeat* already means "say again". |
+| "I don't understand your question." | "Sorry, I'm not sure I follow. Do you mean X or Y?" | Softer, and it shows your best guess. |
+| "What is mean 'idempotent'?" | "What do you mean by 'idempotent'?" / "What does 'idempotent' mean?" | *Mean* is a verb; use *do/does*. |
+| "Wait me a minute." | "Give me a minute." / "Wait a minute." | *Wait* takes no object here. |
+| "I think about it." | "Let me think about it." | "Let me" + verb for what you'll do now. |
+| "It is depend on the traffic." | "It depends on the traffic." | *Depend* is a verb. |
+| "Yes yes yes, I know." | "Yes, I know that one." | Repeating sounds impatient. |
+
+## Say it in an interview
+
+<Callout title="A strong opening (about 30 seconds)">
+"Before I start, I'd like to check a few things. Is the input sorted? Can it be empty? And roughly how big can it be? ... OK, thanks. So I'll assume a sorted list of up to a million items. My first idea is two pointers, which is O(n) time. A hash set would also work, but it uses more memory. Since the list is sorted, I'd choose two pointers. Does that sound reasonable?"
+</Callout>
+
+| Weak | Strong |
+|---|---|
+| Starts coding at once, in silence. | "Before I start, can I ask two questions?" |
+| "Hmm... hmm..." for 20 seconds. | "Let me think for a moment. A simple version would be a loop over all pairs." |
+| "No, no, sorry, sorry, wrong, sorry." | "Sorry, let me correct that. I meant the right pointer." |
+| "This way is good." | "This is O(n) but uses extra memory. Since memory is cheap here, I'd accept that." |
+
+## Gotchas
+
+- **Too many questions.** Ask two or three that change the solution, then start. Ten questions look like avoiding the problem.
+- **"Let me think", then silence.** Buy time, then think aloud.
+- **Hidden assumptions.** If you assume something, say it aloud so the interviewer can correct you.
+- **Never choosing.** "It depends" is only half an answer. Finish with "...and here I'd choose X because Y."
+
+## Practice: solve it, then explain it
+
+**Problem.** The interviewer says: "Write a method that returns the top 5 customers by total transfer amount this month." Say aloud: two clarifying questions, one sentence to buy time, one trade-off with a choice, and one check. Then imagine you said "top 10" by mistake: say the repair. Then reveal the model.
+
+<details>
+<summary>Show a model answer</summary>
+
+**Clarify:** "Is the data in a database or in a list in memory? And do I count only outgoing transfers, or both in and out?"
+
+**Buy time:** "OK, let me think for a moment... Let me start with what I know: I need to group by customer and sum the amounts."
+
+**Trade-off:** "If the data is in the database, I could do it in SQL with GROUP BY and LIMIT 5, which is fast and moves less data. Doing it in Java with streams is easier to unit test, but it loads every row. Here I'd choose SQL, because a month of transfers can be a lot of rows."
+
+**Check:** "Does that sound reasonable, or would you like to see the Java version?"
+
+**Repair:** "Sorry, I said top 10. I mean top 5, so LIMIT 5."
+
+**Why it works:** each question changes the solution, the trade-off names both sides and ends with a choice and a reason, and the repair is one short sentence.
+
+</details>
+
+## Key takeaways
+
+<KeyTakeaways
+  items={[
+    "Clarify with questions whose answers change your solution; state your assumptions aloud.",
+    "Buy time with one sentence, then think aloud instead of going silent.",
+    "Repair a mistake in one calm sentence and continue.",
+    "State a trade-off with 'If we use X, we get A, but we lose B', then make a choice.",
+  ]}
+/>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "You did not understand the interviewer's question. What is the best reply?",
+    options: [
+      { label: "Sorry, I'm not sure I follow. Do you mean X or Y?", description: "Polite, and your guess helps the interviewer rephrase.", correct: true },
+      { label: "Can you repeat again?", description: "'Repeat' already means 'say again', so 'again' is extra." },
+      { label: "I don't understand your question.", description: "Grammatically fine but blunt, and it gives the interviewer nothing to work with." }
+    ]
+  },
+  {
+    question: "Which sentence states a trade-off best?",
+    options: [
+      { label: "A cache gives faster reads, but data can be stale. Here I'd accept that, because balances come from the database.", description: "Both sides plus a choice with a reason.", correct: true },
+      { label: "A cache is good.", description: "Only one side, and no reason." },
+      { label: "It depends.", description: "Half an answer: say what it depends on and make a choice." }
+    ]
+  },
+  {
+    question: "You notice you said 'PUT' but meant 'POST'. What do you do?",
+    options: [
+      { label: "Say 'Sorry, I mean POST, not PUT' and continue", description: "A short, calm repair shows you check your work.", correct: true },
+      { label: "Ignore it and hope the interviewer didn't notice", description: "They usually notice; fixing it yourself is a better signal." },
+      { label: "Apologise for your English for a while", description: "Long apologies waste time and draw attention to the mistake." }
+    ]
+  },
+  {
+    question: "Which is correct?",
+    options: [
+      { label: "What does 'idempotent' mean?", description: "Questions with 'mean' need 'do' or 'does'.", correct: true },
+      { label: "What is mean 'idempotent'?", description: "'Mean' is a verb, so 'is mean' is wrong." },
+      { label: "What means 'idempotent'?", description: "Not standard in a question like this; use 'What does ... mean?'" }
+    ]
+  }
+]} />
+
+## Sources
+
+- [Tech Interview Handbook: Coding Interview](https://www.techinterviewhandbook.org/coding-interview-prep/)
+- [Cambridge Dictionary: English Grammar Today](https://dictionary.cambridge.org/grammar/british-grammar/)
+- [Google Technical Writing](https://developers.google.com/tech-writing)

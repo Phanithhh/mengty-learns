@@ -9,6 +9,7 @@
     "proxies-and-aop",
     "transactional",
     "jpa-persistence-context",
+    "jpa-mapping",
     "jpa-fetching-n-plus-one",
     "connection-pool",
     "flyway-migrations",

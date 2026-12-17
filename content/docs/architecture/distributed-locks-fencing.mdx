@@ -1,0 +1,298 @@
+---
+title: "Distributed locks, leases and fencing tokens"
+description: "Why a distributed lock is really a lease, how fencing tokens stop a paused client from writing, and PostgreSQL advisory locks vs Redis locks."
+updated: "2026-12-17"
+verified: "2026-12-17"
+kind: concept
+type: explanation
+level: intermediate
+tags: [architecture, distributed-systems, locking, postgresql, redis, banking, interview]
+tested_with:
+  postgresql: "18.7 (postgres:18-alpine)"
+  java: "25 (compiled only, not run)"
+  spring-boot: "4.2.0"
+cards:
+  - q: "Why is a distributed lock with a timeout really a lease?"
+    a: "It expires by itself. A client that pauses longer than the timeout (GC, network) can still believe it holds the lock after someone else got it."
+  - q: "What is a fencing token, and who checks it?"
+    a: "A number that grows with every lock grant. The protected storage checks it and rejects a write with a token lower than one it has already seen."
+  - q: "Session-level vs transaction-level PostgreSQL advisory lock?"
+    a: "Session-level stays until unlock or the connection closes, even after ROLLBACK. Transaction-level is released at commit or rollback, with no unlock call."
+  - q: "Why is a session-level advisory lock risky with a connection pool?"
+    a: "The pool keeps the connection open, so a forgotten lock stays held by an idle connection and blocks everyone. Prefer pg_try_advisory_xact_lock."
+related:
+  - architecture/caching-redis
+  - sql/lost-update-and-locks
+  - architecture/cap-pacelc-consistency
+  - spring/transactional
+sources:
+  - title: "Martin Kleppmann (2016): How to do distributed locking"
+    url: https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html
+  - title: "PostgreSQL docs: Explicit locking, Advisory locks"
+    url: https://www.postgresql.org/docs/current/explicit-locking.html#ADVISORY-LOCKS
+  - title: "PostgreSQL docs: Advisory lock functions"
+    url: https://www.postgresql.org/docs/current/functions-admin.html#FUNCTIONS-ADVISORY-LOCKS
+  - title: "Redis docs: Distributed locks with Redis"
+    url: https://redis.io/docs/latest/develop/clients/patterns/distributed-locks/
+  - title: "Salvatore Sanfilippo (antirez, 2016): Is Redlock safe?"
+    url: http://antirez.com/news/101
+  - title: "Gray and Cheriton (1989): Leases, ACM SOSP"
+    url: https://doi.org/10.1145/74850.74870
+---
+
+## TL;DR
+A lock with a timeout is a **lease**: it can expire while its holder is paused, and the holder won't know.
+So the storage must check a **fencing token** that grows with every grant, and refuse older ones.
+If your data is in PostgreSQL, lock **there** (row lock or advisory lock inside the transaction); Redis locks are for efficiency, not correctness.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Distributed lock** | A lock that processes on different machines take through a shared service, so that only one of them works on a resource at a time | Kleppmann (2016) |
+| **Lease** | A lock that is granted for a fixed time and expires by itself, so that a crashed holder can't block others forever | Gray and Cheriton (1989) |
+| **Fencing token** | A number that increases with every lock grant and that the protected storage checks, so that a client holding an expired lock can't overwrite newer work | Kleppmann (2016) |
+| **Advisory lock** | A PostgreSQL lock on an application-chosen number, not on a row, so that the app can serialise work that has no single row to lock | PostgreSQL docs, Advisory locks |
+| **Redlock** | An algorithm that takes a lease on a majority of independent Redis nodes, so that the lock survives the loss of some nodes | Redis docs, Distributed locks |
+
+The Redis basics (`SET ... NX PX`, why a TTL lock needs a token) are on [caching with Redis](/docs/architecture/caching-redis). This page goes deeper.
+
+## Example first: the interest job that ran twice
+End-of-day interest posting runs on two app instances, so a lock lets only one run it. Instance A takes a 30-second lease, then stops for 40 seconds in a long GC pause. The lease expires. Instance B takes it and posts interest. A wakes up, still "holding the lock" in its own memory, and posts interest **again**.
+
+Nothing was wrong with the lock service. The lock was correct; **the holder's belief was stale**. Kleppmann's 2016 post shows the same case with a GC pause and a storage write.
+
+## Fencing: let the storage say no
+
+| Time | Event | Token | Storage (last token seen) |
+|---|---|---|---|
+| t1 | A gets the lease | 1 | 0 |
+| t2 | A pauses; lease expires | — | 0 |
+| t3 | B gets the lease, writes | 2 | 0 → **2** |
+| t4 | A wakes up, writes with token 1 | 1 | 2: **rejected** (1 < 2) |
+
+We ran exactly this in `postgres:18-alpine` (PostgreSQL 18.7): a sequence gave A token 1 and B token 2. B's `UPDATE ... WHERE last_token < 2` updated the row; A's `UPDATE ... WHERE last_token < 1` updated **0 rows**, and the row kept "B wrote".
+
+The token must come from the lock service (or the same database), and **the storage itself** must check it. A check in the client is useless: the client is the one that is paused.
+
+## Redlock and the debate
+Redlock takes the lease on a majority of Redis nodes. Kleppmann (2016) argued it is unsafe for correctness because:
+
+- It assumes bounded network delay, bounded pauses and clocks that don't jump; real systems break all three.
+- It produces **no fencing token**, so storage can't reject a stale holder.
+
+Redis's creator published [a reply](http://antirez.com/news/101) arguing Redlock is safe under its stated assumptions. The Redis docs now link both, and their own disclaimer says: implement fencing tokens, and Redis TTLs use the wall clock, so a clock jump can give the lock to two processes. For an interview, the useful summary: **for efficiency** (avoid doing the same cheap work twice), one Redis `SET NX PX` is enough; **for correctness** (money), use fencing or a lock inside the database that holds the data. Tools built for coordination, such as etcd or ZooKeeper, give a growing number you can use as the token (etcd revision, ZooKeeper zxid).
+
+## PostgreSQL advisory locks
+When your data is in PostgreSQL, the database is already the single source of truth, and its locks end with the transaction or session.
+
+| Function | Scope | Released |
+|---|---|---|
+| `pg_advisory_lock(k)` | Session | `pg_advisory_unlock(k)` or connection close; **not** by rollback |
+| `pg_try_advisory_lock(k)` | Session | Same; returns `false` at once instead of waiting |
+| `pg_advisory_xact_lock(k)` | Transaction | At commit or rollback; no unlock call |
+| `pg_try_advisory_xact_lock(k)` | Transaction | Same; returns `false` at once |
+
+What we saw in the same container:
+
+- Session A held `pg_advisory_lock(42)`; session B's `pg_try_advisory_lock(42)` returned **f**. After A's session ended, B got **t**.
+- In one transaction we took `pg_advisory_lock(7)` and `pg_advisory_xact_lock(8)`, then `ROLLBACK`. `pg_locks` still showed lock **7**; lock 8 was gone.
+
+Two traps:
+
+| Trap | Why | Fix |
+|---|---|---|
+| Session lock + connection pool | The pool never closes the connection, so a forgotten lock stays held | Use the `_xact_` version inside a transaction |
+| Session lock + PgBouncer transaction pooling | Your next statement may run on a different server connection | Use `_xact_` locks, or session pooling |
+
+Also from the PostgreSQL docs: calling a lock function in a query with `LIMIT` can lock more keys than you expect, because the `LIMIT` may apply after the function runs. Put the `LIMIT` in a subquery.
+
+**Advisory lock or row lock?** If one row represents the thing (an account), lock the row with `SELECT ... FOR UPDATE` ([lost updates and row locks](/docs/sql/lost-update-and-locks)). Use an advisory lock when there is no row: "only one interest job", "one import per file".
+
+## Compare the options
+
+| Option | Released when the holder dies | Fencing | Good for |
+|---|---|---|---|
+| Redis `SET NX PX` | After the TTL | Add your own (`INCR`) | Avoiding duplicate cheap work |
+| Redlock | After the TTL | None built in | Same, with Redis node failures |
+| PostgreSQL `_xact_` advisory lock | Connection drop ends the transaction | Not needed if the protected writes are in the same transaction | Jobs whose data is in that database |
+| etcd / ZooKeeper lease | After the lease / session timeout | Revision or zxid | Coordination across many services |
+
+## ▶ Flow: watch it work
+<Flow
+  id="arch-fencing-token"
+  title="A paused holder is fenced off"
+  nodes={[
+    { id: 'a', label: 'Instance A', subtitle: 'Token 1', icon: 'pod', category: 'concrete', rank: 0, order: 0 },
+    { id: 'b', label: 'Instance B', subtitle: 'Token 2', icon: 'pod', category: 'concrete', rank: 0, order: 1 },
+    { id: 'lock', label: 'Lock service', subtitle: 'Lease + counter', icon: 'service', category: 'service', rank: 1, order: 0 },
+    { id: 'db', label: 'PostgreSQL', subtitle: 'Checks token', icon: 'db', category: 'data', rank: 2, order: 0 },
+  ]}
+  steps={[
+    { edge: 'a->lock', title: 'A gets the lease', text: 'Lease for 30 s with token 1. Then A pauses for 40 s.', label: 'token 1' },
+    { edge: 'b->lock', title: 'Lease expired', text: 'B gets a new lease with token 2.', label: 'token 2' },
+    { edge: 'b->db', title: 'B writes', text: 'UPDATE ... WHERE last_token < 2: 1 row. Storage now remembers 2.', kind: 'response', label: 'ok' },
+    { edge: 'a->db', title: 'A wakes and writes', text: 'UPDATE ... WHERE last_token < 1: 0 rows. The stale write is refused.', kind: 'error', label: 'rejected' },
+  ]}
+/>
+
+## Code
+A job that runs once across instances with a transaction-level advisory lock, and a fenced write for work that leaves the transaction (compiled, not run):
+
+```java
+import java.time.LocalDate;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+class InterestJob {
+    private static final long INTEREST_LOCK = 2001L;
+    private final JdbcClient jdbc;
+
+    InterestJob(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    // The lock and the postings share one transaction, so a crash releases the lock and undoes the work together.
+    @Transactional
+    public boolean runOnce(LocalDate businessDate) {
+        Boolean got = jdbc.sql("SELECT pg_try_advisory_xact_lock(?)")
+                .param(INTEREST_LOCK)
+                .query(Boolean.class)
+                .single();
+        if (!Boolean.TRUE.equals(got)) {
+            return false; // another instance is running it
+        }
+        int already = jdbc.sql("SELECT count(*) FROM interest_run WHERE business_date = ?")
+                .param(businessDate)
+                .query(Integer.class)
+                .single();
+        if (already > 0) {
+            return false; // a previous run committed; the lock alone doesn't stop a rerun
+        }
+        jdbc.sql("INSERT INTO interest_run (business_date) VALUES (?)").param(businessDate).update();
+        jdbc.sql("UPDATE account SET balance = balance + round(balance * rate / 365, 2) WHERE type = 'SAVINGS'")
+                .update();
+        return true;
+    }
+}
+
+@Service
+class FencedWriter {
+    private final JdbcClient jdbc;
+
+    FencedWriter(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    long nextToken() {
+        return jdbc.sql("SELECT nextval('fence_seq')").query(Long.class).single();
+    }
+
+    // Returns false when a newer holder has already written: this holder's lease is stale.
+    boolean write(String job, long token, String note) {
+        return jdbc.sql("UPDATE batch_run SET last_token = ?, note = ? WHERE job = ? AND last_token < ?")
+                .params(token, note, job, token)
+                .update() == 1;
+    }
+}
+```
+
+Note the `interest_run` check: a lock stops two runs **at the same time**, not a second run **later**. You still need an idempotency record, here the unique business date. Spring apps often use ShedLock for `@Scheduled` jobs; check how your version stores the lock before relying on it for money.
+
+## When you DON'T need this
+- One instance, or a job that is harmless to run twice: no lock.
+- Work on one account: a row lock in the transaction is simpler.
+- A queue already gives each message to one consumer: no extra lock.
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "Fencing makes correctness independent of pauses and clock jumps.",
+    "PostgreSQL advisory locks need no extra system and end with the transaction.",
+    "Leases mean a crashed holder never blocks others forever.",
+  ]}
+  cons={[
+    "Fencing needs the storage to check the token; many external APIs can't.",
+    "Session advisory locks leak in connection pools.",
+    "A lock never replaces idempotency: it stops parallel runs, not repeated ones.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'Caching with Redis', href: '/docs/architecture/caching-redis', summary: 'Redis SET NX PX leases and the first look at fencing.' },
+    { name: 'Lost updates and row locks', href: '/docs/sql/lost-update-and-locks', summary: 'Lock the row when one row is the resource.' },
+    { name: '@Transactional', href: '/docs/spring/transactional', summary: 'Why the xact lock and the work share one transaction.' },
+  ]}
+/>
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A distributed lock with a timeout is really a lease: if the holder pauses longer than the timeout, someone else gets the lock while the first holder still thinks it has it. So for correctness the storage must check a fencing token, a number that grows with each grant, and reject older tokens, as Kleppmann showed. For our end-of-day interest job the data is in PostgreSQL, so I take pg_try_advisory_xact_lock in the same transaction as the postings and record the business date to stop a rerun. The trade-off: Redis locks are fine for efficiency, but not alone for money."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Use a Redis lock with a TTL." | "That's a lease. A paused holder can write after expiry, so I need a fencing token checked by storage." |
+| "Redlock is safe because it uses a majority." | "It relies on timing assumptions and gives no token; for money I lock where the data is." |
+| "The lock makes the job run once." | "Once at a time. I still record the run date so a later rerun is a no-op." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Why not pick a very long TTL? | A crashed holder then blocks everyone for that long, and a long pause can still exceed it. |
+| What if the protected system can't check tokens (a partner API)? | Use the partner's idempotency key and design for duplicates; a lock can't fully protect it. |
+| Advisory lock key: how do you choose it? | A fixed `bigint` per job, or `hashtext('job-name')`; document the numbers so two jobs don't clash. |
+| How do you see who holds an advisory lock? | `SELECT * FROM pg_locks WHERE locktype = 'advisory'`, joined to `pg_stat_activity`. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A loan-penalty job runs on 3 pods. It takes `pg_advisory_lock(500)` (session level) through HikariCP, posts penalties, and calls `pg_advisory_unlock(500)` in a `finally`. The lock and unlock are two separate `JdbcClient` calls with no transaction around them. One night the unlock returns `false`, and from then on the job never runs on any pod. Another month, the penalty was posted twice after a failover.
+
+1. Why does the job stop running?
+2. Why was the penalty posted twice?
+3. What would you change?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Without a transaction, each call may borrow a **different pooled connection**. The unlock ran on a connection that didn't hold the lock, so it returned `false`. The connection that holds the lock went back to the pool and stays open, so the lock is held by an idle connection forever.
+2. **The lock is not idempotency.** After the failover, the job ran again for the same date, because nothing recorded that it had already run.
+3. Use `pg_try_advisory_xact_lock(500)` inside the same transaction as the postings, so commit or rollback releases it on the right connection. Add a `penalty_run(business_date)` row with a unique key, inserted in the same transaction.
+
+**Say it:** "Session advisory locks belong to one connection, and a pool hides which one. I moved to a transaction-level lock in the same transaction as the work, and added a unique run record so a rerun is a no-op."
+
+</details>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "Instance A's 30-second lease expired during a 40-second GC pause, and B now holds the lock. What stops A's write?",
+    options: [
+      { label: "The storage rejects A's lower fencing token", description: "Only the storage can stop a client that doesn't know it is stale.", correct: true },
+      { label: "A checks its lease before writing", description: "The pause can happen between the check and the write." },
+      { label: "Redlock on 5 nodes", description: "More nodes don't help a paused client; Redlock gives no token." }
+    ]
+  },
+  {
+    question: "You call pg_advisory_lock(7) inside a transaction, then ROLLBACK. Is lock 7 still held?",
+    options: [
+      { label: "Yes: session-level advisory locks ignore transaction rollback", description: "We saw lock 7 in pg_locks after ROLLBACK.", correct: true },
+      { label: "No: rollback releases all locks", description: "That is true for row locks and _xact_ advisory locks only." },
+      { label: "Only if autocommit is off", description: "Session locks stay until unlock or session end in any mode." }
+    ]
+  },
+  {
+    question: "Earlier topic (row locks): two transfers debit the same account at once. What should you lock?",
+    options: [
+      { label: "The account row with SELECT ... FOR UPDATE", description: "One row is the resource; its lock ends with the transaction.", correct: true },
+      { label: "A Redis lock on the account id", description: "A lease outside the database can expire mid-transfer; no fencing." },
+      { label: "A session-level advisory lock", description: "Possible, but it can leak in a pool; the row lock is simpler." }
+    ]
+  }
+]} />

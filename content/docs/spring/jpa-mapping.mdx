@@ -1,0 +1,392 @@
+---
+title: "JPA mapping: owning side, cascade, orphanRemoval and money"
+description: "@OneToMany and @ManyToOne, owning side and mappedBy, cascade types, orphanRemoval, @Embeddable money, and entity equals/hashCode, tested on Hibernate 7."
+updated: "2026-12-17"
+verified: "2026-12-17"
+kind: concept
+type: explanation
+level: intermediate
+tags: [spring, jpa, hibernate, banking, interview]
+tested_with:
+  java: "25"
+  spring-boot: "4.2.0"
+  hibernate: "7.4.15"
+  h2: "2.5.252"
+cards:
+  - q: "In a bidirectional @OneToMany / @ManyToOne, which side writes the foreign key?"
+    a: "The owning side: the @ManyToOne field. The @OneToMany(mappedBy = ...) side is ignored when Hibernate writes the foreign key."
+  - q: "You only add the child to parent.getChildren(). What is saved?"
+    a: "The child, with a NULL foreign key (tested). Always set both sides, best in one helper method on the parent."
+  - q: "orphanRemoval vs CascadeType.REMOVE?"
+    a: "REMOVE deletes children when the parent is deleted. orphanRemoval also deletes a child that is removed from the collection."
+  - q: "Why is hashCode based on a generated id a bug?"
+    a: "The id is null before persist and set after, so the hash changes and a HashSet can no longer find the entity (tested)."
+  - q: "What happens to a unidirectional @OneToMany with no @JoinColumn?"
+    a: "Hibernate maps it with a join table (tested: branch_tellers), not a foreign key on the child table."
+related:
+  - spring/jpa-persistence-context
+  - spring/jpa-fetching-n-plus-one
+  - java/equals-hashcode-records
+  - java/money-with-bigdecimal
+  - architecture/orm-pitfalls
+sources:
+  - title: "Jakarta Persistence 3.2 specification (relationships, cascade, orphanRemoval, embeddables)"
+    url: https://jakarta.ee/specifications/persistence/3.2/jakarta-persistence-spec-3.2
+  - title: "Hibernate ORM 7 User Guide: associations"
+    url: https://docs.hibernate.org/orm/7.0/userguide/html_single/
+  - title: "A Short Guide to Hibernate 7"
+    url: https://docs.hibernate.org/orm/7.0/introduction/html_single/
+  - title: "Spring Data JPA: Saving entities"
+    url: https://docs.spring.io/spring-data/jpa/reference/jpa/entity-persistence.html
+---
+
+## TL;DR
+In a bidirectional relationship the **@ManyToOne side owns** the foreign key; `mappedBy` marks the other side as a mirror. Set **both** sides in one helper method.
+Cascade from parent to child only (`Loan` to `Installment`), and use `orphanRemoval` when a child can't live alone.
+Map money as an **@Embeddable** with an explicit scale, and never base `hashCode` on a generated id.
+
+<YouWillLearn items={[
+  "Owning side and mappedBy, with the tested NULL foreign key bug",
+  "Which cascade types to use, and orphanRemoval",
+  "A Money record as an @Embeddable with a fixed scale",
+  "equals and hashCode that survive persist",
+]} />
+
+`persist` vs `merge`, entity states and dirty checking are in [the persistence context](/docs/spring/jpa-persistence-context). Fetching and N+1 are in [JPA fetching](/docs/spring/jpa-fetching-n-plus-one).
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Owning side** | The side of a relationship whose field Hibernate reads to write the foreign key, so that one side decides the database value | Jakarta Persistence 3.2 |
+| **Inverse side** (`mappedBy`) | The side of a bidirectional relationship that names the owning field and is not used to write the key, so that the key isn't written twice | Jakarta Persistence 3.2 |
+| **Cascade** | A rule that applies an entity operation (persist, merge, remove…) to related entities too, so that a whole aggregate is saved or removed together | Jakarta Persistence 3.2 |
+| **orphanRemoval** | A setting that deletes a child once it is removed from its parent's relationship, so that a child can't live without its parent | Jakarta Persistence 3.2 |
+| **Embeddable** | A class with no identity of its own whose fields are stored in the owning entity's table, so that a value object like Money maps to columns | Jakarta Persistence 3.2 |
+
+Not the same as: **`mappedBy`** is not "the parent". It only says "the other field owns the key". In `@OneToMany`/`@ManyToOne` the child's `@ManyToOne` is the owner.
+
+## Example first: a loan and its installments
+
+A loan `LN-1` has two monthly installments of 120.50 USD. The table `installment` has a `loan_id` column. Which Java field fills `loan_id`?
+
+Only `Installment.loan`. If code adds an installment to `loan.installments` but never sets `installment.loan`, Hibernate saves the row with **`loan_id = NULL`**. Tested on Hibernate 7.4.15: 1 row with a NULL key, 0 rows linked to the loan. The installment just vanishes from the loan, with no error.
+
+## The mapping
+
+```java title="Money.java"
+import jakarta.persistence.Column;
+import jakarta.persistence.Embeddable;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.Objects;
+
+@Embeddable
+public record Money(
+        @Column(name = "amount", precision = 19, scale = 2, nullable = false) BigDecimal amount,
+        @Column(name = "currency", length = 3, nullable = false) String currency) {
+
+    public Money {
+        Objects.requireNonNull(amount, "amount");
+        Objects.requireNonNull(currency, "currency");
+        // Refuse to round money silently: 10.005 throws.
+        amount = amount.setScale(2, RoundingMode.UNNECESSARY);
+    }
+
+    public static Money usd(String amount) {
+        return new Money(new BigDecimal(amount), "USD");
+    }
+}
+```
+
+```java title="Loan.java"
+import jakarta.persistence.CascadeType;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.Id;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+@Entity
+public class Loan {
+    @Id
+    @GeneratedValue
+    private Long id;
+
+    @Column(nullable = false, unique = true)
+    private String loanNo;
+
+    // Inverse side: Installment.loan owns installment.loan_id.
+    @OneToMany(mappedBy = "loan", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("dueDate")
+    private List<Installment> installments = new ArrayList<>();
+
+    protected Loan() {}
+
+    public Loan(String loanNo) {
+        this.loanNo = loanNo;
+    }
+
+    public void addInstallment(Installment i) {
+        installments.add(i);
+        i.setLoan(this);
+    }
+
+    public void removeInstallment(Installment i) {
+        installments.remove(i);
+        i.setLoan(null);
+    }
+
+    public List<Installment> getInstallments() {
+        return Collections.unmodifiableList(installments);
+    }
+
+    public Long getId() {
+        return id;
+    }
+}
+```
+
+```java title="Installment.java"
+import jakarta.persistence.Embedded;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import java.time.LocalDate;
+
+@Entity
+public class Installment {
+    @Id
+    @GeneratedValue
+    private Long id;
+
+    @ManyToOne(fetch = FetchType.LAZY)   // owning side; the default would be EAGER
+    @JoinColumn(name = "loan_id")
+    private Loan loan;
+
+    private LocalDate dueDate;
+
+    @Embedded
+    private Money due;
+
+    protected Installment() {}
+
+    public Installment(LocalDate dueDate, Money due) {
+        this.dueDate = dueDate;
+        this.due = due;
+    }
+
+    void setLoan(Loan loan) {
+        this.loan = loan;
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (!(o instanceof Installment other)) return false;
+        return id != null && id.equals(other.getId());
+    }
+
+    @Override
+    public int hashCode() {
+        return getClass().hashCode();
+    }
+}
+```
+
+### What the run showed (Hibernate 7.4.15, H2 2.5.252)
+
+| Test | Result |
+|---|---|
+| `em.persist(loan)` with 2 installments added by `addInstallment` | 2 rows, both with the loan's id (cascade `PERSIST`) |
+| Installment added only to the collection | 1 row with **`loan_id` NULL** |
+| `loan.removeInstallment(...)` in a transaction | The row is **deleted** (`orphanRemoval`) |
+| `Money.usd("10")` / `Money.usd("10.005")` | `10.00` / `ArithmeticException` |
+| `amount` column read back with JDBC | `120.50` (`numeric(19,2)`) |
+| Unidirectional `@OneToMany List<Teller>` with no `@JoinColumn` | A **join table** `branch_tellers` was created |
+
+## Cascade types: which to use
+
+| Cascade | Use it when | Avoid |
+|---|---|---|
+| `PERSIST`, `MERGE` | Parent to children it owns (loan to installments) | From child to parent |
+| `REMOVE` | Children can't exist without the parent | On `@ManyToOne` (deleting an installment would delete the loan) and on `@ManyToMany` |
+| `ALL` + `orphanRemoval = true` | A true aggregate: the parent controls the children's life | Shared entities (a `Customer` used by many accounts) |
+| None | References to things with their own life (`Account` to `Branch`) | |
+
+`orphanRemoval` vs `REMOVE`: `REMOVE` deletes children when you delete the parent. `orphanRemoval` **also** deletes a child when you remove it from the collection.
+For money, think twice before any delete: a paid installment is history. Often you change a status instead.
+
+## equals and hashCode for entities
+
+```java
+// ❌ hashCode from a generated id: the hash changes when persist sets the id
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.Id;
+import java.util.Objects;
+
+@Entity
+class BadPayee {
+    @Id
+    @GeneratedValue
+    private Long id;
+
+    @Override
+    public boolean equals(Object o) {
+        return o instanceof BadPayee p && Objects.equals(id, p.id);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(id);
+    }
+}
+```
+
+Tested: put a new `BadPayee` in a `HashSet`, persist and flush. `set.contains(p)` was **true before, false after**.
+
+| Choice | Rule |
+|---|---|
+| Natural key (`loanNo`, IBAN) | Best if it is unique, never changes, and is set in the constructor: base both methods on it |
+| Generated id only | `equals`: same id and id not null. `hashCode`: a constant per class (as in `Installment` above). Tested: still found after persist |
+| `instanceof`, not `getClass()` in `equals` | Lazy proxies are subclasses; `getClass()` comparison fails for them |
+| Never use Lombok `@Data` on entities | It uses every field, including lazy collections |
+
+Background on the `equals`/`hashCode` contract: [equals, hashCode and records](/docs/java/equals-hashcode-records).
+
+## Real-world analogy
+<Analogy>
+A loan contract and its payment schedule. The schedule page says "belongs to loan LN-1": that line is what counts (the owning side). The contract's list of pages is only a table of contents. Tear a page out of the schedule and it is void (orphan removal). Shred the contract and its schedule goes too (cascade remove). Shredding one schedule page must never shred the contract.
+</Analogy>
+
+## ▶ Flow: watch it work
+<Flow
+  id="spring-jpa-mapping"
+  title="Who writes installment.loan_id"
+  nodes={[
+    { id: 'code', label: 'Service code', subtitle: 'addInstallment', icon: 'class', category: 'concrete', rank: 0, order: 0 },
+    { id: 'loan', label: 'Loan', subtitle: 'mappedBy (inverse)', icon: 'class', category: 'abstraction', rank: 1, order: 0 },
+    { id: 'inst', label: 'Installment', subtitle: '@ManyToOne (owner)', icon: 'class', category: 'abstraction', rank: 2, order: 0 },
+    { id: 'db', label: 'installment table', subtitle: 'loan_id column', icon: 'db', category: 'data', rank: 3, order: 0 },
+  ]}
+  steps={[
+    { edge: 'code->loan', title: 'Add to the list', text: 'Only updates the Java collection; no column comes from here.', label: 'list.add' },
+    { edge: 'code->inst', title: 'Set the owner', text: 'installment.loan = loan. This field decides loan_id.', label: 'setLoan' },
+    { edge: 'loan->inst', title: 'Cascade PERSIST', text: 'persist(loan) also persists its installments.', label: 'cascade' },
+    { edge: 'inst->db', title: 'INSERT at flush', text: 'loan_id comes from installment.loan. Without setLoan it would be NULL.', label: 'INSERT' },
+  ]}
+/>
+
+## When you DON'T need this
+For read-only reports, skip entity relationships and query with SQL or DTO projections. Not every foreign key needs a Java relationship; often an id field is enough.
+
+## Pros / Cons
+<ProsCons
+  pros={[
+    "An aggregate (loan + installments) saves and deletes as one unit.",
+    "Embeddable Money keeps amount and currency together with a fixed scale.",
+    "Helper methods keep both sides of the relationship in sync.",
+  ]}
+  cons={[
+    "Setting only the inverse side fails silently with a NULL key.",
+    "Cascade REMOVE or orphanRemoval in the wrong place deletes history.",
+    "Bidirectional relationships make lazy loading and JSON cycles easier to get wrong.",
+  ]}
+/>
+
+## Relations
+<Relations
+  items={[
+    { name: 'The persistence context', href: '/docs/spring/jpa-persistence-context', summary: 'persist vs merge, dirty checking and flush.' },
+    { name: 'JPA fetching and N+1', href: '/docs/spring/jpa-fetching-n-plus-one', summary: 'What LAZY means when you read the relationship.' },
+    { name: 'Money with BigDecimal', href: '/docs/java/money-with-bigdecimal', summary: 'Why scale and rounding are explicit.' },
+  ]}
+/>
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"In a bidirectional one-to-many, the @ManyToOne side owns the foreign key, and mappedBy marks the collection as the inverse side, which Hibernate ignores when it writes the key. So I always set both sides in a helper like loan.addInstallment. For a real aggregate, like a loan and its installments, I cascade ALL with orphanRemoval from the parent only, never from child to parent. Money is an @Embeddable record with a fixed scale of 2. The trade-off is that cascades and orphan removal can delete history, so for paid items I change a status instead of deleting."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "`mappedBy` goes on the parent because it owns the children." | "`mappedBy` marks the inverse side; the `@ManyToOne` field owns the key. Setting only the collection saves a NULL key." |
+| "I use `CascadeType.ALL` everywhere." | "Cascade only within an aggregate, parent to child; never `REMOVE` on `@ManyToOne` or `@ManyToMany`." |
+| "Lombok `@Data` gives me equals and hashCode." | "Natural key, or id-based equals with a constant hashCode, using `instanceof` for proxies." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Why `FetchType.LAZY` on `@ManyToOne`? | The spec default is EAGER, which loads the parent every time and causes N+1. |
+| Unidirectional `@OneToMany`: what's the catch? | Without `@JoinColumn` you get a join table (tested); with it, extra UPDATE statements to set the key. Prefer bidirectional or only `@ManyToOne`. |
+| `persist` or `merge` for a new loan? | `persist`; see [the persistence context](/docs/spring/jpa-persistence-context). |
+| Can a record be an embeddable? | Yes in Jakarta Persistence 3.2; tested on Hibernate 7.4.15. Entities still can't be records. |
+
+## Practice: solve it, then explain it
+
+**Problem.** In a savings app, `Customer` has `@OneToMany(cascade = CascadeType.ALL) List<Account> accounts` and `Account` has `@ManyToOne(cascade = CascadeType.ALL) Customer owner`. Support closes a duplicate account with `accountRepository.delete(dup)`. The customer and all their other accounts disappear. Also, `accounts` has no `mappedBy`.
+
+1. Why did the customer disappear?
+2. What does the missing `mappedBy` cause?
+3. Fix the mapping.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. `cascade = ALL` on `Account.owner` includes `REMOVE`: deleting the account deletes its customer, and the customer's own `ALL` cascade then deletes every account.
+2. Two independent relationships: the `@OneToMany` without `mappedBy` (and without `@JoinColumn`) maps to a separate **join table**, while `@ManyToOne` writes `account.owner_id`. The same link is stored twice and can disagree.
+3. `Account.owner`: `@ManyToOne(fetch = LAZY)`, **no cascade**. `Customer.accounts`: `@OneToMany(mappedBy = "owner")`, and probably no cascade either, because accounts have their own life. Closing an account should be a **status change** (`CLOSED`), not a delete: balances and ledger history must stay.
+
+**Say it:** "Cascade REMOVE from child to parent deleted the customer, and the parent's cascade deleted the rest. I removed cascades on both sides, added mappedBy so the foreign key has one owner, and made closing an account a status change."
+
+</details>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "Code calls loan.getInstallments().add(i) and persists the loan, but never sets i.loan. What is in the database?",
+    options: [
+      { label: "The installment row with loan_id NULL", description: "The owning side (Installment.loan) was null; tested on Hibernate 7.4.15.", correct: true },
+      { label: "The installment linked to the loan", description: "The mappedBy side is not used to write the foreign key." },
+      { label: "An exception at flush", description: "Only if loan_id were NOT NULL in the schema, which is a good extra guard." }
+    ]
+  },
+  {
+    question: "Which mapping deletes an installment when you remove it from loan.installments?",
+    options: [
+      { label: "orphanRemoval = true on the @OneToMany", description: "Tested: the row was deleted after removeInstallment.", correct: true },
+      { label: "CascadeType.REMOVE alone", description: "REMOVE acts when the parent is deleted, not when a child leaves the collection." },
+      { label: "FetchType.EAGER", description: "Fetching controls loading, not deleting." }
+    ]
+  },
+  {
+    question: "Spot the bug: an entity's hashCode() returns Objects.hash(id), with a generated id. What breaks?",
+    options: [
+      { label: "A HashSet loses the entity after persist, because its hash changes", description: "Tested: contains was true before persist and false after.", correct: true },
+      { label: "persist fails with a duplicate key", description: "hashCode doesn't affect the INSERT." },
+      { label: "Nothing, Objects.hash handles null", description: "It handles null, but the value still changes when the id is set." }
+    ]
+  },
+  {
+    question: "Earlier topic: merge(detachedLoan) returns a value. What should the code do with it?",
+    options: [
+      { label: "Use the returned managed instance for further changes", description: "The object passed in stays detached; changes to it are not tracked.", correct: true },
+      { label: "Ignore it; the passed object is now managed", description: "That is persist's behaviour, not merge's." },
+      { label: "Call persist on it", description: "It is already managed." }
+    ]
+  }
+]} />

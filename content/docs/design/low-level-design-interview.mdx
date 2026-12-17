@@ -1,0 +1,402 @@
+---
+title: "Low-Level Design Interview: a Method"
+description: "A six-step method for class-design interviews (clarify, entities, relationships, patterns, code the core, extend), worked on a bank wallet with a state machine."
+updated: "2026-12-17"
+verified: "2026-12-17"
+kind: note
+type: how-to
+level: intermediate
+tags: [design, low-level-design, oop, state-machine, patterns, java, interview]
+tested_with:
+  java: "25 (eclipse-temurin:25-jdk, 25.0.5.1; wallet demo run)"
+cards:
+  - q: "What are the six steps of the low-level design method on this page?"
+    a: "Clarify, entities, relationships, patterns, code the core, extend."
+  - q: "In an LLD interview, what should you code first?"
+    a: "The core rule that protects the invariant (for a wallet: status transitions and the balance check), not getters, setters or the UI."
+  - q: "Why model the wallet status as a state machine?"
+    a: "It makes the allowed moves explicit (PENDING_KYC → ACTIVE → FROZEN …), so a frozen or closed wallet can't be debited by mistake, and new states are one table change."
+  - q: "Which patterns fit a wallet design, and why?"
+    a: "State machine for status, Strategy for fee rules, Observer (or domain events) for notifications. Each one answers a requirement; don't add patterns that answer none."
+  - q: "What is the most common mistake in an LLD interview?"
+    a: "Drawing many classes before asking questions, and never coding the one rule that matters."
+related:
+  - design/use-case-and-class-design
+  - design/state-machines
+  - design/strategy
+  - design/observer
+  - design/patterns-interview-cheatsheet
+sources:
+  - title: "Gamma, Helm, Johnson, Vlissides: Design Patterns (1994): State, Strategy, Observer"
+    url: https://www.oreilly.com/library/view/design-patterns-elements/0201633612/
+  - title: "Martin Fowler: Anemic Domain Model"
+    url: https://martinfowler.com/bliki/AnemicDomainModel.html
+  - title: "Martin Fowler: Domain Event"
+    url: https://martinfowler.com/eaaDev/DomainEvent.html
+  - title: "dev.java: Records and enums (Java 25)"
+    url: https://dev.java/learn/records/
+---
+
+## TL;DR
+Six steps, said out loud: **clarify, entities, relationships, patterns, code the core, extend**.
+Spend the most time on the **rule that protects money**: here, a wallet's status machine and its balance check.
+Every pattern you name must answer a requirement you clarified.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Low-level design (LLD)** | An interview task that asks for classes, methods and their relationships for one feature, so that the interviewer sees how you model and code, not how you scale | Common interview practice; see [use-case and class design](/docs/design/use-case-and-class-design) |
+| **Entity** | A domain object with an identity that lasts while its attributes change, so that two wallets with the same balance stay different | Evans, *Domain-Driven Design* |
+| **Value object** | A domain object defined only by its values and usually immutable, so that money and IDs can be shared and compared safely | Evans, *Domain-Driven Design* |
+| **Invariant** | A rule that must be true after every operation, so that the object can never be in an invalid state | Meyer, design by contract |
+| **State machine** | A model with a fixed set of states and allowed transitions, so that illegal moves are refused in one place | [State machines](/docs/design/state-machines) |
+
+Not the same as: **system design**. System design is about servers, data stores and scale. LLD is about classes inside one service.
+
+## Example first: "Design a wallet"
+The interviewer says: *"Design a mobile wallet. Customers can top up, pay and transfer to other wallets."* Nothing more.
+
+A weak answer starts drawing `User`, `Wallet`, `Transaction`, `Bank`, `Card`, `Notification`, `Admin`… and runs out of time with no code.
+A strong answer asks four questions, names five classes, and codes the 40 lines that stop money from moving out of a frozen wallet.
+
+## The method
+
+| Step | Time (45 min) | What you do | Say out loud |
+|---|---|---|---|
+| 1. Clarify | 5 min | Use cases, rules, what's out of scope | "Can a frozen wallet receive money?" |
+| 2. Entities | 5 min | Nouns → classes; pick entities vs value objects | "Wallet is an entity; Money is a value." |
+| 3. Relationships | 5 min | Has-a, is-a, who owns which rule | "The wallet owns its balance, so it checks funds." |
+| 4. Patterns | 5 min | Only where a requirement asks for change | "Fees differ by tier: that's a Strategy." |
+| 5. Code the core | 15–20 min | The invariant and the main use case, with one failure | "Let me code transfer and the status check." |
+| 6. Extend | 5 min | New requirements, concurrency, persistence, trade-offs | "For limits I'd add a policy, not touch Wallet." |
+
+This is the short form of the seven steps in [use-case and class design](/docs/design/use-case-and-class-design), which works an ATM example. This page adds a state machine and patterns.
+
+### Step 1: clarify
+
+| Question | Answer we agree |
+|---|---|
+| Which use cases? | Activate after KYC, top up, transfer wallet to wallet, freeze, close |
+| Currencies? | One wallet = one currency; no FX |
+| Fees? | Transfer fee depends on the customer tier; may change |
+| Who must be told? | The sender gets an SMS after a transfer |
+| Out of scope | Cards, interest, UI, scale, KYC itself |
+
+### Step 2: entities
+
+| Noun | Kind | Why |
+|---|---|---|
+| `Wallet` | Entity | Has an id; balance and status change |
+| `WalletStatus` | Enum (state machine) | Fixed states with rules |
+| Money (`BigDecimal` + currency) | Value | Compared by value; never `double` |
+| `TransferCompleted` | Event (record) | A fact for listeners |
+| `TransferService` | Service | Coordinates two wallets; owns no data |
+
+### Step 3: relationships
+
+<Diagram
+  id="lld-wallet-classes"
+  ariaLabel="TransferService uses two Wallets, a FeePolicy and a TransferListener. Each Wallet has a WalletStatus. FlatFee implements FeePolicy."
+  caption="Wallet owns its balance and status. TransferService only coordinates; fees and notifications sit behind interfaces."
+  layout="tree"
+  nodes={[
+    { id: 'svc', label: 'TransferService', subtitle: 'coordinates', icon: 'class', category: 'service', rank: 0, order: 1 },
+    { id: 'wallet', label: 'Wallet', subtitle: 'balance, status', icon: 'class', category: 'concrete', rank: 1, order: 0 },
+    { id: 'fee', label: 'FeePolicy', subtitle: 'Strategy', icon: 'interface', category: 'abstraction', rank: 1, order: 1 },
+    { id: 'listener', label: 'TransferListener', subtitle: 'Observer', icon: 'interface', category: 'abstraction', rank: 1, order: 2 },
+    { id: 'status', label: 'WalletStatus', subtitle: 'state machine', icon: 'class', category: 'concrete', rank: 2, order: 0 },
+    { id: 'flat', label: 'FlatFee', subtitle: 'one strategy', icon: 'class', category: 'concrete', rank: 2, order: 1 },
+  ]}
+  edges={[
+    { from: 'svc', to: 'wallet', label: 'moves money' },
+    { from: 'svc', to: 'fee', label: 'asks fee' },
+    { from: 'svc', to: 'listener', label: 'publishes' },
+    { from: 'wallet', to: 'status', label: 'has' },
+    { from: 'flat', to: 'fee', label: 'implements', dashed: true },
+  ]}
+/>
+
+### Step 4: patterns, each tied to a requirement
+
+| Requirement | Pattern | Page |
+|---|---|---|
+| Status rules (no debit when frozen; closed is final) | State machine on an enum | [State machines](/docs/design/state-machines) |
+| "Fees depend on tier and may change" | Strategy (`FeePolicy`) | [Strategy](/docs/design/strategy) |
+| "Send an SMS after a transfer" | Observer / domain event | [Observer](/docs/design/observer) |
+
+Not used: Singleton, Factory, Builder. No requirement asked for them. Say so; it shows judgement.
+
+The status machine:
+
+| From | Allowed to | Guard |
+|---|---|---|
+| `PENDING_KYC` | `ACTIVE`, `CLOSED` | KYC passed (out of scope) |
+| `ACTIVE` | `FROZEN`, `CLOSED` | `CLOSED` only with zero balance |
+| `FROZEN` | `ACTIVE`, `CLOSED` | Compliance decision |
+| `CLOSED` | none | Final |
+
+### Step 5: code the core
+
+```java
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+class WalletDemo {
+    public static void main(String[] args) {
+        List<String> sms = new ArrayList<>();
+        TransferService service = new TransferService(new FlatFee(new BigDecimal("0.10")), event -> sms.add(event.toString()));
+
+        Wallet dara = new Wallet("W-1", "USD");
+        Wallet sokha = new Wallet("W-2", "USD");
+        dara.activate();
+        sokha.activate();
+        dara.deposit(new BigDecimal("50.00"));
+
+        service.transfer(dara, sokha, new BigDecimal("20.00"));
+        System.out.println("dara=" + dara.balance() + " sokha=" + sokha.balance());
+
+        dara.freeze();
+        try {
+            service.transfer(dara, sokha, new BigDecimal("5.00"));
+        } catch (IllegalStateException e) {
+            System.out.println("refused: " + e.getMessage());
+        }
+        System.out.println("events: " + sms);
+    }
+}
+
+enum WalletStatus {
+    PENDING_KYC, ACTIVE, FROZEN, CLOSED;
+
+    private static final Map<WalletStatus, Set<WalletStatus>> NEXT = Map.of(
+            PENDING_KYC, EnumSet.of(ACTIVE, CLOSED),
+            ACTIVE, EnumSet.of(FROZEN, CLOSED),
+            FROZEN, EnumSet.of(ACTIVE, CLOSED),
+            CLOSED, EnumSet.noneOf(WalletStatus.class));
+
+    WalletStatus moveTo(WalletStatus next) {
+        if (!NEXT.get(this).contains(next)) {
+            throw new IllegalStateException(this + " -> " + next + " is not allowed");
+        }
+        return next;
+    }
+}
+
+final class Wallet {
+    private final String id;
+    private final String currency;
+    private WalletStatus status = WalletStatus.PENDING_KYC;
+    private BigDecimal balance = BigDecimal.ZERO.setScale(2);
+
+    Wallet(String id, String currency) {
+        this.id = id;
+        this.currency = currency;
+    }
+
+    String id() { return id; }
+    String currency() { return currency; }
+    BigDecimal balance() { return balance; }
+
+    boolean isActive() { return status == WalletStatus.ACTIVE; }
+
+    void activate() { status = status.moveTo(WalletStatus.ACTIVE); }
+    void freeze() { status = status.moveTo(WalletStatus.FROZEN); }
+
+    void close() {
+        if (balance.signum() != 0) {
+            throw new IllegalStateException("balance must be zero to close " + id);
+        }
+        status = status.moveTo(WalletStatus.CLOSED);
+    }
+
+    void deposit(BigDecimal amount) {
+        requireActive();
+        requirePositive(amount);
+        balance = balance.add(amount);
+    }
+
+    void withdraw(BigDecimal amount) {
+        requireActive();
+        requirePositive(amount);
+        if (balance.compareTo(amount) < 0) {
+            throw new IllegalStateException("insufficient funds in " + id);
+        }
+        balance = balance.subtract(amount);
+    }
+
+    private void requireActive() {
+        if (status != WalletStatus.ACTIVE) {
+            throw new IllegalStateException(id + " is " + status);
+        }
+    }
+
+    private static void requirePositive(BigDecimal amount) {
+        if (amount.signum() <= 0) {
+            throw new IllegalArgumentException("amount must be positive");
+        }
+    }
+}
+
+interface FeePolicy {
+    BigDecimal feeFor(BigDecimal amount);
+}
+
+record FlatFee(BigDecimal fee) implements FeePolicy {
+    public BigDecimal feeFor(BigDecimal amount) { return fee; }
+}
+
+record TransferCompleted(String from, String to, BigDecimal amount, BigDecimal fee) {
+}
+
+interface TransferListener {
+    void on(TransferCompleted event);
+}
+
+final class TransferService {
+    private final FeePolicy fees;
+    private final TransferListener listener;
+
+    TransferService(FeePolicy fees, TransferListener listener) {
+        this.fees = fees;
+        this.listener = listener;
+    }
+
+    void transfer(Wallet from, Wallet to, BigDecimal amount) {
+        if (!from.currency().equals(to.currency())) {
+            throw new IllegalArgumentException("currency mismatch");
+        }
+        if (!from.isActive() || !to.isActive()) {
+            throw new IllegalStateException("both wallets must be ACTIVE");
+        }
+        BigDecimal fee = fees.feeFor(amount);
+        from.withdraw(amount.add(fee));
+        to.deposit(amount);
+        listener.on(new TransferCompleted(from.id(), to.id(), amount, fee));
+    }
+}
+```
+
+Output (run on `eclipse-temurin:25-jdk`, Java 25.0.5.1):
+
+```text
+dara=29.90 sokha=20.00
+refused: both wallets must be ACTIVE
+events: [TransferCompleted[from=W-1, to=W-2, amount=20.00, fee=0.10]]
+```
+
+What to point out while you code:
+- **Both wallets are checked before any money moves.** Without that, a frozen receiver would throw **after** the debit, and $20 would vanish. In a real service, one database transaction around both updates is the second safety net.
+- **The rule lives in the object that owns the data.** `Wallet` refuses its own bad moves; the service can't forget a check.
+- **`BigDecimal` with scale 2**, never `double`.
+
+### Step 6: extend
+
+| New requirement | Change | What stays untouched |
+|---|---|---|
+| Tiered or percentage fees | A new `FeePolicy` class | `Wallet`, `TransferService` |
+| Push notification as well as SMS | A second `TransferListener` (or a composite) | Everything else |
+| Daily transfer limit | A `TransferLimit` policy checked by the service | `Wallet` stays small |
+| Fee goes to a revenue wallet | Credit a fee wallet in the same transfer | Status machine |
+| Two transfers at once from one wallet | Persist with a row lock or a version column (optimistic locking) | Domain code |
+| Audit history | Ledger entries (double entry) instead of a mutable balance | See [double-entry ledger](/docs/banking/double-entry-ledger) |
+
+## When you DON'T need this much
+For a CRUD screen with no rules, a record and a repository are enough. The method pays off when the interviewer's domain has **states and money**.
+
+## Gotchas
+- **Patterns first, requirements later.** Naming five patterns in minute two reads as memorised, not designed.
+- **Setters for status.** `setStatus(CLOSED)` lets any caller skip the rules. Expose intent methods: `freeze()`, `close()`.
+- **Silent scope growth.** Write "out of scope" on the board and point at it when you are tempted.
+- **No failure path.** Always walk through one failure (here: a frozen wallet), out loud.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"For a class-design question I follow six steps: clarify, entities, relationships, patterns, code the core, extend. For a wallet I'd first agree on use cases and rules, for example that a frozen wallet can't send or receive. Then I'd model `Wallet` as an entity that owns its balance, with its status as an enum state machine so illegal moves fail in one place. Fees are a Strategy because they change, notifications an Observer. I'd code transfer with a frozen-wallet failure, then show how limits or new fees plug in. The trade-off: I keep it small and skip patterns no requirement asks for."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| Draws ten classes, then asks "what features do you want?" | Asks four questions, writes scope, then draws five classes |
+| `wallet.setStatus("FROZEN")` | `wallet.freeze()` backed by a transition table that refuses illegal moves |
+| "I'd use Singleton and Factory." | "Strategy for fees because they change; no Singleton, nothing needs one." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do you stop two concurrent transfers overdrawing a wallet? | In the database: lock the row (`SELECT … FOR UPDATE`) or use a version column, in one transaction. The class design alone can't. |
+| Why an enum and not the GoF State pattern with classes? | Behaviour per state is small; a table of moves is easier to read. Switch to State classes when each state has a lot of its own behaviour. |
+| How would you test it? | Unit tests per transition (allowed and refused) and for transfer with a frozen sender, frozen receiver and too little money. |
+
+## Practice: solve it, then explain it
+
+**Problem.** Design an **ATM card** for the same bank in an LLD interview. Requirements: the card is `ISSUED`, then `ACTIVE` after the customer sets a PIN. Three wrong PINs in a row `BLOCK` it; only the branch can unblock. A `LOST` card is final. Walk through steps 1–4 and write the transition table. What would you code in step 5?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Clarify:** Does the wrong-PIN counter reset after a correct PIN? (Yes.) Can a blocked card be reported lost? (Yes.) Out of scope: cash dispensing, PIN encryption.
+2. **Entities:** `Card` (entity: id, status, failedAttempts), `CardStatus` (enum), `PinVerifier` (interface to the HSM or bank), `CardEvent` (record).
+3. **Relationships:** `Card` owns status and the counter; `CardService` asks `PinVerifier` and calls `card.recordPinResult(ok)`.
+4. **Patterns:** state machine on the enum; `PinVerifier` is an interface so tests use a fake; an event for "card blocked" to notify the customer.
+
+| From | To | When |
+|---|---|---|
+| `ISSUED` | `ACTIVE`, `LOST` | PIN set; or reported lost |
+| `ACTIVE` | `BLOCKED`, `LOST` | 3rd wrong PIN; or reported lost |
+| `BLOCKED` | `ACTIVE`, `LOST` | Branch unblocks; or reported lost |
+| `LOST` | none | Final |
+
+5. **Code the core:** `Card.recordPinResult(boolean ok)`: reset the counter on success; on failure increment, and at 3 move to `BLOCKED` through the transition table. Test: 2 wrong + 1 right stays `ACTIVE`; 3 wrong blocks; any move out of `LOST` throws.
+
+**Say it:** "The card owns its status and its wrong-PIN counter, so blocking can't be skipped. A transition table makes LOST final, and the PIN check sits behind an interface, so I can test without an HSM."
+
+</details>
+
+## Check yourself
+<Quiz questions={[
+  {
+    question: "You have 45 minutes. Where should most of the time go?",
+    options: [
+      { label: "Coding the core rule and one failure path", description: "That's what proves the design works; diagrams alone don't.", correct: true },
+      { label: "Drawing every class the system might ever need", description: "Breadth without code shows little and burns the time." },
+      { label: "Naming as many patterns as possible", description: "Patterns only count when a requirement needs them." }
+    ]
+  },
+  {
+    question: "Why does TransferService check both wallets before withdrawing?",
+    options: [
+      { label: "So a frozen receiver can't cause a debit with no matching credit", description: "Otherwise deposit() throws after withdraw() already took the money.", correct: true },
+      { label: "For speed", description: "It's about correctness, not performance." },
+      { label: "Because Wallet has no checks of its own", description: "Wallet does check; the service adds the cross-wallet rule." }
+    ]
+  },
+  {
+    question: "The interviewer adds: 'Gold customers pay no fee.' What changes?",
+    options: [
+      { label: "Add a FeePolicy implementation chosen by tier", description: "Strategy: new behaviour, no edits to Wallet or TransferService.", correct: true },
+      { label: "Add an if-statement for gold inside Wallet.withdraw", description: "That mixes pricing into the entity and grows with every tier." },
+      { label: "Add a GOLD value to WalletStatus", description: "Tier is not a lifecycle state; it would break the transition table." }
+    ]
+  },
+  {
+    question: "Earlier topic (state machines): what does the transition table give you?",
+    options: [
+      { label: "One place that refuses illegal moves, such as anything out of CLOSED", description: "Every status change goes through moveTo().", correct: true },
+      { label: "Thread safety", description: "Concurrency still needs a lock or a version check in the database." },
+      { label: "Persistence", description: "Storing the status is a separate concern." }
+    ]
+  }
+]} />
+
+## Sources
+- Gamma et al., *Design Patterns* (1994): State, Strategy, Observer
+- [Martin Fowler: Anemic Domain Model](https://martinfowler.com/bliki/AnemicDomainModel.html) and [Domain Event](https://martinfowler.com/eaaDev/DomainEvent.html)
+- [dev.java: Records](https://dev.java/learn/records/)
+- Related here: [use-case and class design](/docs/design/use-case-and-class-design), [state machines](/docs/design/state-machines), [patterns cheat sheet](/docs/design/patterns-interview-cheatsheet)
