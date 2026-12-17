@@ -1,116 +1,218 @@
 ---
 title: "Practical Code Review (Including AI-Generated Code)"
-description: What to review (correctness, security, tests, readability), PR sizing, Conventional Comments, turnaround targets, self-review, and verifying AI-generated PRs.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: How a team runs code review - what to check, PR size, response time, Conventional Comments, four-eyes rules in a bank, and checking AI-written PRs.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: beginner
-tags: [process, code-review, conventional-comments, ai-agents, pull-requests]
-tested_with:
-  conventional_comments: "1.0.0"
+tags: [process, code-review, conventional-comments, ai-agents, pull-requests, banking, interview]
 cards:
-  - q: "What should human code reviewers focus on instead of formatting and import order?"
-    a: "Correctness, edge cases, security/trust boundaries, test quality, and readability—let linters and formatters catch style."
-  - q: "In Conventional Comments, what does a 'nitpick (non-blocking):' prefix communicate?"
-    a: "A minor preference or polish item that the author may ignore or fix without blocking PR approval."
-  - q: "What are the three mandatory checks when reviewing AI-generated code?"
-    a: "Verify claimed files/APIs actually exist, run the code/tests yourself (don't trust claimed output), and check git log/status to verify commits are real and clean."
-  - q: "Why keep pull requests small (around 200–400 changed lines)?"
-    a: "Small PRs get reviewed faster, surface more real bugs per line, and are far easier to revert if something breaks in production."
+  - q: "When should a reviewer approve a change, according to Google's code review standard?"
+    a: "When it clearly improves the overall code health of the system, even if it is not perfect."
+  - q: "What size does Google's guide call reasonable for one change, and what is usually too large?"
+    a: "About 100 lines is usually reasonable; 1000 lines is usually too large. The reviewer's judgment decides."
+  - q: "What is the longest a reviewer should take to respond to a review request, according to Google?"
+    a: "One business day."
+  - q: "What are the four checks for an AI-generated PR?"
+    a: "Check that claimed files and APIs exist, run the tests yourself, check git log and status, and look for code that duplicates an existing helper."
+  - q: "Why is a second approver more than a habit in a bank?"
+    a: "It is often a control (four-eyes, maker-checker): one person cannot change production money logic alone, and auditors check the evidence."
 related:
+  - craft/reviewing-a-pr
+  - craft/writing-a-good-pr
   - process/dor-dod-quality-gates
-  - foundations/git-cheatsheet
+  - banking/change-and-release
+  - banking/maker-checker
   - security/threat-modeling
 sources:
-  - title: "Google Engineering Practices: Code Review Developer Guide"
-    url: https://google.github.io/eng-practices/review/
+  - title: "Google Engineering Practices: The Standard of Code Review"
+    url: https://google.github.io/eng-practices/review/reviewer/standard.html
+  - title: "Google Engineering Practices: Small CLs"
+    url: https://google.github.io/eng-practices/review/developer/small-cls.html
+  - title: "Google Engineering Practices: Speed of Code Reviews"
+    url: https://google.github.io/eng-practices/review/reviewer/speed.html
   - title: "Conventional Comments 1.0.0"
     url: https://conventionalcomments.org/
 ---
 
 ## TL;DR
-Review for **correctness, security, tests, and readability**—never for style that `eslint` or `prettier` can fix. Keep PRs small, label comments with **Conventional Comments** (`issue:`, `nitpick:`, `suggestion:`), and when reviewing **AI-generated code**, always verify claims, run the suite, and check `git log`.
+Review for **correctness, security, tests and readability**; let linters handle style. Approve when the change **improves code health**, even if it is not perfect.
+Keep changes small (Google: about **100 lines** is reasonable) and answer within **one business day**. In a bank, the second approver is often a **control**, not a courtesy.
+
+This page is the **team process**. For the reviewer's craft see [Reviewing a PR](/docs/craft/reviewing-a-pr); for the author's side see [Writing a good PR](/docs/craft/writing-a-good-pr).
+
+## Key terms
+
+| Term | Meaning (standard form) | Source |
+|---|---|---|
+| **Code review** | A check of a code change by someone other than the author, so that bugs and design problems are found before merge | Google eng-practices |
+| **CL / PR** | A self-contained change submitted for review (Google says "CL", GitHub says "pull request"), so that it can be reviewed and merged as one unit | Google eng-practices |
+| **Code health** | The overall quality of a codebase over time, so that reviewers judge "is it better after this change?", not "is it perfect?" | Google, The Standard of Code Review |
+| **Conventional Comment** | A review comment with a label (`issue`, `suggestion`, `nitpick`…) and an optional decoration (`blocking`, `non-blocking`), so that the author knows intent and severity | conventionalcomments.org 1.0.0 |
+| **Four-eyes principle** | An approval rule that needs a second qualified person, so that one person cannot make a risky change alone | [Maker-checker](/docs/banking/maker-checker) |
+
+## Example first: a MiniBank transfer PR
+
+A developer opens a PR: "Add `GET /api/v1/transfers/{id}` so the app can show a receipt." It is 140 lines with tests. The reviewer finds three things:
+
+```text
+issue (blocking): find() loads the transfer by id only. Any logged-in user can read
+another customer's transfer by guessing a UUID. Please also match the caller's subject.
+
+suggestion (non-blocking): the view builds the amount with toPlainString(). Could we
+add a test for 25.00 vs 25.0 so the API contract stays stable?
+
+question: the POST side requires an Idempotency-Key. Is GET also safe to retry from the
+app? (I think yes, it is read-only - just confirming.)
+
+praise: the test that replays the same Idempotency-Key and gets the same receipt is great.
+```
+
+The first comment is a broken object-level authorization bug: it blocks the merge. The others don't. The author fixes the ownership check, and a second approver signs off, because MiniBank's rules say money code needs **two people** ([change and release in a bank](/docs/banking/change-and-release)).
 
 ## 1. What to review (and what to skip)
 
-| Focus here (Human judgment) | Skip here (Automate in CI) |
+| Focus here (human judgment) | Skip here (automate in CI) |
 |---|---|
-| Does this solve the stated problem and edge cases? | Semicolons, quotes, indentation, import sorting |
-| Trust boundaries: authZ, input validation, secrets, XSS/SQLi | Unused variables or missing types (`eslint` / `tsc`) |
-| Do tests assert real behavior (not just mock tautologies)? | Dead formatting preferences |
-| Can a teammate understand this function in 6 months? | Bikeshedding over equivalent syntax |
+| Does it solve the stated problem and edge cases? | Formatting, import order, whitespace |
+| Trust boundaries: authZ, input validation, secrets, injection | Unused variables, missing types (linter, compiler) |
+| Money and data: rounding, idempotency, transactions | Style preferences with equal outcomes |
+| Do tests assert real behavior and fail if the bug returns? | Generated files and lockfiles |
+| Can a teammate understand it in six months? | Bikeshedding over equivalent syntax |
 
-## 2. PR size and turnaround
-- **PR size:** Aim for **≤ 200–400 lines changed** (excluding lockfiles or generated snapshots). Separate mechanical refactors from behavior changes into two PRs.
-- **Review turnaround:** Target **< 24 hours** (ideally within a few hours). Unblocking a teammate's PR has higher leverage than starting a new feature of your own.
+## 2. The standard: when to approve
 
-## 3. Conventional Comments
-Prefix review comments so the author immediately knows **severity** and **intent**:
+Google's rule: approve once the change **definitely improves the overall code health**, even if it isn't perfect. There is no "perfect" code, only better code. Mark small polish items as non-blocking and approve in the same pass.
 
-```text
-issue (blocking): `deleteItem` checks authentication but not ownership (BOLA).
-suggestion (non-blocking): Extract `parseFrontmatter` into a shared helper.
-nitpick (non-blocking): Rename `d` to `durationMs` for clarity.
-question: Does this endpoint need rate limiting before we ship?
-praise: Clean separation between the pure layout function and React state!
-```
+## 3. PR size and response time
 
-Using `(non-blocking)` lets you approve the PR in the same pass instead of forcing another round-trip over a minor rename.
+- **Size.** Google's guide says "100 lines is usually a reasonable size for a CL, and 1000 lines is usually too large." It is the reviewer's call: 200 lines in one file can be fine, but spread across 50 files it is usually too large.
+- **Split.** Separate a mechanical refactor from a behavior change. Two small PRs are faster to review than one mixed PR.
+- **Speed.** Google: "One business day is the maximum time it should take to respond to a code review request." Responding fast matters more than finishing the whole review fast.
 
-## 4. Reviewing AI-generated code
-AI coding agents write plausible code fast—and can also hallucinate APIs, skip edge cases, or report stale test results. Apply these four checks on every agent PR:
-1. **Verify claims against files:** If the agent cites a symbol, flag, or library version, check `node_modules` or the actual file—never accept "I verified it" on faith.
-2. **Run it yourself:** Run `pnpm lint && pnpm typecheck && pnpm test && pnpm build` (or inspect CI logs) *after* the agent's final edit.
-3. **Check `git log` and `git status`:** Confirm commits actually exist on the branch, follow commit conventions, and contain no stray scratch files or trailers.
-4. **Watch for duplication:** Agents often reimplement an existing helper instead of reusing what's already in `lib/` or `components/`.
+## 4. Conventional Comments
 
-## 5. Self-review checklist (before requesting review)
-Even as a solo developer, review your own PR diff on GitHub/Git before merging:
-- [ ] Read every changed line in `git diff`—remove debug logs, unused imports, and unrelated edits.
-- [ ] Confirm new functions handle empty/null/error inputs.
-- [ ] Confirm tests would actually fail if the bug returned.
-- [ ] Write a 3-line PR summary: **What changed**, **Why**, and **How it was verified**.
+| Label | Use it for | Blocks merge? |
+|---|---|---|
+| `issue` | A real problem (bug, security, data loss) | Usually `(blocking)` |
+| `suggestion` | A better way, with a reason | Say which |
+| `question` | You need information to decide | Until answered, if it matters |
+| `nitpick` | Tiny preference | Always `(non-blocking)` |
+| `praise` | Something done well | No |
 
-## Minimum viable version (1–3 person team + AI agents)
-- **Solo developer:** Treat every PR as an async self-review—never push directly to `main` for non-trivial changes; open a PR, let CI run, read the diff once with fresh eyes, then merge.
-- **2–3 person team:** 1 approving review per PR, Conventional Comments prefixes, and a 4-hour daytime review SLA.
+`(non-blocking)` lets you approve now instead of forcing another round-trip.
+
+## 5. Four-eyes in a bank
+
+In a bank, review is often part of the control system, not only good practice:
+- A change to money logic, limits or permissions needs a **second approver** who is not the author ([maker-checker](/docs/banking/maker-checker)).
+- Branch protection makes the rule real: no direct push to `main`, required approvals, required CI checks.
+- Auditors may ask for the evidence: who approved, when, and which checks passed. The PR history is that evidence.
+- The change approval board (CAB) then decides **when** it goes live; see [change and release](/docs/banking/change-and-release).
+
+## 6. Reviewing AI-generated code
+
+AI agents write plausible code fast, and can also invent APIs, skip edge cases or report stale results. Apply **four checks** on every agent PR:
+1. **Verify claims against files.** If it cites a symbol, flag or version, open the real file or dependency.
+2. **Run it yourself.** Run the test suite (or read the CI log) *after* the agent's last edit.
+3. **Check `git log` and `git status`.** Commits exist, follow the convention, and contain no stray files.
+4. **Watch for duplication.** Agents often rewrite a helper that already exists.
+
+## 7. Self-review before asking
+
+- [ ] Read every changed line; remove debug logs and unrelated edits.
+- [ ] New code handles empty, null and error inputs.
+- [ ] Tests would fail if the bug came back.
+- [ ] A 3-line summary: **what** changed, **why**, and **how it was verified**.
 
 ## When it's overkill
-- Requiring **2+ senior approvals** on a 1-line typo fix or dependency patch when CI is green.
-- Leaving 25 `nitpick:` comments on an urgent hotfix during a production incident.
+- Two senior approvals on a one-line typo fix, outside regulated code.
+- Twenty-five `nitpick` comments on an urgent hotfix during an incident.
 
 ## Gotchas
-- **Rubber-stamping 1,500-line PRs:** Nobody actually reads a 1,500-line diff; reviewers say "LGTM" out of fatigue. Split the work earlier.
-- **Treating style preferences as blocking:** Blocking a PR over `for..of` vs `.map()` slows the team down and breeds resentment.
+- **Rubber-stamping huge PRs.** Nobody reads a 1,500-line diff carefully. Ask for a split instead of saying "LGTM".
+- **Style as blocking.** Blocking over `for` vs `stream()` slows the team and hurts trust.
+- **Approval without reading the tests.** A green test that asserts nothing proves nothing.
 
-## Production checklist
-- [ ] Automated lint/formatting runs in CI so reviews stay focused on logic and security.
-- [ ] PRs are small enough to review in 15–20 minutes.
-- [ ] Reviewers use explicit blocking vs non-blocking labels (Conventional Comments).
-- [ ] AI-generated diffs are verified by running tests and inspecting `git log` / `git diff`.
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Code review is a second person checking a change before merge, for correctness, security, tests and readability; formatting is left to tools. It catches bugs that tests miss, like a missing ownership check, and spreads knowledge. In MiniBank I blocked a receipt endpoint that loaded transfers by id only, because any user could read another customer's transfer. The cost is waiting time, so I keep PRs small, answer within a business day, and mark nits as non-blocking."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I look for bugs and style issues." | "I check behavior, security and tests; style belongs to the linter." |
+| "I approve when the code is perfect." | "I approve when it clearly improves code health, and label polish as non-blocking." |
+| "Big PRs are fine if they have tests." | "I ask for a split. A reviewer can't hold 1,000 lines in their head, so bugs slip through." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do you handle disagreement in review? | Argue with facts and the team's standards; if stuck, talk live, then record the decision in the PR. |
+| What is maker-checker in code review? | The author can't approve their own change; a second qualified person must, and the approval is evidence. |
+| How do you review an AI-written PR? | Same standard, plus verify claimed APIs, run tests yourself, check git history, look for duplicated helpers. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A MiniBank PR changes the transfer fee from a flat USD 0.50 to 0.3% of the amount. It is 900 lines: the fee change, a package rename, and a new logging library. The author asks for a quick approve because the CAB meets tomorrow. CI is green.
+
+1. What do you do with the PR size?
+2. Name two things you check in the fee logic.
+3. Can you approve alone?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Ask for a split.** Three PRs: the rename (mechanical), the logging library (dependency), and the fee change (behavior). Review the fee change first; it is small and risky.
+2. **Money checks.** Rounding mode and scale with `BigDecimal` (who gets the half cent?), and a minimum or maximum fee. Tests for edge amounts such as 0.01 and the transfer limit.
+3. **No.** Fee logic is money code, so it needs a second approver (four-eyes). A green CI does not replace that, and the CAB date is not a reason to skip it.
+
+**Say it:** "I asked for the 900 lines to be split, because the risky fee change was hidden inside a rename. In the fee PR I checked rounding and edge amounts, and I made sure a second approver signed off, since fee logic is a four-eyes change."
+
+</details>
 
 ## Check yourself
 
 <Quiz questions={[
   {
-    question: "You spot a missing ownership check in an API handler AND a slightly awkward local variable name. How should you write those two comments using Conventional Comments?",
+    question: "You find a missing ownership check on GET /transfers/{id} and an awkward variable name. How do you label the comments?",
     options: [
-      { label: "issue (blocking) for the ownership check; nitpick (non-blocking) for the variable name", description: "Separates the security bug that must be fixed from the minor readability suggestion.", correct: true },
-      { label: "nitpick (blocking) for both", description: "A missing ownership check is a security issue, not a nitpick, and nitpicks shouldn't block." },
-      { label: "Approve immediately without mentioning the ownership check", description: "Security flaws must be flagged as blocking issues before merge." }
+      { label: "issue (blocking) for the ownership check; nitpick (non-blocking) for the name", description: "It separates a security bug that must be fixed from a small readability preference.", correct: true },
+      { label: "nitpick (blocking) for both", description: "A broken access check is not a nitpick, and nitpicks should never block." },
+      { label: "Approve and mention the ownership check in a later PR", description: "Merging a known access-control bug in money code is not acceptable." }
     ]
   },
   {
-    question: "An AI coding agent finishes a task and says 'All tests pass.' What should the reviewer still do?",
+    question: "According to Google's standard, when should you approve a change?",
     options: [
-      { label: "Inspect the diff, verify referenced APIs/files exist, and confirm CI or local test runs actually passed after the final edit", description: "Agent summaries can be stale or miss edge cases; always verify against real files and tool output.", correct: true },
-      { label: "Skip reading the diff because AI output is deterministic", description: "AI output is probabilistic and must be reviewed like any other PR." },
-      { label: "Rewrite the entire PR by hand before reading it", description: "Read and verify the diff first; only rewrite if the approach is fundamentally wrong." }
+      { label: "When it clearly improves the overall code health, even if it is not perfect", description: "That is the standard; polish can be non-blocking comments.", correct: true },
+      { label: "Only when every comment, including nits, is fixed", description: "This slows the team without improving health much." },
+      { label: "As soon as CI is green", description: "CI can't judge design, security intent or whether the change solves the right problem." }
+    ]
+  },
+  {
+    question: "An AI agent says 'all tests pass'. What should the reviewer still do?",
+    options: [
+      { label: "Read the diff, check cited APIs exist, and confirm tests pass after the final edit", description: "Agent summaries can be stale or wrong; verify against real files and tool output.", correct: true },
+      { label: "Skip the diff because AI output is reliable", description: "AI output must be reviewed like any other change." },
+      { label: "Rewrite the whole PR by hand first", description: "Read and verify first; rewrite only if the approach is wrong." }
+    ]
+  },
+  {
+    question: "Mixed topic: the PR adds a new @Transactional transfer method. What is a good review question?",
+    options: [
+      { label: "Does any HTTP call to a partner happen inside the transaction?", description: "Calls inside a transaction hold locks and a connection, and can't be rolled back.", correct: true },
+      { label: "Is the method name in camelCase?", description: "The linter or the compiler conventions handle that." },
+      { label: "Could we use more comments?", description: "Comments don't fix a transaction boundary problem." }
     ]
   }
 ]} />
 
 ## Sources
-- [Google Engineering Practices: Code Review Developer Guide](https://google.github.io/eng-practices/review/)
+- [Google Engineering Practices: The Standard of Code Review](https://google.github.io/eng-practices/review/reviewer/standard.html)
+- [Google Engineering Practices: Small CLs](https://google.github.io/eng-practices/review/developer/small-cls.html)
+- [Google Engineering Practices: Speed of Code Reviews](https://google.github.io/eng-practices/review/reviewer/speed.html)
 - [Conventional Comments 1.0.0](https://conventionalcomments.org/)

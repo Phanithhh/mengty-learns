@@ -2,12 +2,14 @@
 title: Capacity Sizing & Infrastructure Cost
 description: Estimate CPU, RAM and storage from traffic, choose vertical vs horizontal scaling, count your ops time, and see why Kubernetes is overkill for a static site.
 updated: "2026-12-17"
-verified: "2026-11-27"
+verified: "2026-12-17"
 kind: note
 type: explanation
 level: intermediate
-tags: [foundations, sizing, cost, scaling, vercel, kubernetes]
+tags: [foundations, sizing, cost, scaling, vercel, kubernetes, interview]
 cards:
+  - q: "How do you turn traffic into concurrency?"
+    a: "Little's Law: in-flight requests = arrival rate × time each request spends in the system. 100 transfers/s × 50 ms = 5 in flight."
   - q: "Why should infrastructure cost comparisons always include engineering and operations time?"
     a: "A cheap self-hosted VPS or database can cost far more than a managed service once you factor in hours spent on OS patching, backup drills, TLS renewal, and on-call recovery."
   - q: "When is vertical scaling (a bigger VM) a better first step than horizontal scaling?"
@@ -17,6 +19,7 @@ cards:
   - q: "Why is Kubernetes overkill for a static documentation site like Mengty Learns?"
     a: "The site serves pre-rendered static assets with zero runtime database; Vercel builds and serves it from the Git repo with no control plane, node patching, or idle cluster cost."
 related:
+  - spring/connection-pool
   - architecture/monolith-vs-microservices
   - foundations/backups-and-dr
   - kubernetes/pods-deployments
@@ -25,10 +28,40 @@ sources:
     url: https://vercel.com/docs/git
   - title: "Kubernetes Docs: Overview"
     url: https://kubernetes.io/docs/concepts/overview/what-is-kubernetes/
+  - title: "Google SRE Book: Handling Overload"
+    url: https://sre.google/sre-book/handling-overload/
+  - title: "HikariCP wiki: About Pool Sizing"
+    url: https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing
 ---
 
 ## TL;DR
-Size systems from **peak concurrency**, **RAM working set**, and **storage + backup retention**—not guesses. Scale **vertically** until a single box genuinely hurts, include **your own ops hours** when comparing managed vs self-hosted bills, and pick the simplest runtime that fits (for this static site, a managed host like **Vercel** beats a VPS and makes **Kubernetes** pure overhead).
+Size from numbers: peak requests per second × time per request = requests in flight (Little's Law), then CPU, RAM, pool and disk.
+Scale up one box before you scale out, and count your own ops hours in the cost.
+Pick the simplest runtime that fits: this static site needs no server at all.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Throughput** | The number of requests a system finishes per unit of time, so that you can compare load with capacity | Google SRE book (general term) |
+| **Little's Law** | A queueing rule: average items in a system = arrival rate × average time in the system (L = λW), so that you can derive concurrency from traffic | Little (1961), *Operations Research* |
+| **Headroom** | Spare capacity kept above expected peak, so that spikes and failures don't cause overload | Google SRE book, capacity planning |
+| **Vertical / horizontal scaling** | Adding power to one machine vs adding more machines, so that capacity grows with load | Kubernetes docs, autoscaling |
+| **TCO** | The total cost of owning a system: bills plus people's time plus risk, so that cheap-looking options are compared fairly | (general finance term) |
+
+Not the same as: **latency vs throughput**. A system can answer each request fast and still not handle many at once.
+
+## Example first: sizing MiniBank for salary day
+On salary day MiniBank expects **100 transfers per second** at peak. Each transfer takes **50 ms** in the app, 20 ms of it holding a database connection.
+
+| Question | Math | Result |
+|---|---|---|
+| Requests in flight | 100/s × 0.05 s | **5** at once |
+| DB connections busy | 100/s × 0.02 s | **2**, so MiniBank's pool of 10 is plenty |
+| CPU (say 15 ms CPU per transfer) | 100/s × 0.015 s | 1.5 cores → **4 vCPU** with 2× headroom |
+| Ledger growth (say 1 KB per row, 2 rows per transfer) | 2 M transfers/day × 2 KB | about **4 GB per day** before indexes |
+
+The numbers "say 15 ms" and "1 KB" are assumptions to replace with your own measurements (a load test and `pg_total_relation_size`). The method is what matters: traffic × time = concurrency, then check each resource. See [connection pool](/docs/spring/connection-pool) for why a bigger pool is often slower.
 
 ## Why it exists
 Teams routinely burn money in two opposite ways: over-provisioning a multi-node Kubernetes cluster for a site that gets 500 visits a day, or under-sizing a tiny single-core VM whose database swaps to disk the first time a post hits a news aggregator.
@@ -93,8 +126,51 @@ If you are a solo builder or small product team, paying a modest managed-service
 - [ ] Alerts fire on sustained CPU, memory pressure, and disk usage > 80% before outages hit.
 - [ ] Infrastructure choice matches team size—no Kubernetes unless multi-service / multi-team requirements justify it.
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Capacity sizing is turning expected load into resources. I start from peak traffic and time per request, use Little's Law to get concurrency, then check CPU, memory, connection pool and disk, with about 2× headroom. For MiniBank, 100 transfers a second at 50 ms is only 5 in flight, so one well-sized instance plus a standby is enough, and the pool of 10 is fine. Then I prove it with a load test. The trade-off is time: over-sizing wastes money, under-sizing fails on salary day, so I measure instead of guessing and scale up before scaling out."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Let's use Kubernetes so it scales." | "First do the math. If one box handles peak with headroom, scale up; scale out for availability or real limits." |
+| "Add more DB connections." | "Busy connections = rate × hold time. A bigger pool often just moves the queue into Postgres." |
+| "The VPS is cheaper." | "Add patching, backups and on-call hours; then compare." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Where do the numbers come from? | Production metrics (p99, CPU per request) and a load test at 1.5–2× peak. |
+| When do you scale out anyway? | For high availability (two zones), zero-downtime deploys, or when one machine's limit is near. |
+| What breaks first in a Java service? | Often the DB pool or a lock, not CPU: watch pool wait time and p99. |
+
+## Practice: solve it, then explain it
+
+**Problem.** MiniBank's statement API gets 40 requests/s at peak. Each request takes 400 ms, of which 300 ms holds a DB connection (a large query). The pool has 10 connections. Customers see timeouts at peak. What is wrong, and what are two fixes?
+
+<details>
+<summary>Show a model answer</summary>
+
+Busy connections = 40/s × 0.3 s = **12**, but the pool has only 10, so requests queue for a connection and time out.
+
+Fixes, best first: make the query faster (an index or keyset pagination, so 300 ms becomes 30 ms and only 1–2 connections are busy); cache or pre-generate statements; only then raise the pool, and check that Postgres has the CPU for it.
+
+**Say it:** "Little's Law says 12 connections are busy on average, and we have 10, so the queue grows. I'd shorten the hold time first, because a bigger pool only moves the queue into the database."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
+  {
+    question: "A service gets 200 requests/s and each request holds a DB connection for 25 ms. How many connections are busy on average?",
+    options: [
+      { label: "5", description: "Little's Law: 200/s × 0.025 s = 5.", correct: true },
+      { label: "200", description: "That is the arrival rate, not concurrency; each connection is busy only 25 ms." },
+      { label: "25", description: "That mixes units: 25 is the hold time in ms, not a count." }
+    ]
+  },
   {
     question: "A static documentation site with no runtime database gets 2,000 daily visitors and occasional traffic spikes. Which hosting model gives the best cost-to-ops ratio?",
     options: [
@@ -116,3 +192,5 @@ If you are a solo builder or small product team, paying a modest managed-service
 ## Sources
 - [Vercel Docs: Git integration](https://vercel.com/docs/git)
 - [Kubernetes Docs: Overview](https://kubernetes.io/docs/concepts/overview/what-is-kubernetes/)
+- [Google SRE Book: Handling Overload](https://sre.google/sre-book/handling-overload/)
+- [HikariCP wiki: About Pool Sizing](https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing)

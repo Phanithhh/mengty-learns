@@ -1,53 +1,119 @@
 ---
 title: Contract Testing for APIs
-description: Catch breaking API changes between independent teams before either deploys—using consumer-driven Pact contracts, OpenAPI diffing, and buf breaking.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Catch breaking API changes between teams before either deploys, with consumer-driven Pact contracts, can-i-deploy, and OpenAPI or buf diffs at the edges.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: explanation
 level: intermediate
-tags: [process, testing, contract-testing, pact, openapi, ci-cd]
+tags: [process, testing, contract-testing, pact, openapi, banking, interview]
 tested_with:
-  openapi: "3.2.1 (spec)"
+  java: "25 (compiled, not run)"
+  spring-boot: "4.2.0 (compiled, not run)"
 cards:
-  - q: "What gap does contract testing close that unit tests and mocked integration tests miss?"
-    a: "Integration tests with stubs only verify your code against your assumptions; contract tests verify that the provider's real implementation actually satisfies those consumer expectations before either deploys."
-  - q: "What are three things contract testing does NOT verify?"
-    a: "Business arithmetic/semantics (e.g. cents vs dollars), runtime performance/latency under load, and fields/paths that no consumer wrote an expectation for."
-  - q: "When is OpenAPI diff + response validation better than consumer-driven Pact?"
-    a: "For public or external partner APIs where consumers are outside your organization and cannot publish Pact expectations to your broker."
-  - q: "What does `pact-broker can-i-deploy` check before a production release?"
-    a: "It verifies that the consumer version you are deploying has a passing contract verification against the exact provider version currently in production."
+  - q: "What gap does contract testing close that stubbed integration tests miss?"
+    a: "A stub only checks your code against your own guess of the other API. A contract test replays your expectations against the provider's real code in its CI."
+  - q: "In consumer-driven contracts, who writes the contract and who verifies it?"
+    a: "The consumer writes it from its tests; the provider verifies its real API against it in the provider's build."
+  - q: "What is a provider state in Pact?"
+    a: "A named precondition, such as 'transfer 7f3c exists', that the provider test sets up before it replays an interaction."
+  - q: "What does can-i-deploy answer?"
+    a: "Whether this version of an app has passing verifications with the versions of its partners already in the target environment."
+  - q: "Name two things contract tests do NOT check."
+    a: "Business meaning (cents vs dollars in a valid number) and behaviour under load. Keep those in unit, integration and performance tests."
 related:
   - process/testing-strategy
   - architecture/api-design
   - architecture/grpc-protobuf
+  - banking/change-and-release
 sources:
-  - title: "Pact Docs: How Pact Works"
+  - title: "Pact Docs: Introduction"
     url: https://docs.pact.io/
-  - title: "OpenAPI Initiative: Specification"
+  - title: "Pact Docs: JVM consumer with JUnit 5"
+    url: https://docs.pact.io/implementation_guides/jvm/consumer/junit5
+  - title: "Pact Docs: JVM provider with JUnit 5"
+    url: https://docs.pact.io/implementation_guides/jvm/provider/junit5
+  - title: "Pact Docs: can-i-deploy"
+    url: https://docs.pact.io/pact_broker/can_i_deploy
+  - title: "OpenAPI Specification (latest)"
     url: https://spec.openapis.org/oas/latest.html
+  - title: "Martin Fowler: Contract Test (bliki)"
+    url: https://martinfowler.com/bliki/ContractTest.html
   - title: "software-engineering: Contract Testing for APIs (author's notes)"
     url: https://github.com/limme-learning/software-engineering/blob/main/08-testing-strategies/04-contract-testing-for-apis.md
 ---
 
 ## TL;DR
-When two teams deploy on independent schedules, mocked integration tests only prove your code matches *your guess* about the other API. **Contract testing** (consumer-driven **Pact** for internal services, **OpenAPI diff / `buf breaking`** at partner/gRPC edges) catches breaking schema drift in CI *before* merge.
+A stub proves your code matches **your guess** of another team's API. A **contract test** checks that guess against the provider's **real** code, in CI, before either side deploys.
+Use **Pact** between your own teams, and **OpenAPI diff** or **`buf breaking`** for partner and gRPC edges.
 
-## Why it exists
-A provider team renames or removes a nullable field and updates its own tests—all green. Meanwhile, the consumer team's MSW mocks still return the old field—all green. Both deploy, and production crashes with `undefined` until a customer calls.
+## Key terms
 
-## Mental model
-Turn consumer assumptions into an **executable contract** verified against the provider in CI:
+| Term | Meaning (ISO form) | Source |
+|---|---|---|
+| **Consumer** | An application that calls an API and depends on the shape of its responses, so that it can do its own job | Pact docs |
+| **Provider** | An application that serves an API to one or more consumers, so that they can use its data or actions | Pact docs |
+| **Contract (pact)** | A file of request and expected-response pairs recorded from consumer tests, so that the provider can replay them | Pact docs |
+| **Consumer-driven contract** | A contract test style in which consumers state what they use and the provider verifies it, so that the provider knows which changes break someone | Pact docs; Fowler |
+| **Provider state** | A named precondition set up before an interaction is replayed, so that the provider has the data the consumer assumed | Pact docs |
+| **can-i-deploy** | A Pact Broker check that compares verification results for app versions, so that a release is blocked when partners would break | Pact docs, can-i-deploy |
+
+## Example first: the field that was renamed
+The MiniBank **transfers API** (provider) returns a receipt. The **mobile BFF** (consumer, another team) shows "Sent 25.00 USD (ref …)". The transfers team renames `transferId` to `id`. Their tests are green. The BFF's tests are green too, because they stub the API:
+
+```java title="TransferView.java"
+public record TransferView(String transferId, String status, String amount, String currency) {}
+```
+
+```java title="TransfersApi.java"
+public interface TransfersApi {
+    TransferView find(String transferId);
+}
+```
+
+```java title="ReceiptText.java"
+public final class ReceiptText {
+    private final TransfersApi api;
+
+    public ReceiptText(TransfersApi api) {
+        this.api = api;
+    }
+
+    public String forTransfer(String transferId) {
+        TransferView view = api.find(transferId);
+        return "Sent " + view.amount() + " " + view.currency() + " (ref " + view.transferId() + ")";
+    }
+}
+```
+
+```java title="ReceiptTextTest.java"
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import org.junit.jupiter.api.Test;
+
+class ReceiptTextTest {
+    @Test
+    void showsTheReference() {
+        TransfersApi api = mock(TransfersApi.class);
+        when(api.find("7f3c")).thenReturn(new TransferView("7f3c", "POSTED", "25.00", "USD"));
+
+        assertThat(new ReceiptText(api).forTransfer("7f3c")).isEqualTo("Sent 25.00 USD (ref 7f3c)");
+    }
+}
+```
+
+This test stays green forever: the stub returns **our own** record. In production the JSON has no `transferId`, so the receipt says "ref null". Customers phone the call centre. The stub tested our guess; nobody tested the guess against the provider.
 
 <Diagram
   id="contract-testing-flow"
-  ariaLabel="Consumer publishes pact contract to broker; provider verifies it in CI; can-i-deploy gates production release"
-  caption="Consumers publish expectations; providers verify them in CI before either side deploys."
+  ariaLabel="Consumer publishes a pact to the broker, provider CI verifies it, and can-i-deploy gates the release"
+  caption="The consumer publishes its expectations; the provider verifies them in CI; can-i-deploy gates each release."
   nodes={[
-    { id: 'con', label: 'Consumer CI', subtitle: 'Generates Pact', icon: 'ci', category: 'client', rank: 0, order: 0 },
+    { id: 'con', label: 'Consumer CI', subtitle: 'Mobile BFF', icon: 'ci', category: 'client', rank: 0, order: 0 },
     { id: 'brk', label: 'Pact Broker', subtitle: 'can-i-deploy', icon: 'db', category: 'data', rank: 1, order: 0 },
-    { id: 'pro', label: 'Provider CI', subtitle: 'Verifies real API', icon: 'service', category: 'service', rank: 2, order: 0 },
+    { id: 'pro', label: 'Provider CI', subtitle: 'Transfers API', icon: 'service', category: 'service', rank: 2, order: 0 },
   ]}
   edges={[
     { from: 'con', to: 'brk', label: 'publish' },
@@ -56,44 +122,174 @@ Turn consumer assumptions into an **executable contract** verified against the p
   ]}
 />
 
-## Do it
+## The fix: a consumer-driven contract with Pact
+Pact JVM is not on our compile checker's classpath, so these two blocks are excerpts (imports left out). Check the current Pact JVM version and API in the Pact docs before you copy them.
 
-| Boundary | Recommended contract check |
+**Consumer side.** The BFF test runs against a Pact mock server. Pact records what the BFF needs and writes the pact file.
+
+```java title="TransferReceiptPactTest.java (excerpt)"
+@ExtendWith(PactConsumerTestExt.class)
+@PactTestFor(providerName = "minibank-transfers")
+class TransferReceiptPactTest {
+
+    @Pact(consumer = "mobile-bff")
+    V4Pact receipt(PactDslWithProvider builder) {
+        return builder
+            .given("transfer 7f3c exists for customer c-1")
+            .uponReceiving("a transfer receipt")
+                .path("/api/v1/transfers/7f3c")
+                .method("GET")
+            .willRespondWith()
+                .status(200)
+                .body(new PactDslJsonBody()
+                    .stringType("transferId", "7f3c")
+                    .stringValue("status", "POSTED")
+                    .stringMatcher("amount", "\\d+\\.\\d{2}", "25.00")
+                    .stringType("currency", "USD"))
+            .toPact(V4Pact.class);
+    }
+
+    @Test
+    void readsTheReceipt(MockServer server) {
+        var client = new HttpTransfersApi(server.getUrl());
+        assertThat(client.find("7f3c").transferId()).isEqualTo("7f3c");
+    }
+}
+```
+
+**Provider side.** The transfers API starts for real, sets up the provider state, and replays every interaction from the broker. Renaming `transferId` now fails **the provider's** build, before merge.
+
+```java title="TransferProviderPactTest.java (excerpt)"
+@Provider("minibank-transfers")
+@PactBroker
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class TransferProviderPactTest {
+
+    @LocalServerPort
+    int port;
+
+    @BeforeEach
+    void target(PactVerificationContext context) {
+        context.setTarget(new HttpTestTarget("localhost", port));
+    }
+
+    @TestTemplate
+    @ExtendWith(PactVerificationInvocationContextProvider.class)
+    void verify(PactVerificationContext context) {
+        context.verifyInteraction();
+    }
+
+    @State("transfer 7f3c exists for customer c-1")
+    void transferExists() {
+        // insert the account, the transfer and a test token for customer c-1
+    }
+}
+```
+
+**Release gate.** Before deploy, each side asks the broker: `pact-broker can-i-deploy --pacticipant mobile-bff --version <git-sha> --to-environment production`. The answer is evidence a change approval board can read (see [change and release](/docs/banking/change-and-release)).
+
+## Choose the check by boundary
+
+| Boundary | Contract check |
 |---|---|
-| **Internal REST (known teams)** | Consumer-driven **Pact** + Pact Broker + `can-i-deploy` gate |
-| **External / Partner REST** | `openapi-diff --fail-on-incompatible` + provider response schema validation |
-| **Internal gRPC** | `buf breaking --against main` on `.proto` files |
-| **GraphQL** | `graphql-inspector diff` checking live field usage before removing `@deprecated` fields |
+| **Internal REST (teams you know)** | Consumer-driven **Pact** + Pact Broker + `can-i-deploy` |
+| **External partner REST** | Breaking-change diff of the published OpenAPI spec + response validation against it |
+| **Internal gRPC** | `buf breaking --against` the main branch on `.proto` files |
+| **GraphQL** | Schema diff plus field-usage data before removing a `@deprecated` field |
+
+External partners (another bank, a card scheme) cannot publish pacts to your broker, so the spec is the contract there.
 
 ## Gotchas
-- **Over-specifying contracts:** Matching exact timestamps or array lengths in Pact turns harmless provider changes into false failures—use type/regex matchers (`like`, `eachLike`).
-- **Running Pact without `can-i-deploy`:** Publishing contracts without blocking deploys turns failures into ignored notifications.
-- **Expecting contract tests to catch business bugs:** Changing `price` from `100` (cents) to `1.00` (dollars) passes a `number` type check—keep semantic tests in unit/integration suites.
+- **Over-specifying:** matching exact timestamps or array lengths turns harmless changes into failures. Use type and regex matchers.
+- **Pact without `can-i-deploy`:** failures become notifications that nobody reads. Gate the deploy.
+- **Expecting semantic checks:** changing `amount` from `"2500"` cents to `"25.00"` dollars may still match a loose matcher. Pin the format (the regex above) and keep money meaning in unit tests.
+- **Provider states with real customer data:** use synthetic accounts only.
 
 ## Production checklist
-- [ ] Gate partner OpenAPI specs with `openapi-diff` and `.proto` files with `buf breaking` in CI.
-- [ ] Use Pact + `can-i-deploy` when independent internal teams ship frontend/BFF and backend APIs separately.
-- [ ] Match shapes and types in contracts rather than brittle literal values.
+- [ ] Every API another internal team consumes has a pact verified in the provider's CI.
+- [ ] Both sides run `can-i-deploy` before each deploy.
+- [ ] Partner-facing OpenAPI specs and `.proto` files have a breaking-change check in CI.
+- [ ] Contracts match shapes and formats, not literal values.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A contract test checks that a consumer's expectations of an API still hold against the provider's real code. I use it because stubs only test my own guess, and two teams deploying on different days will drift. At MiniBank the mobile BFF publishes a Pact saying it needs `transferId` and a two-decimal `amount`; the transfers API replays it in CI, and `can-i-deploy` blocks a release that would break it. The trade-off is a broker to run and provider states to maintain, and it doesn't check business meaning or load, so for external partners I use an OpenAPI diff instead."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "We mock the other service, so we're covered." | "A mock tests my guess. A pact replays that guess against the provider's real code." |
+| "Contract tests are integration tests." | "They check shape between two apps in isolation; no shared environment, no full stack." |
+| "We publish pacts, so we're safe." | "Only with `can-i-deploy` gating both deploys; otherwise failures are just notifications." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Consumer-driven vs provider-driven? | Consumer-driven: consumers state what they use, so the provider sees exactly what breaks whom. Provider-driven: the spec is the contract, fine for external clients. |
+| Does Pact replace E2E tests? | It replaces most cross-service E2E checks of shape. Keep one or two journeys for wiring. |
+| What is a provider state? | A named setup step, so the provider has the data the consumer assumed. |
+| How do you change a field safely? | Add the new field, let consumers move (pacts show who still uses the old one), then remove it. |
+
+## Practice: solve it, then explain it
+
+**Problem.** The MiniBank transfers API wants to change `amount` from a string `"25.00"` to a number `25.00`. Three internal consumers (mobile BFF, statements service, fraud scoring) and one partner bank use the endpoint. How do you ship this without breaking anyone, and what will the CAB see?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Don't change in place.** Add a new field (for example `amountValue`) or a new API version; keep `amount` as a string.
+2. **Internal consumers:** each updates its pact to use the new field. The broker shows which consumers still need `amount`.
+3. **Partner bank:** it has no pact. Publish the new OpenAPI spec, run the breaking-change diff in CI (the addition is non-breaking), and agree a deprecation date in writing.
+4. **Remove `amount` only when** no verified pact uses it and the partner has confirmed. `can-i-deploy` must pass for production.
+5. **CAB evidence:** the pact verification results, the `can-i-deploy` output, the OpenAPI diff report, and the rollback plan.
+
+**Say it:** "I'd expand then contract: add the new field, let each consumer move, and remove the old one only when the broker shows no pact still uses it. Internal teams are covered by Pact and `can-i-deploy`; the partner bank by an OpenAPI diff and an agreed deprecation date."
+
+</details>
 
 ## Check yourself
+<Quiz questions={[
+  {
+    question: "Why can a test that stubs the transfers API with Mockito still miss a breaking change?",
+    options: [
+      { label: "The stub returns your own assumed response, which drifts when the provider changes", description: "Contract tests replay those assumptions against the provider's real code.", correct: true },
+      { label: "Mockito stubs are too slow", description: "Speed is not the problem; staleness is." },
+      { label: "Mockito cannot return records", description: "It can; the response just isn't what the provider really sends." }
+    ]
+  },
+  {
+    question: "A partner bank calls your public payments API. Which contract check fits best?",
+    options: [
+      { label: "A breaking-change diff of the published OpenAPI spec, plus response validation", description: "External partners can't publish pacts to your broker; the spec is the contract.", correct: true },
+      { label: "Ask the partner to run your internal unit tests", description: "They have no access to your code or test suite." },
+      { label: "Turn off schema validation", description: "That raises the risk of silent breaking changes." }
+    ]
+  },
+  {
+    question: "The provider build passes every pact, but nobody runs can-i-deploy. What can still go wrong?",
+    options: [
+      { label: "A consumer version that was never verified against production's provider can still deploy", description: "Without the gate, verification results don't block releases.", correct: true },
+      { label: "Nothing: passing pacts are enough", description: "Results only protect you if a deploy step checks them." },
+      { label: "The pact files get deleted", description: "The broker keeps them; the issue is the missing gate." }
+    ]
+  },
+  {
+    question: "Mixed topic: the provider changes amount from cents to dollars but keeps it a string of digits. Which test should catch it?",
+    options: [
+      { label: "A unit test of the money rule, plus a strict format matcher in the pact", description: "Contracts check shape; meaning belongs in unit tests (see testing-strategy).", correct: true },
+      { label: "The pact alone, with stringType", description: "Any string matches stringType, so the change passes." },
+      { label: "A load test", description: "Load tests check speed and capacity, not meaning." }
+    ]
+  }
+]} />
 
-<Quiz
-  questions={[
-    {
-      question: "Why can an integration test using MSW or WireMock still miss a breaking API change in production?",
-      options: [
-        { label: "Mock handlers are slower than real HTTP", description: "Mocks are fast; the issue is staleness." },
-        { label: "Mocks only verify your code against your own assumptions, which drift when the provider changes its response", description: "Contract testing verifies those assumptions against the real provider in CI.", correct: true },
-        { label: "MSW does not support JSON", description: "MSW supports JSON natively." },
-      ],
-    },
-    {
-      question: "Which tool is best suited for preventing breaking changes on a public partner REST API?",
-      options: [
-        { label: "OpenAPI breaking-change diffing plus provider response validation against the spec", description: "External partners cannot push Pact files to your internal broker, so gating on the published OpenAPI spec works best.", correct: true },
-        { label: "Asking every external partner to run your internal unit tests", description: "External partners do not have access to your internal test suite." },
-        { label: "Disabling schema validation", description: "Removing validation increases the risk of silent breaking changes." },
-      ],
-    },
-  ]}
-/>
+## Sources
+- [Pact Docs: Introduction](https://docs.pact.io/)
+- [Pact Docs: JVM consumer with JUnit 5](https://docs.pact.io/implementation_guides/jvm/consumer/junit5)
+- [Pact Docs: JVM provider with JUnit 5](https://docs.pact.io/implementation_guides/jvm/provider/junit5)
+- [Pact Docs: can-i-deploy](https://docs.pact.io/pact_broker/can_i_deploy)
+- [OpenAPI Specification (latest)](https://spec.openapis.org/oas/latest.html)
+- [Martin Fowler: Contract Test](https://martinfowler.com/bliki/ContractTest.html)
+- [software-engineering: Contract Testing for APIs (author's notes)](https://github.com/limme-learning/software-engineering/blob/main/08-testing-strategies/04-contract-testing-for-apis.md)

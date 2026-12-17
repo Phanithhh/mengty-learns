@@ -1,53 +1,80 @@
 ---
 title: Quantifying & Tracking Technical Debt
-description: Turn "we need to refactor" into a business case—measure delivery drag, incident share, and rework rate, track debt in the same backlog, and pay it down via Strangler Fig.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Turn "we need to refactor" into a business case - measure the interest, track debt in the same backlog, and repay it in slices with the Strangler Fig.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: explanation
 level: intermediate
-tags: [process, tech-debt, metrics, refactoring, strangler-fig]
-tested_with:
-  workflow: "backlog + git metrics"
+tags: [process, tech-debt, metrics, refactoring, strangler-fig, banking, interview]
 cards:
-  - q: "What distinguishes deliberate technical debt from accidental mess?"
-    a: "Deliberate debt is a conscious, documented trade-off with a known cost and repayment trigger, whereas accidental mess is unmanaged risk from haste or missing boundaries."
-  - q: "Which four metrics translate technical debt into business impact?"
-    a: "Delivery drag (lead time per change), incident share (% of outages originating in the module), change failure / rework rate, and deadline risk exposure."
-  - q: "Why do promised 'refactoring sprints after the next release' almost always fail?"
-    a: "There is always a next release; debt only gets repaid via opportunistic cleanup on every touch plus a standing capacity allocation (e.g. 15-20%) prioritized by measured interest."
-  - q: "How do you safely replace a high-risk legacy module without a big-bang rewrite?"
-    a: "Write characterization tests to pin current behavior, then migrate one slice at a time behind a feature flag using the Strangler Fig pattern."
+  - q: "In the technical debt metaphor, what are principal and interest?"
+    a: "Principal is the cost to fix the design. Interest is the extra effort every change pays while the debt stays."
+  - q: "What are the two axes of Fowler's Technical Debt Quadrant?"
+    a: "Reckless vs prudent, and deliberate vs inadvertent."
+  - q: "Why do 'refactoring sprints after the next release' usually fail?"
+    a: "There is always a next release. Debt gets repaid through cleanup on every touch plus a standing share of capacity, chosen by measured interest."
+  - q: "How do you replace a risky legacy module without a big-bang rewrite?"
+    a: "Pin its behavior with characterization tests, then route one slice at a time to new code (Strangler Fig) and delete the old path at the end."
 related:
   - design/anti-patterns
   - process/estimation-and-prioritization
   - process/dor-dod-quality-gates
+  - process/testing-strategy
+  - banking/change-and-release
 sources:
+  - title: "Martin Fowler: Technical Debt"
+    url: https://martinfowler.com/bliki/TechnicalDebt.html
   - title: "Martin Fowler: Technical Debt Quadrant"
     url: https://martinfowler.com/bliki/TechnicalDebtQuadrant.html
   - title: "Martin Fowler: Strangler Fig Application"
     url: https://martinfowler.com/bliki/StranglerFigApplication.html
+  - title: "DORA: Software delivery performance metrics"
+    url: https://dora.dev/guides/dora-metrics/
   - title: "software-engineering: Technical Debt Is a Number, Not a Feeling (author's notes)"
     url: https://github.com/limme-learning/software-engineering/blob/main/01-core-concepts/08-technical-debt-tracking.md
 ---
 
 ## TL;DR
-*"We need to refactor"* loses every planning meeting. Measure debt's **interest**—extra lead time, incident share, and rework rate—put quantified debt tickets in the **same backlog** as features, and repay high-interest modules incrementally using **characterization tests + Strangler Fig** instead of big-bang rewrites.
+"We need to refactor" loses every planning meeting. Measure the **interest** (extra lead time, incidents, rework) and put debt tickets in the **same backlog** as features.
+Repay high-interest code in slices: **characterization tests first**, then the **Strangler Fig**, never a big-bang rewrite.
 
-## Why it exists
-When engineering describes debt with adjectives ("messy", "ugly"), product managers hear "engineering taste" and prioritize revenue features instead—until a critical change takes 14 weeks instead of 2 and misses a hard deadline.
+## Key terms
+
+| Term | Meaning (standard form) | Source |
+|---|---|---|
+| **Technical debt** | A design or code shortcut whose cost grows over time, so that teams can talk about quality as a trade-off with a price | Fowler, Technical Debt |
+| **Interest** | The extra effort each change pays because of the debt, so that you can compare debt with feature work | Fowler, Technical Debt |
+| **Debt quadrant** | A grid that sorts debt by reckless vs prudent and deliberate vs inadvertent, so that teams see which debt was a choice | Fowler, Technical Debt Quadrant |
+| **Characterization test** | A test that records what legacy code does today (not what it should do), so that a refactor can't change behavior unnoticed | Michael Feathers, *Working Effectively with Legacy Code* |
+| **Strangler Fig** | A migration pattern that moves behavior from old code to new code one slice at a time, so that the old part can be removed without a big-bang cut-over | Fowler, Strangler Fig Application |
+| **Deployment rework rate** | A DORA metric: the share of deployments that are unplanned and caused by a production incident, so that teams see how much delivery goes to fixing | dora.dev, DORA metrics |
+
+## Example first: MiniBank's fee module
+
+MiniBank's fee code grew one `if` at a time: a flat fee, then a percentage for large transfers, then a KHR exception, then a promo. It has no tests. The team says "it's messy" in every planning meeting, and the product owner always picks new features.
+
+So the lead measures it instead (made-up numbers for practice):
+
+| Signal | Fee module | Rest of MiniBank |
+|---|---|---|
+| Median PR lead time | 6 days | 2 days |
+| Incidents last 2 quarters | 3 of 5 | 2 of 5 |
+| Fee changes needing a hotfix | 4 of 9 | rare |
+
+Now the story is different: "Every fee change costs four extra days and half our incidents. The new promo is in the plan for next quarter, and it touches this code." The debt ticket wins a slot next to the features.
 
 ## Mental model
-Prioritize debt where **annual interest > repayment cost**:
+Repay debt where the **interest is higher than the cost to fix**:
 
 <Diagram
   id="tech-debt-loop"
   ariaLabel="Measure interest metrics on a module, compare interest against repayment cost, and repay via opportunistic or Strangler Fig steps"
-  caption="Quantify interest in lead time and incidents, then repay incrementally and re-measure."
+  caption="Quantify interest in lead time and incidents, then repay in slices and measure again."
   nodes={[
     { id: 'meas', label: 'Measure Interest', subtitle: 'Lead time, incidents', icon: 'ci', category: 'client', rank: 0, order: 0 },
     { id: 'back', label: 'Backlog Ticket', subtitle: 'Same board as feat', icon: 'service', category: 'service', rank: 1, order: 0 },
-    { id: 'pay', label: 'Strangler / Fix', subtitle: '15-20% + on touch', icon: 'gateway', category: 'data', rank: 2, order: 0 },
+    { id: 'pay', label: 'Strangler / Fix', subtitle: 'Capacity + on touch', icon: 'gateway', category: 'data', rank: 2, order: 0 },
   ]}
   edges={[
     { from: 'meas', to: 'back', label: 'quantify' },
@@ -56,48 +83,121 @@ Prioritize debt where **annual interest > repayment cost**:
   ]}
 />
 
+Not all debt is bad. Fowler's quadrant separates **prudent, deliberate** debt ("ship now, fix after launch, and we know the cost") from **reckless** debt ("no time for tests"). Track the first; stop the second.
+
 ## Do it
 
 ### Measure the interest before asking for capacity
-- **Delivery drag:** Median PR lead time in module X (e.g., 9 days) vs. rest of repo (2 days).
-- **Incident share:** Percentage of production incidents traced to module X over the last 2 quarters.
-- **Rework rate:** Percentage of tickets touching module X that needed a bugfix within 30 days.
+- **Delivery drag:** median PR lead time in the module vs the rest of the code.
+- **Incident share:** how many production incidents started in the module.
+- **Rework:** how often a change to the module needed an unplanned fix. DORA tracks this team-wide as **deployment rework rate**.
+
+### Track it where planning happens
+- One ticket per debt item, in the **product backlog**, with the numbers and the feature it blocks.
+- No orphan `TODO`s: require a ticket id in the comment, for example `TODO(MB-123)`.
+- A standing share of capacity, plus "leave it better" cleanup on every touch. The share is a team choice; there is no official number.
 
 ### Repay safely: characterization tests + Strangler Fig
-1. **Pin current behavior** with characterization tests around the legacy boundary.
-2. **Route new cases** to the clean implementation behind a feature flag.
-3. **Migrate one slice at a time** and delete the legacy path once traffic is 100% migrated.
+1. **Pin current behavior.** Run the old fee code over many real-shaped inputs (amounts, currencies, dates) and save the results as tests. Keep the strange results too; they may be bugs customers rely on.
+2. **Route one slice to new code** behind a flag, for example USD transfers under 1,000.
+3. **Compare and widen.** Check old vs new results for each slice, then move the next slice.
+4. **Delete the old path** once no traffic uses it.
+
+In a bank, each slice is a normal change: reviewed, tested, and approved through the [change process](/docs/banking/change-and-release). Small slices make each approval easy.
 
 ## Gotchas
-- **Tracking debt in a separate wiki page:** If it isn't in the same backlog as features, it doesn't exist during sprint planning.
-- **`TODO` comments without ticket IDs:** Orphaned `TODO`s rot forever—require `TODO(ENG-123)` in code review.
-- **Big-bang rewrites:** Rewriting a live system from scratch while features keep landing on the old one rarely catches up.
+- **A separate debt wiki.** If it isn't in the same backlog, it doesn't exist at planning time.
+- **Big-bang rewrites.** Features keep landing on the old system, and the rewrite never catches up.
+- **Fixing "bugs" during the refactor.** Change behavior in a separate, visible change, so a refactor stays a refactor.
+- **Adjectives instead of numbers.** "Ugly" sounds like taste; "4 extra days per change" sounds like money.
 
 ## Production checklist
-- [ ] Attach measured lead-time, incident, or rework numbers to every structural debt ticket.
-- [ ] Keep debt tickets in the main product backlog alongside features.
-- [ ] Protect a standing capacity slice (e.g. 15–20%) or require opportunistic cleanup on every touch.
-- [ ] Write characterization tests before refactoring untested legacy modules.
+- [ ] Every structural debt ticket has lead-time, incident or rework numbers.
+- [ ] Debt tickets live in the main backlog next to features.
+- [ ] A standing capacity share or cleanup-on-touch rule is agreed.
+- [ ] Characterization tests exist before an untested module is refactored.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Technical debt is a shortcut in design or code whose cost grows, like interest, every time we change that code. Measuring it matters because 'messy code' never wins against features, but 'four extra days per change' does. In MiniBank the fee module had no tests and caused most of our incidents, so I wrote characterization tests and moved fee rules to new code one slice at a time, behind a flag. The trade-off is that it takes capacity from features, so I only repay debt where the interest is high and the code is about to change."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "We should rewrite it, it's a mess." | "I measure lead time and incidents, then repay in slices with characterization tests and a strangler." |
+| "We'll fix it in a refactoring sprint." | "There's always a next release. A standing capacity share and cleanup on touch actually get done." |
+| "All debt is bad." | "Prudent, deliberate debt can be the right call; reckless debt is the problem. I track the first and stop the second." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do you convince a product owner? | Show the interest in their terms: days per feature, incidents, and which planned feature it slows. |
+| What is a characterization test? | A test that records what the code does today, so a refactor can't change behavior unnoticed. |
+| Strangler Fig or rewrite? | Strangler: the old system keeps working, each slice is small and can be rolled back. |
+
+## Practice: solve it, then explain it
+
+**Problem.** MiniBank's interest-accrual batch job is 3,000 lines with no tests. Two of the last four end-of-day runs needed a manual fix. A developer proposes a three-month rewrite in a new framework. The product owner wants to launch a new savings product next quarter, which needs changes in that job.
+
+1. How do you make the case to the product owner?
+2. What do you do before touching the code?
+3. Rewrite or Strangler Fig? Describe the first slice.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Use their numbers.** Two of four runs needed manual fixes, and the savings product must change this job. Each change is slow and risky, so the launch date is at risk. Put a debt ticket in the same backlog, linked to the savings feature.
+2. **Characterization tests.** Run the job on copies of real-shaped (synthetic, not customer) accounts and dates, including month-end and leap years, and save the results as tests.
+3. **Strangler Fig.** First slice: the new savings product's accounts go to new accrual code; old products stay on the old path. Compare results for a few runs, then move one old product at a time. No big-bang cut-over, and each slice goes through the normal change approval.
+
+**Say it:** "I didn't sell a rewrite; I showed that the job already needed manual fixes and that the savings launch depended on it. I pinned the current behavior with characterization tests, then sent only the new product through new code, compared results, and moved old products one by one."
+
+</details>
 
 ## Check yourself
 
 <Quiz
   questions={[
     {
-      question: "How do you make a technical debt item competitive in sprint prioritization?",
+      question: "How do you make a technical debt item win a slot in planning?",
       options: [
-        { label: "Keep a separate engineering-only spreadsheet", description: "Separate trackers stay invisible during product planning." },
-        { label: "Quantify its ongoing interest (extra lead time, incident share, rework rate) in the shared product backlog", description: "Expressing debt in delivery speed and incident risk lets product and engineering compare trade-offs objectively.", correct: true },
-        { label: "Schedule a big-bang rewrite after the next major release", description: "Big-bang rewrites and deferred 'refactoring sprints' rarely succeed." },
+        { label: "Keep a separate engineering-only list", description: "A separate list is invisible when the product backlog is planned." },
+        { label: "Show its interest (extra lead time, incidents, rework) in the shared backlog", description: "Numbers in delivery and risk terms let product and engineering compare fairly.", correct: true },
+        { label: "Plan a big-bang rewrite after the next release", description: "Deferred rewrites and 'refactoring sprints' rarely happen." },
       ],
     },
     {
       question: "What is the first step before refactoring an untested legacy module?",
       options: [
-        { label: "Write characterization tests that pin its current inputs and outputs", description: "Characterization tests detect unintended behavior changes during incremental extraction.", correct: true },
-        { label: "Delete all existing functions and start from an empty file", description: "Deleting working code without a safety net risks breaking undocumented edge cases." },
-        { label: "Rename every variable", description: "Renaming without tests risks breaking callers." },
+        { label: "Write characterization tests that pin its current inputs and outputs", description: "They catch behavior changes while you move code.", correct: true },
+        { label: "Delete the old functions and start fresh", description: "Without a safety net you lose edge cases nobody wrote down." },
+        { label: "Rename every variable first", description: "Renaming without tests can still break callers." },
+      ],
+    },
+    {
+      question: "'We shipped without retry handling to meet the launch, and logged a ticket to add it next sprint.' Which quadrant?",
+      options: [
+        { label: "Prudent and deliberate", description: "A conscious trade-off with a known cost and a plan.", correct: true },
+        { label: "Reckless and inadvertent", description: "The team knew what it was doing and why." },
+        { label: "Not debt at all", description: "Missing retry handling is a real cost that grows; it is debt." },
+      ],
+    },
+    {
+      question: "Mixed topic: which DORA metric shows how much delivery goes into unplanned fixes after incidents?",
+      options: [
+        { label: "Deployment rework rate", description: "DORA's fifth metric: the share of deployments that are unplanned and caused by a production incident.", correct: true },
+        { label: "Deployment frequency", description: "That counts how often you deploy, not why." },
+        { label: "Change lead time", description: "That measures commit-to-production time." },
       ],
     },
   ]}
 />
+
+## Sources
+- [Martin Fowler: Technical Debt](https://martinfowler.com/bliki/TechnicalDebt.html)
+- [Martin Fowler: Technical Debt Quadrant](https://martinfowler.com/bliki/TechnicalDebtQuadrant.html)
+- [Martin Fowler: Strangler Fig Application](https://martinfowler.com/bliki/StranglerFigApplication.html)
+- [DORA: Software delivery performance metrics](https://dora.dev/guides/dora-metrics/)
+- [software-engineering: Technical Debt Is a Number, Not a Feeling (author's notes)](https://github.com/limme-learning/software-engineering/blob/main/01-core-concepts/08-technical-debt-tracking.md)

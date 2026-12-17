@@ -1,144 +1,206 @@
 ---
 title: "Lean PRD and User Stories"
-description: Write a 1-page PRD (problem, non-goals, requirements, metrics, risks), INVEST user stories, Given/When/Then acceptance criteria, and know when to skip personas.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Write a one-page PRD, INVEST user stories and Given/When/Then acceptance criteria, using a bank transfer feature as the worked example.
+updated: "2026-12-17"
 kind: note
 type: how-to
 level: beginner
-tags: [process, prd, user-stories, acceptance-criteria, invest]
-tested_with:
-  spec_format: "lean-prd-v1"
+tags: [process, prd, user-stories, acceptance-criteria, invest, banking, interview]
 cards:
-  - q: "What does the INVEST acronym for user stories stand for?"
-    a: "Independent, Negotiable, Valuable, Estimable, Small, and Testable."
-  - q: "Why is a 'Non-goals' section one of the highest-leverage parts of a lean PRD?"
-    a: "Explicitly naming what you are NOT building prevents scope creep and stops teammates or AI agents from inventing extra features."
-  - q: "What are the three clauses of BDD-style acceptance criteria?"
-    a: "Given (initial state/context), When (user or system action), Then (observable outcome)."
-  - q: "When do personas and user journeys actually pay off for a small team?"
-    a: "When you have 2+ distinct user types with conflicting needs (e.g., learner vs recruiter, or admin vs buyer); skip them for single-user internal tools."
+  - q: "What does INVEST stand for?"
+    a: "Independent, Negotiable, Valuable, Estimable, Small and Testable."
+  - q: "Why is a Non-goals section high-leverage in a PRD?"
+    a: "Naming what you will not build stops scope creep and stops people or AI agents inventing extra features."
+  - q: "What are the three clauses of a Gherkin scenario?"
+    a: "Given (starting context), When (the action), Then (the observable outcome)."
+  - q: "Why slice stories vertically instead of by layer?"
+    a: "A vertical slice delivers working value end to end; a backend-only story delivers nothing a user can use or test."
 related:
   - process/idea-to-production
-  - process/scrum-kanban-waterfall
+  - process/estimation-and-prioritization
+  - process/dor-dod-quality-gates
+  - banking/change-and-release
   - security/threat-modeling
 sources:
-  - title: "Atlassian Agile Coach: User Stories"
-    url: https://www.atlassian.com/agile/project-management/user-stories
   - title: "Cucumber: Gherkin Reference (Given / When / Then)"
     url: https://cucumber.io/docs/gherkin/reference/
-  - title: "Bill Wake: INVEST in Good Stories"
+  - title: "Bill Wake: INVEST in Good Stories, and SMART Tasks (2003)"
     url: https://xp123.com/invest-in-good-stories-and-smart-tasks/
+  - title: "Atlassian Agile Coach: User Stories"
+    url: https://www.atlassian.com/agile/project-management/user-stories
 ---
 
 ## TL;DR
-A **lean PRD** fits on one page: **Problem**, **Goals / Non-goals**, **Users**, **Requirements** (functional + non-functional), **Success metrics**, and **Risks**. Break it into **INVEST** stories with **Given / When / Then** acceptance criteria so anyone—human or AI agent—knows when a slice is done.
+A **lean PRD** fits on one page: problem, goals and non-goals, users, requirements, success metric, risks.
+Split it into **INVEST** stories, each with **Given/When/Then** acceptance criteria, so everyone knows when a slice is done.
 
-## Why it exists
-Jumping straight into code without writing down the problem and non-goals leads to half-built features, gold-plating, and "that's not what I meant" reviews. A 1-page PRD aligns everyone in 15 minutes without turning into a 30-page Waterfall binder.
+## Key terms
 
-## 1. Lean PRD template (1 page)
+| Term | Meaning | Source |
+|---|---|---|
+| **PRD (product requirements document)** | A short document that states a problem, goals and requirements before build, so that the team agrees on what and why | Industry practice |
+| **Non-goal** | A requirement statement that names what this release will not do, so that scope stays fixed | Industry practice |
+| **User story** | A short requirement written from a user's view ("As a…, I want…, so that…"), so that work is framed as value | Atlassian Agile Coach |
+| **Acceptance criteria** | Conditions a story must meet to be accepted, so that "done" is testable | Atlassian Agile Coach |
+| **Gherkin scenario** | A structured example with Given, When and Then steps, so that a requirement can become an automated test | Cucumber Gherkin reference |
+| **INVEST** | A checklist of six qualities for a good story, so that stories are small, valuable and testable | Bill Wake, 2003 |
+
+## Example first: MiniBank "transfer to another bank"
+
+**Problem.** Customers can only send money inside MiniBank. Support says customers ask to pay people at other banks, and leave for apps that can.
+
+**One-page PRD (short form):**
 
 ```markdown
-# Feature: <Name>
-Owner: <Name> · Date: <YYYY-MM-DD> · Status: Draft | Approved
+# Feature: Transfer to another bank (phase 1)
+Owner: Product owner, payments · Status: Draft
 
 ## Problem
-2–3 sentences describing the user pain or business gap today.
+Customers cannot send money to accounts at other banks, so they use other apps.
 
-## Goals & Non-goals
-- Goal: What success looks like.
-- Non-goal: What we are explicitly NOT building in this iteration.
-
-## Users
-| User | Primary need |
-|---|---|
-| Learner | Find notes fast and review flashcards daily |
+## Goals and non-goals
+- Goal: a customer can send USD to an account at a partner bank.
+- Non-goal: no currency exchange (FX) in phase 1.
+- Non-goal: no scheduled or recurring transfers.
 
 ## Requirements
-### Functional
-- F1: ...
-### Non-functional
-- NF1 (Performance): Page loads < 1.5s LCP; 0 KB extra JS on non-flow pages.
-- NF2 (Security / A11y): Contrast ≥ 4.5:1; keyboard navigable.
+- F1: Customer enters bank, account number and amount, and sees the fee before confirming.
+- F2: A transfer is never sent twice (idempotency key on every request).
+- NF1: Step-up authentication above the daily limit.
+- NF2: Every transfer has an audit record.
 
-## Success metrics
-- Measurable signal checked 2 weeks after launch (e.g., 0 broken links, Lighthouse ≥ 95).
+## Success metric
+Share of interbank transfers that reach a final status without manual ops work.
 
-## Risks & mitigations
-- Risk: ... → Mitigation: ...
+## Risks and mitigations
+- Partner switch times out -> transfer stays PENDING and is reconciled, never retried blindly.
 ```
 
-Notice how `PLAN.md` §1 in this repository uses this exact structure (Problem, Goals, Non-goals, Users table, Success metrics) in under 40 lines.
+**Stories, sliced vertically:**
 
-## 2. INVEST user stories
-A user story is a **vertical slice of value**, not a technical layer ("create DB table"). Check each story against **INVEST**:
+1. As a customer, I can send USD to a partner-bank account and see it as *pending*.
+2. As a customer, I see the transfer move to *completed* or *failed* when the switch answers.
+3. As an ops officer, I see transfers stuck in *pending* longer than the agreed time.
 
-| Letter | Meaning | Small-team check |
+**One acceptance criterion as Gherkin:**
+
+```gherkin
+Scenario: The same transfer request is sent twice
+  Given a customer has 100.00 USD
+  And she sends 25.00 USD to a partner bank with idempotency key "k-1"
+  When the app retries the same request with key "k-1"
+  Then only one transfer of 25.00 USD exists
+  And her balance is 75.00 USD
+```
+
+That scenario turns into an automated test. See [practical testing strategy](/docs/process/testing-strategy).
+
+## 1. INVEST user stories
+A story is a **vertical slice of value**, not a technical layer such as "create the DB table".
+
+| Letter | Meaning | Check |
 |---|---|---|
-| **I** | Independent | Can it be built and merged without waiting on 3 other PRs? |
-| **N** | Negotiable | Describes the *outcome*, leaving implementation details flexible |
-| **V** | Valuable | Delivers visible value to a user or removes real operational risk |
-| **E** | Estimable | Clear enough to size as S / M / L (if not, do a 1-hour spike first) |
-| **S** | Small | Fits in 1–2 days (1–2 PRs); split anything bigger |
-| **T** | Testable | Has concrete acceptance criteria you can assert in a test or QA check |
+| **I** | Independent | Can it merge without waiting on three other PRs? |
+| **N** | Negotiable | Describes the outcome; the how stays open |
+| **V** | Valuable | A user or the bank gets something real |
+| **E** | Estimable | Clear enough to size; if not, do a short spike first |
+| **S** | Small | Fits in a few days at most; split bigger ones |
+| **T** | Testable | Has acceptance criteria you can assert |
 
-## 3. Given / When / Then acceptance criteria
-Turn vague wishes ("flashcards should work offline") into verifiable checks:
+## 2. Given/When/Then acceptance criteria
+- **Good:** the idempotency scenario above. Each line is a fact you can check.
+- **Bad:** "Transfers to other banks work reliably." Nobody can test "reliably".
 
-- **Good (testable):**
-  - **Given** a learner grades a card as "Good" on `/review`,
-  - **When** they reload the page offline,
-  - **Then** the updated FSRS due date persists in `localStorage` (`mt-*-v1`).
-- **Bad (vague):** "Flashcard scheduling works well and saves state."
-
-## 4. Personas and user journeys: only when they pay off
-- **Use personas/journeys when:** your product serves **2+ distinct roles** with different workflows (e.g., a learner reviewing cards vs a recruiter scanning projects in 30 seconds, or an admin moderating uploads vs a customer uploading).
-- **Skip them when:** you are building a single-user CLI, an internal developer script, or a backend bug fix where the "persona" adds zero new design constraints.
-
-## Minimum viable version (1–3 person team + AI agents)
-For a 1–2 day feature:
-- Skip the separate PRD document and put **Problem**, **Non-goals (2 bullets)**, and **3 Given/When/Then criteria** directly in the GitHub Issue or task brief.
-- AI coding agents perform dramatically better when given explicit **Non-goals** and **Given/When/Then** checks—they stop hallucinating extra features and know what tests to write.
+## 3. Personas and journeys: only when they pay off
+Use them when **two or more roles** have different needs, for example a customer sending money and an ops officer fixing stuck transfers. Skip them for a backend bug fix.
 
 ## When it's overkill
-- Writing a full PRD for a 30-minute bug fix or dependency bump.
-- Creating fictional demographic personas ("Sarah, 34, drinks oat-milk lattes") that never inform a single engineering or UX decision.
-- Splitting a 1-hour task into 6 micro-stories just to inflate sprint velocity.
+- A full PRD for a 30-minute bug fix.
+- Fictional personas that never change a design decision.
+- Splitting a one-hour task into six stories to inflate velocity.
 
 ## Gotchas
-- **Missing Non-goals:** Without explicit non-goals, scope silently doubles during implementation.
-- **Horizontal slicing:** Splitting a feature into "Story 1: Backend API", "Story 2: Frontend UI" means neither delivers value alone. Slice vertically ("Story 1: Create + display one item end-to-end").
-- **Forgetting non-functional requirements:** Latency, accessibility, auth boundaries, and bundle budgets belong in the PRD, not as an afterthought before launch.
+- **No non-goals.** Scope quietly doubles. "No FX in phase 1" saved MiniBank weeks.
+- **Horizontal slicing.** "Story 1: API, Story 2: UI" means neither one delivers value alone.
+- **Missing non-functional requirements.** Security, audit, limits and latency belong in the PRD, not in the last week. In a bank they are often what the change approval board asks about first. See [change and release in a bank](/docs/banking/change-and-release).
 
-## Production checklist
-- [ ] Problem statement is 2–3 sentences with no solution baked in.
-- [ ] At least 2 explicit **Non-goals** are listed.
-- [ ] Both functional and non-functional requirements (a11y, perf, security) are stated.
-- [ ] Every story passes INVEST and has ≥ 2 **Given / When / Then** acceptance criteria.
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A lean PRD is a one-page statement of problem, goals, non-goals, requirements and a success metric, written before we build. It exists so the team agrees on what and why, and stops scope creep. For an interbank transfer feature, our non-goal 'no FX in phase 1' kept the first release small, and stories like 'send USD and see it pending' had Gherkin criteria, such as a duplicate request creating only one transfer, which became tests. The trade-off is time: for a tiny fix I skip the PRD and put three criteria in the ticket."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "A story is a task in Jira." | "A story is a vertical slice of user value with testable acceptance criteria." |
+| "We split by backend and frontend." | "We split by behaviour: send, then status, then ops view. Each slice is shippable." |
+| "Requirements are the features." | "Non-functional ones too: idempotency, audit, step-up auth, limits. In a bank those are often the hardest part." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Who owns the PRD? | The product owner, with engineering and risk input. |
+| How do acceptance criteria relate to tests? | Each Given/When/Then can become an automated test; that is the traceability auditors ask for. |
+| What if a story is too big to estimate? | Run a short time-boxed spike, then split it. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A ticket says: "As a user I want bank transfers to work well so that I am happy. Build API, DB tables, UI and partner integration." It has no criteria. The team estimates it at three weeks.
+
+1. What is wrong with it?
+2. Rewrite it as two INVEST stories.
+3. Give one Gherkin criterion for the first.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Not small, not testable, horizontal.** "Work well" can't be checked. It lists layers, not outcomes. Three weeks is too big to estimate well.
+2. **Stories:** (a) "As a customer, I can send USD to a partner-bank account and see it as pending." (b) "As a customer, I see the final status when the partner bank answers."
+3. **Gherkin:** Given a customer with 100.00 USD, When she sends 25.00 USD to a partner bank, Then a transfer with status PENDING exists And her available balance is 75.00 USD.
+
+**Say it:** "The ticket was a layer list with no testable outcome. I split it into vertical slices, send-and-pending then final status, each with Gherkin criteria, so each slice can be built, tested and shipped on its own."
+
+</details>
 
 ## Check yourself
 
 <Quiz questions={[
   {
-    question: "Why should a lean PRD always include a 'Non-goals' section?",
+    question: "Why should a lean PRD include a Non-goals section?",
     options: [
-      { label: "It draws a clear boundary so teammates and AI agents do not build out-of-scope features", description: "Explicit exclusions prevent silent scope creep during build and review.", correct: true },
-      { label: "It replaces the need for acceptance criteria", description: "Non-goals bound scope; Given/When/Then criteria verify behavior." },
-      { label: "It is required by the Scrum Guide 2020", description: "The Scrum Guide does not prescribe PRDs or a Non-goals section." }
+      { label: "It draws a boundary so nobody builds out-of-scope features", description: "Explicit exclusions stop silent scope creep.", correct: true },
+      { label: "It replaces acceptance criteria", description: "Non-goals bound scope; acceptance criteria verify behaviour." },
+      { label: "The Scrum Guide 2020 requires it", description: "The Scrum Guide does not prescribe PRDs at all." }
     ]
   },
   {
-    question: "Which story best follows the INVEST principle?",
+    question: "Which story best follows INVEST?",
     options: [
-      { label: "As a learner, I can filter /review cards by tag so I can focus on Security before an interview (1 day, with Given/When/Then)", description: "It is a small, independent, testable vertical slice delivering user value.", correct: true },
-      { label: "Build the SQLite database schema for all future user features", description: "Horizontal technical layer with no direct user value and unclear size." },
-      { label: "Redesign the entire application", description: "Far too large (not Small) and not directly testable." }
+      { label: "As a customer, I can send USD to a partner bank and see it as pending (with Gherkin criteria)", description: "Small, valuable, testable and a vertical slice.", correct: true },
+      { label: "Create the database tables for all future payment types", description: "A horizontal layer with no direct value and unclear size." },
+      { label: "Rebuild the whole mobile app", description: "Not small, not testable." }
+    ]
+  },
+  {
+    question: "Which acceptance criterion is testable?",
+    options: [
+      { label: "Given key k-1 was used, When the same request is retried, Then only one transfer exists", description: "Every step is a checkable fact.", correct: true },
+      { label: "Transfers must be fast and reliable", description: "No threshold, so nobody can say it passed." },
+      { label: "The code must be clean", description: "That is a review opinion, not a behaviour." }
+    ]
+  },
+  {
+    question: "Mixed topic: where does 'no FX in phase 1' help later in the lifecycle?",
+    options: [
+      { label: "It keeps the release small, so test evidence and change approval are simpler", description: "Smaller scope means less to test, review and approve.", correct: true },
+      { label: "It removes the need for a threat model", description: "A new partner connection still needs one." },
+      { label: "It lets the team skip code review", description: "Review is required regardless of scope." }
     ]
   }
 ]} />
 
 ## Sources
-- [Atlassian Agile Coach: User Stories](https://www.atlassian.com/agile/project-management/user-stories)
 - [Cucumber: Gherkin Reference (Given / When / Then)](https://cucumber.io/docs/gherkin/reference/)
-- [Bill Wake: INVEST in Good Stories](https://xp123.com/invest-in-good-stories-and-smart-tasks/)
+- [Bill Wake: INVEST in Good Stories, and SMART Tasks (2003)](https://xp123.com/invest-in-good-stories-and-smart-tasks/)
+- [Atlassian Agile Coach: User Stories](https://www.atlassian.com/agile/project-management/user-stories)

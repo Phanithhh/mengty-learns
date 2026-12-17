@@ -1,295 +1,260 @@
 ---
-title: "Forms with React Hook Form and Zod: One Schema, Both Sides"
-description: Author validation once in a shared Zod schema, run it on the client for feedback and on the server for truth, and map server errors back onto the exact fields with React Hook Form.
-updated: "2026-11-27"
-verified: "2026-11-27"
+title: "Forms with React Hook Form and Zod: the MiniBank transfer form"
+description: Validate a transfer form with a Zod schema for fast feedback, let Spring decide, and map RFC 9457 field errors back onto the right inputs.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: intermediate
-tags: [react, forms, react-hook-form, zod, validation, accessibility, nextjs]
+tags: [react, forms, react-hook-form, zod, validation, accessibility, interview]
 tested_with:
-  react-hook-form: "7.92.0"
-  "@hookform/resolvers": "7.0.9"
+  typescript: "7.0.2"
   zod: "4.6.7"
-  react: "19.3.1"
 cards:
-  - q: "Why is client-side validation not enough on its own?"
-    a: "It runs in a browser the user controls, so it can be skipped with curl or devtools. The server must re-validate the same rules; the client copy is only a UX feature."
-  - q: "What does `schema.pick({ ... })` give a multi-step wizard?"
-    a: "Each step validates a subset of the same schema, so the composite rules never drift from the step rules. Object-level `superRefine` rules are re-run whole on submit."
-  - q: "Where do cross-field rules like 'ownership must total at most 100%' belong?"
-    a: "In `superRefine`, attaching the issue to a specific `path` so the message renders against the field or section, not a generic banner."
-  - q: "Which validation mode gives the least hostile feedback?"
-    a: "`mode: 'onBlur'` with `reValidateMode: 'onChange'`: validate when the user leaves a field, then re-validate as they fix it."
-  - q: "How do you make an error message reachable by a screen reader?"
-    a: "Set `aria-invalid` on the control and point `aria-describedby` at the message id (keeping any hint id), and announce the summary in a live region."
+  - q: "Why is client-side validation not enough?"
+    a: "It runs in a browser the user controls; curl skips it. The server must check the same rules. The client copy is only for fast feedback."
+  - q: "Why keep a money amount as a string in the form schema?"
+    a: "A JavaScript number is a binary float. Send a decimal string like '25.00' and let Java parse it into BigDecimal."
+  - q: "Where does 'recipient must differ from sender' belong in Zod?"
+    a: "In an object-level refine with path ['toAccount'], so the message shows on that field."
+  - q: "How does a Spring 400 reach the right field?"
+    a: "The Problem Details body lists errors with a field name. The form calls setError(field, { message }) for each, then focuses the first."
+  - q: "Which validation mode is least annoying?"
+    a: "mode 'onBlur' with reValidateMode 'onChange': check when the user leaves a field, then re-check as they fix it."
 related:
-  - frontend/accessibility-wcag-basics
   - frontend/typed-api-clients-openapi-orval
+  - frontend/accessibility-wcag-basics
   - frontend/loading-error-empty-states
-  - security/csrf-ssrf
+  - spring/validation-and-problem-details
 sources:
-  - title: "React Hook Form docs: useForm"
+  - title: "React Hook Form: useForm"
     url: https://react-hook-form.com/docs/useform
-  - title: "React Hook Form resolvers: Zod"
+  - title: "React Hook Form: setError"
+    url: https://react-hook-form.com/docs/useform/seterror
+  - title: "React Hook Form resolvers (zodResolver)"
     url: https://github.com/react-hook-form/resolvers
-  - title: "Zod docs"
+  - title: "Zod 4 docs"
     url: https://zod.dev/
-  - title: "Next.js docs: Mutating Data (Server Actions)"
-    url: https://nextjs.org/docs/app/getting-started/mutating-data
-  - title: "WCAG 2.2: 3.3.1 Error Identification"
+  - title: "RFC 9457: Problem Details for HTTP APIs"
+    url: https://www.rfc-editor.org/rfc/rfc9457
+  - title: "W3C: Understanding 3.3.1 Error Identification"
     url: https://www.w3.org/WAI/WCAG22/Understanding/error-identification.html
-  - title: "software-engineering: Forms with React Hook Form and Zod (author's notes)"
-    url: https://github.com/limme-learning/software-engineering/blob/main/07-frontend-best-practices/08-forms-with-react-hook-form-and-zod.md
 ---
 
 ## TL;DR
+The browser validates for **speed**; the Spring API validates for **truth**. Never trust only the browser.
+React Hook Form (7.93 on npm, December 2026) holds the form; Zod 4 holds the rules; `zodResolver` joins them.
+Server errors come back as RFC 9457 Problem Details and are put on the right field with `setError`.
 
-- **One schema, two executions:** the same Zod schema runs in the browser for feedback and in the Server Action for truth. The client copy is a UX feature; the server copy is the control.
-- **React Hook Form** keeps field state in refs and re-renders narrowly, so a 60-field application stays responsive; `zodResolver` connects the schema to the form.
-- **Errors are a data contract:** `superRefine` for cross-field rules, dotted paths from the server, `setError` + focus on the first invalid field, and a live region for screen readers.
+## Key terms
 
-## Why it exists
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Schema** | A declared description of a value's shape and rules, so that one object both validates data and gives its TypeScript type | Zod docs |
+| **Resolver** | A function that React Hook Form calls to validate all values, so that an outside library (Zod) can own the rules | RHF `useForm` resolver |
+| **Uncontrolled input** | An input whose value lives in the DOM, not in React state, so that typing doesn't re-render the whole form | React docs; RHF |
+| **Problem Details** | A standard JSON error body (`type`, `title`, `status`, `detail`, plus extensions), so that clients can handle errors in one way | RFC 9457 |
+| **Refinement** | A custom check on a schema, often across fields, so that rules like "to differs from from" live in the schema | Zod docs |
 
-A validation rule written twice is a rule that will disagree with itself. One team writes the React `onChange` check from a requirements document; another team writes the Bean Validation annotation three months later. Then the company registration regex differs by one character, the per-field percentage check never sees the total, and the trading-address schema forgot the postcode. Users fill nine steps, upload documents, and get a terminal error on submit with no field mapping. The fix is not more checks; it is deleting both rule sets and replacing them with one schema that the form and the server both import.
+Not the same as: **400 vs 422**. MiniBank sends 400 for bad format (`"amount": "ten"`) and 422 for a refused rule (insufficient funds). See [validation and Problem Details](/docs/spring/validation-and-problem-details).
 
-## Mental model
+## Example first: the MiniBank transfer form
 
-**One schema, two executions.** Client execution is fast, per-field feedback. Server execution is the decision, and it runs even when the request did not come from your form. Sharing the schema is what makes the two agree.
+The form has: from account, to account, amount, note. Three things go wrong without a plan:
 
-**React Hook Form's model.** Input state lives in refs and subscriptions are narrow, so typing in field 40 does not re-render fields 1-39. The pieces you use:
+1. The amount field accepts `10.555`; Spring rejects it after submit, with no message on the field.
+2. A user sends money to the same account; nobody checks until the database.
+3. A blind user gets a red border and no spoken error.
 
-| API | Role |
-|---|---|
-| `useForm({ resolver: zodResolver(schema), defaultValues })` | Typed form instance; defaults start inference |
-| `register` / `Controller` | Native inputs vs. controlled third-party widgets |
-| `useFieldArray` | Repeating sections: owners, directors, line items |
-| `formState` | `errors`, `isSubmitting`, `isDirty`, `isValid` |
-| `setError` | The channel for mapping server errors back to fields |
-| `mode: 'onBlur'` | Validate when the user leaves the field, not on every keystroke |
+The fix: one Zod schema for the form, a mapper for Spring's errors, and accessible error text.
 
-**Slices, not forks.** A multi-step wizard uses `schema.pick({ ... })` per step. It is still the same schema, so the step rules cannot drift. Object-level `superRefine` does not run on a slice, so cross-field rules are re-run whole on the server.
+## The idea
 
-## Flow: watch it work
+| Layer | Runs where | Job | Trust it? |
+|---|---|---|---|
+| Zod schema + `zodResolver` | Browser | Instant feedback on blur | No |
+| Bean Validation (`@Valid`) | Spring | Format checks, 400 | Yes |
+| Domain rules in the service | Spring | Balance, limits, frozen, 422 | Yes |
+
+The two sides stay in step through the **API contract**. The OpenAPI document generates the TypeScript types (see [Orval](/docs/frontend/typed-api-clients-openapi-orval)); the Zod schema adds the friendly messages.
+
+## ▶ Flow: watch it work
 
 <Flow
   id="forms-single-schema"
-  title="One schema, client and server"
+  title="Transfer form, browser and API"
   nodes={[
-    { id: 'form', label: 'Client form', subtitle: 'React Hook Form', icon: 'user', category: 'client', rank: 0, order: 0 },
-    { id: 'schema', label: 'Shared schema', subtitle: 'Zod rules', icon: 'interface', category: 'abstraction', rank: 1, order: 0 },
-    { id: 'action', label: 'Server action', subtitle: 'Re-validate', icon: 'service', category: 'service', rank: 2, order: 0 },
-    { id: 'store', label: 'Persist + case', subtitle: 'Idempotent', icon: 'db', category: 'data', rank: 3, order: 0 },
+    { id: 'form', label: 'Transfer form', subtitle: 'React Hook Form', icon: 'user', category: 'client', rank: 0, order: 0 },
+    { id: 'schema', label: 'Zod schema', subtitle: 'Fast feedback', icon: 'interface', category: 'abstraction', rank: 1, order: 0 },
+    { id: 'api', label: 'Spring API', subtitle: '@Valid + rules', icon: 'service', category: 'service', rank: 2, order: 0 },
+    { id: 'db', label: 'Ledger', subtitle: 'One transaction', icon: 'db', category: 'data', rank: 3, order: 0 },
   ]}
   steps={[
-    { edge: 'form->schema', title: 'Validate on blur', text: 'The client runs the shared schema for immediate, per-field feedback.' },
-    { edge: 'schema->form', title: 'Field error', text: 'An invalid field gets aria-invalid and a described message next to it.', kind: 'response' },
-    { edge: 'form->action', title: 'Submit payload', text: 'The form sends the data; the browser is not trusted to have validated it.' },
-    { edge: 'action->schema', title: 'Re-validate on server', text: 'The same schema runs again, even for a replayed or hand-crafted request.' },
-    { edge: 'action->store', title: 'Authorise and persist', text: 'An idempotency key ensures a double submit returns one case, not two.' },
-    { edge: 'store->action', title: 'Case reference', text: 'The stored application returns its reference to the action.', kind: 'response' },
-    { edge: 'action->form', title: 'Success or field errors', text: 'Dotted paths map back to fields; focus moves to the first invalid one.', kind: 'response' },
+    { edge: 'form->schema', title: 'Validate on blur', text: 'The schema checks format and cross-field rules in the browser.' },
+    { edge: 'schema->form', title: 'Field error', text: 'The field gets aria-invalid and a linked message.', kind: 'response' },
+    { edge: 'form->api', title: 'POST /transfers', text: 'Sent with an Idempotency-Key. The API does not trust the browser.', label: 'POST' },
+    { edge: 'api->db', title: 'Check and book', text: 'Bean Validation, then balance and limits inside one transaction.' },
+    { edge: 'api->form', title: '201 or problem', text: '400/422 Problem Details with field names, mapped back with setError.', kind: 'response', label: '400/422' },
   ]}
 />
 
-## Do it
+## Code
 
-Define the rules once, with messages that say what to do:
+The schema. The amount stays a **string**, because a JS number is a binary float; Spring parses it into `BigDecimal`.
 
-```ts
+```ts title="transferSchema.ts (checked with tsc and zod 4.6.7)"
 import { z } from 'zod'
 
-const address = z.object({
-  line1: z.string().trim().min(1, 'Enter the first line of the address'),
-  city: z.string().trim().min(1, 'Enter a town or city'),
-  postcode: z.string().trim().regex(/^[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}$/i, 'Enter a valid postcode'),
-})
+const account = z.string().trim().regex(/^\d{3}-\d{6}$/, 'Use the format 001-123456')
 
-export const applicationSchema = z
+export const transferSchema = z
   .object({
-    legalName: z.string().trim().min(2, 'Enter the registered legal name'),
-    registrationNumber: z
+    fromAccount: account,
+    toAccount: account,
+    amount: z
       .string()
       .trim()
-      .toUpperCase()
-      .regex(/^(?:\d{8}|[A-Z]{2}\d{6})$/, 'Enter 8 digits, or 2 letters followed by 6 digits'),
-    registeredAddress: address,
-    tradingAddress: address,
-    owners: z
-      .array(
-        z.object({
-          name: z.string().trim().min(2, 'Enter the owner name'),
-          percent: z.coerce.number().min(25.01, 'Only owners above 25% must be declared').max(100),
-        }),
-      )
-      .min(1, 'Declare at least one owner above 25%'),
+      .regex(/^\d+(\.\d{1,2})?$/, 'Enter an amount like 25.00')
+      .refine((v) => Number(v) > 0, 'Enter an amount above 0'),
+    note: z.string().max(140, 'Keep the note under 140 characters').optional(),
   })
-  .superRefine((data, ctx) => {
-    const total = data.owners.reduce((sum, owner) => sum + owner.percent, 0)
-    if (total > 100) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['owners'],
-        message: `Declared ownership totals ${total.toFixed(2)}%. It cannot exceed 100%.`,
-      })
-    }
+  .refine((t) => t.fromAccount !== t.toAccount, {
+    error: 'Choose a different account to send to',
+    path: ['toAccount'],
   })
+
+export type TransferInput = z.infer<typeof transferSchema>
+
+const ok = transferSchema.safeParse({ fromAccount: '001-000001', toAccount: '001-000002', amount: '25.00' })
+const same = transferSchema.safeParse({ fromAccount: '001-000001', toAccount: '001-000001', amount: '25.00' })
+console.log(ok.success, same.success ? 'unexpected' : same.error.issues[0]?.path)
 ```
 
-The Server Action runs the same object and returns dotted paths:
+Spring's 400 body (from the [Spring page](/docs/spring/validation-and-problem-details)) lists field errors. Map them to fields:
 
-```ts
-'use server'
-import { applicationSchema } from '@acme/contracts/application'
+```ts title="problem.ts (checked with tsc)"
+export type FieldError = { field: string; message: string }
+export type Problem = { type: string; title?: string; status: number; detail?: string; errors?: FieldError[] }
 
-export async function submitApplication(_prev: FormState, payload: unknown): Promise<FormState> {
-  const user = await requireUser()
-  const parsed = applicationSchema.safeParse(payload)
-  if (!parsed.success) {
-    const fieldErrors: Record<string, string[]> = {}
-    for (const issue of parsed.error.issues) {
-      const path = issue.path.join('.')
-      ;(fieldErrors[path] ??= []).push(issue.message)
-    }
-    return { status: 'error', fieldErrors }
+const FORM_FIELDS = ['fromAccount', 'toAccount', 'amount', 'note'] as const
+type FormField = (typeof FORM_FIELDS)[number]
+
+function isFormField(name: string): name is FormField {
+  return (FORM_FIELDS as readonly string[]).includes(name)
+}
+
+export function toFieldErrors(problem: Problem): { fields: Partial<Record<FormField, string>>; banner?: string } {
+  const fields: Partial<Record<FormField, string>> = {}
+  for (const e of problem.errors ?? []) {
+    if (isFormField(e.field) && !fields[e.field]) fields[e.field] = e.message
   }
-  const result = await onboarding.submit({
-    application: parsed.data,
-    submittedBy: user.id,
-    idempotencyKey: `application:${user.id}:${parsed.data.registrationNumber}`,
-  })
-  return { status: 'success', caseRef: result.caseRef }
+  const banner = Object.keys(fields).length === 0 ? problem.detail ?? problem.title : undefined
+  return { fields, banner }
 }
 ```
 
-The form wires the resolver, the field array, and the server errors:
+The form wires it together:
 
-```tsx
-'use client'
-import { useActionState, useEffect, useRef, startTransition } from 'react'
-import { useForm, useFieldArray } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
-import { applicationSchema, type Application } from '@acme/contracts/application'
+```tsx title="TransferForm.tsx (excerpt, React 19 + RHF 7)"
+const form = useForm<TransferInput>({
+  resolver: zodResolver(transferSchema),
+  mode: 'onBlur',
+  reValidateMode: 'onChange',
+})
 
-export function ApplicationForm() {
-  const [state, formAction, isPending] = useActionState(submitApplication, { status: 'idle' })
-  const form = useForm<Application>({
-    resolver: zodResolver(applicationSchema),
-    mode: 'onBlur',
-    reValidateMode: 'onChange',
-    defaultValues: { owners: [{ name: '', percent: 25.01 }] },
-  })
-  const owners = useFieldArray({ control: form.control, name: 'owners' })
-  const summary = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (state.status !== 'error' || !state.fieldErrors) return
-    for (const [path, messages] of Object.entries(state.fieldErrors)) {
-      form.setError(path as never, { type: 'server', message: messages[0] })
-    }
-    form.setFocus(Object.keys(state.fieldErrors)[0] as never)
-    summary.current?.focus()
-  }, [state, form])
-
-  return (
-    <form onSubmit={form.handleSubmit((data) => startTransition(() => formAction(data)))} noValidate>
-      <div ref={summary} tabIndex={-1} role="alert" aria-live="assertive">
-        {state.status === 'error' ? state.message : null}
-      </div>
-      <fieldset disabled={isPending}>
-        <label htmlFor="legalName">Registered legal name</label>
-        <input id="legalName" {...form.register('legalName')} aria-invalid={!!form.formState.errors.legalName} />
-        {form.formState.errors.legalName && <p>{form.formState.errors.legalName.message}</p>}
-        {/* owners.map(...) with register(`owners.${i}.name`) */}
-        <button type="submit" aria-busy={isPending} disabled={isPending}>
-          {isPending ? 'Submitting...' : 'Submit application'}
-        </button>
-      </fieldset>
-    </form>
-  )
+async function onSubmit(values: TransferInput) {
+  const res = await postTransfer(values)          // generated client, sends Idempotency-Key
+  if (res.ok) return
+  const { fields, banner } = toFieldErrors(await res.json())
+  for (const [name, message] of Object.entries(fields)) form.setError(name as keyof TransferInput, { message })
+  if (banner) form.setError('root.server', { message: banner })
+  const first = Object.keys(fields)[0]
+  if (first) form.setFocus(first as keyof TransferInput)
 }
+
+// In JSX, per field:
+// <input id="amount" {...form.register('amount')} aria-invalid={!!errors.amount} aria-describedby="amount-error" />
+// <p id="amount-error">{errors.amount?.message}</p>
 ```
 
-Build the accessible field primitive **once**, so no call site can forget the association:
-
-```tsx
-'use client'
-import { useId, type ReactNode } from 'react'
-
-export function Field({ label, hint, error, children }: {
-  label: string; hint?: string; error?: string
-  children: (ids: { id: string; 'aria-invalid'?: true; 'aria-describedby'?: string }) => ReactNode
-}) {
-  const id = useId()
-  const hintId = `${id}-hint`
-  const errorId = `${id}-error`
-  const describedBy = [hint ? hintId : null, error ? errorId : null].filter(Boolean).join(' ')
-  return (
-    <div>
-      <label htmlFor={id}>{label}</label>
-      {hint ? <p id={hintId}>{hint}</p> : null}
-      {children({ id, ...(error ? { 'aria-invalid': true as const } : {}), ...(describedBy ? { 'aria-describedby': describedBy } : {}) })}
-      {error ? <p id={errorId}>{error}</p> : null}
-    </div>
-  )
-}
-```
-
-The snippets above are illustrative and not run in this repo; the page records the verified library versions only.
+A 422 such as "insufficient funds" has no field; it shows as the `root.server` banner in a `role="alert"` region.
 
 ## Gotchas
+- **`z.coerce.number()` for money** turns `"0.1"` into a float. Keep a string, and let the API use `BigDecimal`.
+- **A disabled submit button is not duplicate protection.** The API needs an idempotency key; see [idempotency keys](/docs/banking/idempotency-keys).
+- **Don't validate on every key press.** "Invalid account" while the user is still typing is hostile. Use `onBlur`.
+- **`aria-describedby` replaces, not adds.** Keep the hint id and the error id together: `"amount-hint amount-error"`.
+- **Two rule sets drift.** Keep the Zod messages friendly, but derive the shape from the OpenAPI types so a renamed field fails the build.
 
-- **`schema.pick()` drops `superRefine`.** Step slices validate fields but not object-level rules; the full schema must run on submit.
-- **`defaultValues` is not validation.** A value typed as required but omitted from defaults makes the form dirty on mount and can hide errors.
-- **`setError` with a path string is untyped.** Cast deliberately, or derive the path from the schema so a rename breaks the compiler.
-- **A disabled submit button is a UX control, not concurrency control.** Make the server operation idempotent; a double submit must not create two cases.
-- **`aria-describedby` replaces, not appends.** If you overwrite a hint id with the error id, the user loses the guidance.
-- **Validating on every keystroke** tells someone their email is invalid while they are still typing it. Use `onBlur` then `onChange`.
+## Say it in an interview
 
-## Production checklist
+<Callout title="Say it in an interview (30 seconds)">
+"In the browser I validate with a Zod schema through React Hook Form, which gives instant, typed feedback without re-rendering on every key. That is only for user experience; the Spring API validates again and is the real control. In MiniBank's transfer form the amount is a decimal string, a refine checks the two accounts differ, and a 400 Problem Details response is mapped back onto each field with `setError`. The trade-off is two rule sets that can drift, so I generate the types from OpenAPI and test the error mapping."
+</Callout>
 
-- [ ] One schema lives in a shared package imported by the form and the Server Action.
-- [ ] Server re-validation runs on every request, including replayed ones.
-- [ ] Cross-field rules are in `superRefine` with an explicit `path`.
-- [ ] Errors set `aria-invalid`, keep the hint in `aria-describedby`, and are announced in a live region.
-- [ ] Focus moves to the first invalid field after a failed submit.
-- [ ] Submit is disabled while pending **and** the server is idempotent.
-- [ ] Tests pin the drift cases: the prefixed registration number, the missing postcode, the ownership total.
+| Junior answer | Senior answer |
+|---|---|
+| "Zod validates, so the data is safe." | "Zod is UX. Spring validates again; the browser can be bypassed with curl." |
+| "I store the amount as a number." | "A decimal string, parsed into `BigDecimal` on the server. Floats can't hold 0.1 exactly." |
+| "On error I show a toast." | "I map Problem Details field errors to the fields, focus the first, and announce a summary." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Why React Hook Form over controlled inputs? | Inputs stay uncontrolled, so typing in one field doesn't re-render the form. |
+| How do you stop a double submit? | Disable while pending for UX, and an `Idempotency-Key` on the API for safety. |
+| Who decides "insufficient funds"? | Only the server, inside the transfer transaction. The client can't know the real balance. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A user types `1000.5` in the amount field, presses Send, and gets "Something went wrong". The network tab shows a 400 with `"errors": [{ "field": "amount.value", "message": "must have 2 decimals" }]`. The form field is named `amount`. What happened, and how do you fix it on both sides?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Mapping failed.** The server field name `amount.value` didn't match the form field `amount`. The team's mapper skipped unknown fields and had no fallback, so the user got a generic message.
+2. **Fix the contract.** The API should name fields as the client sent them (`amount`). Spring builds that from the request record's property path, so flatten nested value objects in the error handler. Add a test that a bad amount returns `field: "amount"`.
+3. **Fix the client.** Show `detail` as a banner when no field matches (as `toFieldErrors` above does), so the user never sees "Something went wrong".
+4. **Catch it earlier.** `1000.5` passes the browser regex because one decimal is allowed. If the API wants exactly two decimals, change the regex to match, or normalise to `1000.50` before sending.
+
+**Say it:** "Error field names are part of the API contract. I make the server use the request's field names, test it, and give the client a fallback banner."
+
+</details>
 
 ## Check yourself
 
 <Quiz questions={[
   {
-    question: "The client and server both validate, but with two separately written rule sets. What is the failure mode?",
+    question: "The browser and the server validate with two separate rule sets. What is the risk?",
     options: [
-      { label: "They drift, so a value the client accepts is rejected by the server with no field mapping", description: "Two sources of truth disagree silently; users hit a terminal error after completing the form.", correct: true },
-      { label: "Nothing; two checks are safer than one", description: "Two disagreeing checks are worse than one shared check." },
-      { label: "The server always wins, so the client is redundant", description: "The client is still needed for feedback, but it must use the same rules." }
+      { label: "They drift, so the server rejects what the client accepted, with no field message", description: "Two sources of truth disagree; users meet a late, vague error.", correct: true },
+      { label: "None; two checks are always safer", description: "Two disagreeing checks are worse than one contract." },
+      { label: "The client copy is not needed", description: "It is still needed for fast feedback." }
     ]
   },
   {
-    question: "Where does 'the declared ownership percentages must not total more than 100%' belong?",
+    question: "Where should 'recipient must differ from sender' go in Zod?",
     options: [
-      { label: "In `superRefine`, with the issue attached to the owners path", description: "It is an object-level rule that per-field validation cannot see.", correct: true },
-      { label: "In each owner's `percent` field rule", description: "Each field can be valid while the total is not." },
-      { label: "Only in the database", description: "The form and server should reject it before persistence." }
+      { label: "An object-level refine with path ['toAccount']", description: "A rule across two fields, shown on one field.", correct: true },
+      { label: "On the toAccount field alone", description: "A single field can't see fromAccount." },
+      { label: "Only in the database", description: "The user should hear about it before submit, and the API must also check it." }
     ]
   },
   {
-    question: "A screen-reader user submits a form with three invalid fields. What must happen?",
+    question: "Spring returns 422 'insufficient funds'. Where does the message go?",
     options: [
-      { label: "The summary is announced, each control is marked invalid with its message described, and focus moves to the first invalid field", description: "This satisfies error identification, suggestion and status messages.", correct: true },
-      { label: "The fields turn red", description: "Colour alone is not programmatic and is not announced." },
-      { label: "The page scrolls to the top", description: "Scrolling does not identify which fields failed or why." }
+      { label: "A form-level error (root) in an alert region", description: "It is a business refusal with no single field.", correct: true },
+      { label: "On the amount field as a format error", description: "The amount is well formed; the balance refused it." },
+      { label: "Retry the request automatically", description: "A 422 will not change by retrying." }
     ]
   }
 ]} />
 
 ## Sources
-
-- [React Hook Form docs: useForm](https://react-hook-form.com/docs/useform)
-- [React Hook Form resolvers: Zod](https://github.com/react-hook-form/resolvers)
-- [Zod docs](https://zod.dev/)
-- [Next.js docs: Mutating Data (Server Actions)](https://nextjs.org/docs/app/getting-started/mutating-data)
-- [WCAG 2.2: 3.3.1 Error Identification](https://www.w3.org/WAI/WCAG22/Understanding/error-identification.html)
-- [software-engineering: Forms with React Hook Form and Zod (author's notes)](https://github.com/limme-learning/software-engineering/blob/main/07-frontend-best-practices/08-forms-with-react-hook-form-and-zod.md)
+- [React Hook Form: useForm](https://react-hook-form.com/docs/useform) and [setError](https://react-hook-form.com/docs/useform/seterror)
+- [React Hook Form resolvers](https://github.com/react-hook-form/resolvers)
+- [Zod 4 docs](https://zod.dev/)
+- [RFC 9457: Problem Details for HTTP APIs](https://www.rfc-editor.org/rfc/rfc9457)
+- [W3C: Understanding 3.3.1 Error Identification](https://www.w3.org/WAI/WCAG22/Understanding/error-identification.html)
+- Backend side: [Validation and Problem Details](/docs/spring/validation-and-problem-details), [HTTP status codes](/docs/foundations/http-methods-and-status-codes)

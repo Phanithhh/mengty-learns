@@ -1,102 +1,182 @@
 ---
-title: "Motion with Purpose: Physics, Duration, and Accessibility"
-description: Use UI animation to guide attention and explain spatial relationships while strictly respecting prefers-reduced-motion and performance budgets.
-updated: "2026-11-27"
-verified: "2026-11-27"
+title: "Motion with purpose: animation that helps, and respects reduced motion"
+description: Use animation to show what changed and where things went. Animate transform and opacity, and honour prefers-reduced-motion, with MiniBank examples.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: intermediate
-tags: [react, animation, motion, ux, accessibility]
-tested_with:
-  motion: "12.4.0"
-  react: "19.3.1"
+tags: [animation, motion, ux, accessibility, css]
 cards:
-  - q: "What is the primary rule of purposeful UI motion?"
-    a: "Motion must communicate spatial relationships or state changes, never mere decoration."
-  - q: "Why should animations respect `prefers-reduced-motion`?"
-    a: "To prevent vestibular disorders and dizziness triggered by unnecessary movement."
-  - q: "Which CSS properties should be animated for 60fps performance?"
-    a: "Transform and opacity, which run on the compositor thread without layout recalculations."
+  - q: "What is the one test for a UI animation?"
+    a: "Does it explain a change (what appeared, where it went, what happened)? If it is only decoration, remove it or make it optional."
+  - q: "Which CSS properties animate cheaply?"
+    a: "transform and opacity. They can run on the compositor without layout or paint on each frame."
+  - q: "What does prefers-reduced-motion tell you?"
+    a: "The user asked the operating system to reduce non-essential motion. Replace movement with a fade or an instant change."
+  - q: "Which WCAG criterion covers auto-moving content longer than 5 seconds?"
+    a: "2.2.2 Pause, Stop, Hide (Level A): the user must be able to pause, stop or hide it."
 related:
-  - frontend/tailwind-and-design-tokens
   - frontend/accessibility-wcag-basics
+  - frontend/tailwind-and-design-tokens
+  - frontend/loading-error-empty-states
 sources:
-  - title: "W3C Accessibility Guidelines: Reduced Motion"
+  - title: "MDN: prefers-reduced-motion"
+    url: https://developer.mozilla.org/en-US/docs/Web/CSS/@media/prefers-reduced-motion
+  - title: "W3C: Understanding 2.3.3 Animation from Interactions"
     url: https://www.w3.org/WAI/WCAG22/Understanding/animation-from-interactions.html
-  - title: "Motion (formerly Framer Motion) docs"
-    url: https://motion.dev/
-  - title: "software-engineering: Motion with purpose (author's notes)"
-    url: https://github.com/limme-learning/software-engineering/blob/main/07-frontend-best-practices/05-motion-with-purpose.md
+  - title: "W3C: Understanding 2.2.2 Pause, Stop, Hide"
+    url: https://www.w3.org/WAI/WCAG22/Understanding/pause-stop-hide.html
+  - title: "web.dev: Stick to compositor-only properties"
+    url: https://web.dev/articles/stick-to-compositor-only-properties-and-manage-layer-count
+  - title: "Motion docs (motion.dev)"
+    url: https://motion.dev/docs/react
 ---
 
 ## TL;DR
-Animation exists to guide attention and explain spatial orientation. Keep durations fast (200–300ms), animate only `transform` and `opacity`, and always disable motion when `prefers-reduced-motion` is active.
+Animate only to explain a change: what appeared, where it went, what just happened.
+Animate `transform` and `opacity`, keep durations short and in tokens, and replace movement when the user sets **reduce motion**.
 
-## Why it exists
-Unconstrained UI animation creates cognitive load and motion sickness. Bouncing icons, 800ms fade-ins on static text, and layout-shifting height expansions make an app feel sluggish and unprofessional. Motion with purpose acts as a visual cue that maintains user orientation during page transitions and state changes.
+## Key terms
 
-## Mental model
-**Physics over keyframes.** Natural motion accelerates and decelerates smoothly (spring or ease-out). 
-
-| Parameter | Recommended range | Why |
+| Term | Standard meaning, in plain words | Source |
 |---|---|---|
-| **Duration** | 200ms – 350ms | Fast enough not to delay interaction; slow enough to track visually. |
-| **Properties** | `transform`, `opacity` | Handled by GPU compositor thread; zero layout reflow. |
-| **Easing** | Cubic bezier (`0.32, 0.72, 0, 1`) | iOS-style spring feel: quick start, gentle deceleration. |
+| **prefers-reduced-motion** | A CSS media feature that reports the user's OS setting to reduce motion, so that sites can tone it down | MDN; Media Queries Level 5 |
+| **Easing** | A function that maps time to progress, so that motion speeds up or slows down like real objects | CSS Easing Functions spec |
+| **Compositor-only property** | A CSS property the browser can animate without new layout or paint, so that animation stays smooth | web.dev |
+| **Essential motion** | Motion without which the information or function would be lost; WCAG allows it even with reduced motion | WCAG 2.2, 2.3.3 |
 
-## Do it
-### Respecting Reduced Motion in React / CSS
-```tsx
+Not the same as: **reduced** motion is not **no** motion. A short fade is usually fine; large movement, zoom and parallax are the problem.
+
+## Example first: MiniBank
+
+| Motion | Purpose? | Decision |
+|---|---|---|
+| Confirm sheet slides up from the Send button | Shows where it came from | Keep; fade only if reduce motion |
+| Check mark after "Transfer sent" | Confirms the action | Keep, short, plus text in a live region |
+| Balance counts up from 0 to $1,250 | Decoration, and shows wrong numbers on the way | Remove: show the real number |
+| Offers carousel that slides every 3 s | Decoration that moves for more than 5 s | Needs a pause button (2.2.2), or no auto-play |
+| Skeleton shimmer | Shows that something is loading | Keep; static grey if reduce motion |
+
+## The idea
+
+| Rule | Why |
+|---|---|
+| Animate `transform` and `opacity` | `width`, `height`, `top` force layout on every frame and stutter |
+| Short durations, from tokens | Motion must not slow the user down; one token keeps it consistent |
+| Ease out when entering | Fast start, gentle stop feels responsive |
+| Respect reduce motion | Large motion can cause dizziness and nausea for people with vestibular disorders (WCAG 2.3.3) |
+| Never more than 3 flashes a second | 2.3.1 Three Flashes (Level A), seizure risk |
+
+This page gives no fixed millisecond number, because WCAG doesn't set one. Take durations from your design system's tokens.
+
+## Code
+
+CSS first. Then a JS library only for what CSS can't do.
+
+```css title="motion.css"
+.sheet {
+  transition: transform var(--duration-base) var(--ease-out), opacity var(--duration-base) var(--ease-out);
+}
+.sheet[data-state='closed'] { transform: translateY(100%); opacity: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet { transition: opacity var(--duration-base) linear; }
+  .sheet[data-state='closed'] { transform: none; }
+  .skeleton { animation: none; }
+}
+```
+
+```tsx title="TransferSent.tsx (excerpt, motion 15, React 19)"
 'use client'
 import { motion, useReducedMotion } from 'motion/react'
 
-export function FadeInCard({ children }: { children: React.ReactNode }) {
-  const shouldReduceMotion = useReducedMotion()
-
+export function TransferSent() {
+  const reduce = useReducedMotion()
   return (
     <motion.div
-      initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.25, ease: [0.32, 0.72, 0, 1] }}
+      initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.9 }}
+      animate={{ opacity: 1, scale: 1 }}
+      role="status"
     >
-      {children}
+      Transfer sent
     </motion.div>
   )
 }
 ```
 
 ## Gotchas
-- **Animating `width`, `height`, or `top`** forces browser layout recalculation (reflow) on every frame, causing jank. Use `transform: scale()` or `translate()` instead.
-- **Ignoring `prefers-reduced-motion`** violates accessibility standards and can induce nausea in sensitive users.
-- **Endless loaders or bouncing badges** distract attention away from core content.
+- **Animating layout properties** (`height`, `left`) causes jank. Use `transform`, or the FLIP technique.
+- **Motion as the only feedback.** A screen reader user can't see the check mark; also write the text in a live region.
+- **Auto-playing carousels** need pause controls if they move more than 5 seconds.
+- **Counting-up numbers** on money show amounts that never existed. Show the final value.
 
-## Production checklist
-- [ ] Animations run on `transform` and `opacity` only (no layout reflow).
-- [ ] Durations are kept under 300ms for UI micro-interactions.
-- [ ] `prefers-reduced-motion` hook or CSS media query disables non-essential motion.
-- [ ] Motion serves a clear pedagogical or spatial purpose (e.g. sheet open, tab switch).
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Motion should explain a change: where a sheet came from, or that a transfer was sent. Without that purpose it only slows users and can make some of them feel sick. In MiniBank the confirm sheet slides up from the Send button using only transform and opacity, and with reduce motion turned on it just fades. I removed a balance count-up because it showed numbers that never existed. The cost is design and test time, so I keep durations as tokens and test with the OS setting on."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Animations make it feel premium." | "Each animation must explain a change; decoration goes, or is optional." |
+| "I animate height for the accordion." | "I animate transform and opacity, so the browser skips layout each frame." |
+| "Reduce motion is a rare setting." | "I support it in CSS and in the JS library, and test with it on." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Which WCAG rules apply? | 2.2.2 Pause, Stop, Hide (A), 2.3.1 Three Flashes (A), 2.3.3 Animation from Interactions (AAA). |
+| CSS or a JS library? | CSS transitions first; a library for gestures, layout animation or exit animation. |
+
+## Practice: solve it, then explain it
+
+**Problem.** MiniBank's home page has an offers carousel that auto-advances every 3 seconds, a parallax header, and a 1-second bounce on the balance card. A user complains of dizziness. List what you change and why.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Carousel:** stop auto-play, or add a visible pause control and stop it on focus and hover (2.2.2, Level A). Also stop it with reduce motion.
+2. **Parallax:** remove it under `prefers-reduced-motion: reduce`; it is large motion with no purpose (2.3.3).
+3. **Bounce on the balance:** remove it. It delays reading the most important number and has no purpose.
+4. **Test:** turn on the OS "reduce motion" setting and check every page.
+
+**Say it:** "I removed motion that had no purpose, made the carousel pausable to meet 2.2.2, and turned off large motion when the user asks for less."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
-    question: "Why should you avoid animating CSS properties like `height` or `width`?",
+    question: "Why avoid animating height or width?",
     options: [
-      { label: "They trigger layout reflows on every frame, causing jank", description: "Animating layout properties forces the browser to recalculate geometry constantly.", correct: true },
-      { label: "They are prohibited by Tailwind", description: "Tailwind supports them, but browser performance suffers.", correct: false },
-      { label: "They disable screen readers", description: "Performance is the primary issue.", correct: false }
+      { label: "They force layout on every frame, which causes jank", description: "transform and opacity can skip layout and paint.", correct: true },
+      { label: "Tailwind forbids it", description: "Tailwind allows it; the browser cost is the issue." },
+      { label: "Screen readers stop working", description: "Performance is the issue, not screen readers." }
     ]
   },
   {
-    question: "What is the recommended duration range for standard UI micro-interactions?",
+    question: "The user has prefers-reduced-motion: reduce. What should the confirm sheet do?",
     options: [
-      { label: "200ms – 350ms", description: "Fast enough to feel responsive, slow enough to be perceptible.", correct: true },
-      { label: "1000ms – 2000ms", description: "Too slow; makes the interface feel sluggish.", correct: false },
-      { label: "0ms", description: "Some motion is valuable for orientation.", correct: false }
+      { label: "Appear with a fade or instantly, without sliding", description: "Keep the change visible, drop the large movement.", correct: true },
+      { label: "Slide as usual", description: "That ignores the user's setting." },
+      { label: "Never appear", description: "The function must still work; only motion changes." }
+    ]
+  },
+  {
+    question: "An offers banner auto-slides for 20 seconds. What does WCAG 2.2.2 (Level A) require?",
+    options: [
+      { label: "A way to pause, stop or hide it", description: "Moving content over 5 seconds needs user control.", correct: true },
+      { label: "Nothing, it's Level AAA", description: "2.2.2 is Level A." },
+      { label: "Only alt text", description: "Alt text doesn't stop movement." }
     ]
   }
 ]} />
 
 ## Sources
-- [W3C Accessibility Guidelines: Reduced Motion](https://www.w3.org/WAI/WCAG22/Understanding/animation-from-interactions.html)
-- [Motion docs](https://motion.dev/)
-- [software-engineering: Motion with purpose (author's notes)](https://github.com/limme-learning/software-engineering/blob/main/07-frontend-best-practices/05-motion-with-purpose.md)
+- [MDN: prefers-reduced-motion](https://developer.mozilla.org/en-US/docs/Web/CSS/@media/prefers-reduced-motion)
+- [W3C: Understanding 2.3.3 Animation from Interactions](https://www.w3.org/WAI/WCAG22/Understanding/animation-from-interactions.html)
+- [W3C: Understanding 2.2.2 Pause, Stop, Hide](https://www.w3.org/WAI/WCAG22/Understanding/pause-stop-hide.html)
+- [web.dev: Stick to compositor-only properties](https://web.dev/articles/stick-to-compositor-only-properties-and-manage-layer-count)
+- [Motion docs for React](https://motion.dev/docs/react)

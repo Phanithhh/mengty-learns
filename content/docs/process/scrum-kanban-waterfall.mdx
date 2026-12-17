@@ -1,33 +1,36 @@
 ---
 title: "Scrum vs Kanban vs Waterfall vs Hybrid"
-description: Compare Scrum, Kanban, Waterfall, Scrumban, and Shape Up for small engineering teams—cadence, roles, artifacts, overhead, and a practical decision guide.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Compare Scrum, Kanban, Waterfall, Scrumban and Shape Up by cadence, roles, artifacts and commitments, with a bank team example and a decision guide.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: decision
 type: explanation
 level: beginner
-tags: [process, scrum, kanban, waterfall, shape-up, scrumban, agile]
-tested_with:
-  scrum_guide: "2020"
-  kanban_guide: "2025"
+tags: [process, scrum, kanban, waterfall, shape-up, scrumban, agile, interview]
 cards:
-  - q: "When does Waterfall still make sense over Agile?"
-    a: "When requirements are genuinely fixed by contract, compliance, or hardware lead times, and changing scope mid-build is more expensive than upfront specification."
-  - q: "What is the core mechanism Kanban uses to prevent overload?"
-    a: "Explicit Work-In-Progress (WIP) limits per workflow column, pulling new work only when capacity opens."
-  - q: "What are the three accountabilities in the 2020 Scrum Guide?"
-    a: "Product Owner, Scrum Master, and Developers (who together form one Scrum Team)."
-  - q: "How does Basecamp's Shape Up differ from two-week Scrum sprints?"
-    a: "Shape Up uses fixed 6-week cycles (plus a 2-week cooldown) with shaped pitches and variable scope, rather than a continuously groomed backlog of estimated tickets."
+  - q: "What are the three Scrum artifacts and the commitment of each?"
+    a: "Product Backlog with the Product Goal, Sprint Backlog with the Sprint Goal, and Increment with the Definition of Done (Scrum Guide 2020)."
+  - q: "What are the four mandatory flow metrics in the Kanban Guide?"
+    a: "WIP, throughput, work item age and cycle time."
+  - q: "How long can a Sprint be?"
+    a: "One month or less. Two weeks is common, but it is a team choice, not a rule."
+  - q: "When does Waterfall still make sense?"
+    a: "When scope is fixed by contract, regulation or hardware lead times, so changing it mid-build costs more than specifying it first."
+  - q: "Is the Definition of Ready part of the Scrum Guide?"
+    a: "No. The Definition of Done is; a Definition of Ready is an optional team practice."
 related:
-  - ci-cd/this-site-pipeline
-  - architecture/compare-styles
-  - foundations/git-cheatsheet
+  - process/idea-to-production
+  - process/dor-dod-quality-gates
+  - process/estimation-and-prioritization
+  - process/retrospectives
+  - banking/change-and-release
 sources:
-  - title: "The 2020 Scrum Guide"
+  - title: "The Scrum Guide (November 2020 edition, still the current official edition)"
     url: https://scrumguides.org/scrum-guide.html
-  - title: "The Kanban Guide"
+  - title: "The Kanban Guide (May 2025 edition)"
     url: https://kanbanguides.org/english/
+  - title: "Manifesto for Agile Software Development"
+    url: https://agilemanifesto.org/
   - title: "Managing the Development of Large Software Systems (Royce, 1970)"
     url: https://www.praxisframework.org/files/royce1970.pdf
   - title: "Shape Up: Stop Running in Circles and Ship Work that Matters (Basecamp)"
@@ -35,21 +38,46 @@ sources:
 ---
 
 ## TL;DR
-Pick **Kanban** for continuous ops, maintenance, or a 1–3 person team working with AI agents. Pick **Scrum** when a 4–9 person team needs a predictable sprint cadence for stakeholder demos. Pick **Shape Up** for 6-week product bets, and **Waterfall** only when regulations or hardware lock requirements upfront.
+**Scrum** gives a team a fixed Sprint (one month or less) with goals it commits to. **Kanban** optimises continuous flow by limiting work in progress.
+**Waterfall** fits only when scope is truly fixed up front. Most real teams, banks included, run a hybrid.
 
-## Why it exists
-Teams often copy enterprise ceremonies—daily standups for one developer, two-week sprint planning for an ops queue, or 40-page Waterfall specs for an exploratory product. Matching the delivery model to **requirement stability**, **team size**, and **interrupt rate** removes ceremony without losing predictability.
+## Key terms
+
+| Term | Meaning | Source |
+|---|---|---|
+| **Scrum** | A lightweight framework that delivers value in fixed Sprints of one month or less, so that a team can inspect and adapt often | Scrum Guide 2020 |
+| **Sprint** | A fixed-length event that contains all other Scrum events, so that a usable Increment is made at least once per Sprint | Scrum Guide 2020 |
+| **Commitment** | A goal attached to a Scrum artifact (Product Goal, Sprint Goal, Definition of Done), so that progress can be measured against it | Scrum Guide 2020 |
+| **Kanban** | A strategy for optimising the flow of value through a process, so that work finishes faster and more predictably | Kanban Guide, May 2025 |
+| **WIP (work in progress)** | A flow metric that counts items started but not finished, so that the team can control load | Kanban Guide, May 2025 |
+| **Waterfall** | A sequential delivery model where each phase finishes before the next starts, so that scope is fixed before build | Royce 1970 (who warned against running it without feedback) |
+
+## Example first: one bank, two teams
+
+The **MiniBank** has two teams working on "transfer to another bank".
+
+- The **payments feature team** (7 people) builds the new transfer screen and API. They run **two-week Sprints**. Their Sprint Goal is "a customer can send a test transfer to the partner bank sandbox". Every Sprint Review shows working software to the product owner.
+- The **payments operations team** (3 people) handles failed transfers, reconciliation breaks and partner-bank tickets. Their work arrives at random. They run **Kanban**: a board, an explicit limit on items in progress, and a weekly look at cycle time.
+- Both teams ship through the bank's **change approval board (CAB)**. That part is fixed by policy, not by Scrum or Kanban. See [change and release in a bank](/docs/banking/change-and-release).
+
+So one bank uses Scrum, Kanban and a fixed release gate at the same time. That is normal.
 
 ## Comparison table
 
-| Dimension | Waterfall | Scrum (2020 Guide) | Kanban | Scrumban (Hybrid) | Shape Up (Basecamp) |
-|---|---|---|---|---|---|
-| **Cadence** | Sequential phases (requirements → design → build → test → deploy) | Fixed-length Sprints (1–4 weeks, commonly 2 weeks) | Continuous flow, no required timeboxes | Continuous flow + optional planning/retro cadence | 6-week build cycles + 2-week cooldown |
-| **Roles** | Project manager, analysts, devs, QA (often siloed) | Product Owner, Scrum Master, Developers | No prescribed new roles; team owns the board | Existing team; optional rotating coordinator | Shapers (senior product/tech), small build teams (1–3) |
-| **Artifacts** | Big upfront spec, Gantt schedule, sign-off gates | Product Backlog, Sprint Backlog, Increment | Visual board, WIP limits, explicit flow policies | Kanban board + lightweight prioritized backlog | Shaped pitches, betting table, hill charts |
-| **Requirements** | Fixed upfront; late changes are costly | Changing; re-prioritized every Sprint | Changing; reprioritized whenever a slot opens | Changing; handles both planned features and interrupts | Fixed appetite (time), **variable scope** |
-| **Best team size** | Large / multi-vendor regulated projects | 4–10 people (Scrum Guide recommends ≤ 10) | 1–12 people (great for 1–3) | 2–8 people | Small autonomous squads (2–3 per bet) |
-| **Overhead** | High (upfront docs & phase gates) | Medium (4 events per Sprint) | Low (board + WIP limits) | Low–Medium | Low–Medium (upfront shaping, then autonomous) |
+| Dimension | Waterfall | Scrum (2020 Guide) | Kanban (2025 Guide) | Shape Up |
+|---|---|---|---|---|
+| **Cadence** | Phases in sequence | Sprints of one month or less | Continuous flow, no required timebox | 6-week cycles + 2-week cooldown |
+| **Roles** | PM, analysts, devs, QA | Product Owner, Scrum Master, Developers | No new roles; "Kanban system members" | Shapers, small build teams |
+| **Artifacts** | Spec, schedule, sign-offs | Product Backlog, Sprint Backlog, Increment | Definition of Workflow, board | Pitches, hill charts |
+| **Commitment** | Signed-off scope | Product Goal, Sprint Goal, Definition of Done | Explicit control of WIP | Fixed time, variable scope |
+| **Change** | Late change is costly | New work enters next Sprint | Pulled when capacity frees | Next cycle |
+| **Overhead** | High | Medium: 5 events | Low | Low to medium |
+
+**Scrum events.** The Sprint is itself an event. It contains Sprint Planning, the Daily Scrum, the Sprint Review and the Sprint Retrospective. That is five events in total.
+
+**Kanban practices.** The Kanban Guide names three: defining and visualising a workflow, actively managing items in a workflow, and improving a workflow. Its four mandatory flow metrics are **WIP, throughput, work item age and cycle time**.
+
+**Scrumban** is not in either guide. It means a Scrum team adds a Kanban board and WIP control, or a Kanban team adds a planning and retro cadence.
 
 ## Decision guide
 
@@ -61,8 +89,8 @@ Teams often copy enterprise ceremonies—daily standups for one developer, two-w
     { id: 'req', label: 'Reqs fixed?', subtitle: 'Contract / compliance', icon: 'interface', category: 'abstraction', rank: 0, order: 0 },
     { id: 'water', label: 'Waterfall', subtitle: 'Sequential gates', icon: 'db', category: 'data', rank: 1, order: 0 },
     { id: 'size', label: 'Team 1-3?', subtitle: 'Or high interrupts', icon: 'user', category: 'client', rank: 1, order: 1 },
-    { id: 'kanban', label: 'Kanban', subtitle: 'Pull + WIP limits', icon: 'queue', category: 'network', rank: 2, order: 0 },
-    { id: 'scrum', label: 'Scrum / ShapeUp', subtitle: 'Timeboxed bets', icon: 'service', category: 'service', rank: 2, order: 1 },
+    { id: 'kanban', label: 'Kanban', subtitle: 'Pull + WIP control', icon: 'queue', category: 'network', rank: 2, order: 0 },
+    { id: 'scrum', label: 'Scrum / ShapeUp', subtitle: 'Timeboxed goals', icon: 'service', category: 'service', rank: 2, order: 1 },
   ]}
   edges={[
     { from: 'req', to: 'water', kind: 'request', label: 'Yes' },
@@ -72,57 +100,101 @@ Teams often copy enterprise ceremonies—daily standups for one developer, two-w
   ]}
 />
 
-1. **Choose Kanban** if you are a solo developer, a 1–3 person team, or an ops/platform team handling unpredictable support and bugs alongside feature work.
-2. **Choose Scrumban** if you like Kanban's pull flow and WIP limits, but still want a weekly planning check-in and a biweekly retrospective.
-3. **Choose Scrum** if you have 4–9 people, a dedicated Product Owner, and stakeholders who expect a working demo every 2 weeks.
-4. **Choose Shape Up** if 2-week sprints feel like a hamster wheel and you want 6 weeks of uninterrupted focus where scope flexes to hit the deadline.
-5. **Choose Waterfall** only when external certification, hardware manufacturing, or fixed-bid contracts forbid iterative scope changes (even Royce's 1970 paper noted that pure non-iterative waterfall is risky without feedback loops).
-
-## Minimum viable version (1–3 person team + AI agents)
-Use a **3-column Kanban board** (`Ready` → `In Progress (WIP: 2)` → `Done`) plus a **weekly 20-minute review**:
-- Keep `Ready` capped at 5–7 small, well-scoped tasks so AI agents or teammates can pick up work without ambiguity.
-- Enforce **WIP ≤ 2** on `In Progress`—finish and merge one PR before starting another.
-- Skip daily standups if you already communicate asynchronously in PRs and commit logs.
+1. **Kanban** for ops, support and small teams with many interrupts.
+2. **Scrum** for a feature team of up to about 10 people with a product owner and stakeholders who want regular reviews.
+3. **Shape Up** when you want long uninterrupted bets where scope flexes to the time.
+4. **Waterfall** only when certification, hardware or a fixed-bid contract forbids changing scope. Even Royce's 1970 paper said a single pass without feedback is risky.
 
 ## When it's overkill
-- Running 2-week Scrum ceremonies (Sprint Planning, Daily Scrum, Sprint Review, Sprint Retrospective) for a **1-person project**—you end up scheduling meetings with yourself.
-- Writing a multi-month Waterfall specification for a startup MVP where user feedback will invalidate half the assumptions in week one.
-- Creating a Jira workflow with 11 statuses and mandatory story-point estimation when 10–15 lines in a markdown backlog would do.
+- All four Scrum ceremonies for a **one-person project**.
+- A multi-month specification for an MVP whose assumptions will change in week one.
+- A tracker with 11 statuses when a short backlog file would do.
 
 ## Gotchas
-- **Cargo-cult Scrum:** Calling a weekly status meeting a "Sprint" while dumping unplanned mid-sprint requests onto the team gives you all the ceremony of Scrum with none of the focus.
-- **Kanban without WIP limits:** A board with no WIP limit is just a sticky-note graveyard; work piles up in `In Progress` and nothing ships.
-- **Misreading Royce (1970):** Winston Royce's paper is often cited as the origin of Waterfall, yet he explicitly warned that running the sequence once without iteration is "risky and invites failure."
+- **Cargo-cult Scrum.** A weekly status meeting called a "Sprint", with new requests dumped in mid-Sprint, has the cost of Scrum and none of the focus.
+- **Kanban without WIP control.** A board alone is not Kanban. The guide says members must explicitly control the number of items in progress.
+- **"Agile means no approvals."** In a bank, change approval still applies. Agile changes how you build, not whether risk control signs off.
 
-## Production checklist
-- [ ] Every active task has one clear owner and lives on a single visible board.
-- [ ] `In Progress` has an explicit WIP limit (for example, `WIP ≤ 2` for a solo dev or `agents + 1`).
-- [ ] The team agrees on when scope can change (anytime in Kanban vs next Sprint in Scrum).
-- [ ] There is a lightweight weekly or biweekly pause to inspect what shipped and drop what isn't working.
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Scrum is a framework of fixed Sprints, one month or less, with three accountabilities and three commitments: Product Goal, Sprint Goal and Definition of Done. Kanban is a strategy for optimising flow by controlling work in progress and tracking cycle time. In a MiniBank-style team, the feature team building interbank transfers ran two-week Sprints, while the payments ops team ran Kanban because failed-transfer tickets arrive at random. The trade-off: Scrum gives predictability but handles interrupts badly; Kanban handles interrupts but needs discipline on WIP, or nothing finishes."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Scrum has two-week sprints and a daily standup." | "Sprints are one month or less; two weeks is a choice. The Daily Scrum is for Developers to inspect progress toward the Sprint Goal." |
+| "Kanban is a board with columns." | "Kanban is about flow: explicit WIP control and four metrics, WIP, throughput, work item age and cycle time." |
+| "Waterfall is bad." | "Waterfall fits fixed, regulated scope. In a bank I'd still deliver in small increments, with the CAB as a release gate." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| What are the Scrum commitments? | Product Goal, Sprint Goal, Definition of Done: one per artifact. |
+| Who is accountable for the Product Backlog? | The Product Owner, even if others help refine it. |
+| Is a Definition of Ready in the Scrum Guide? | No. Only the Definition of Done is. |
+| How do you handle an urgent production bug mid-Sprint? | Fix it; if it threatens the Sprint Goal, the Developers renegotiate scope with the Product Owner. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A bank's 6-person payments team runs two-week Sprints. Every Sprint, about half their time goes to urgent reconciliation breaks and partner-bank tickets. They miss the Sprint Goal three Sprints in a row. Management wants "stricter Sprints, no interrupts allowed".
+
+1. Why will "no interrupts" fail here?
+2. What would you change?
+3. What would you measure?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **The interrupts are real work.** Reconciliation breaks touch customer money and cannot wait two weeks. Banning them just hides them.
+2. **Split the flows.** Either move ops work to a small Kanban lane with its own WIP limit, or keep Scrum but plan only part of the capacity and reserve the rest for interrupts. Make the Sprint Goal smaller and real.
+3. **Measure flow.** Track cycle time and work item age for ops tickets, and whether the Sprint Goal is met. Show the numbers at the Sprint Review.
+
+**Say it:** "Banning interrupts fails because reconciliation breaks are money problems that can't wait. I'd split the work: a Kanban lane for ops with a WIP limit, and a smaller Sprint Goal for feature work. Then I'd track cycle time for ops and Sprint Goal hit rate, so we decide with data."
+
+</details>
 
 ## Check yourself
 
 <Quiz questions={[
   {
-    question: "A 2-person team builds an internal developer tool while also handling daily production support tickets. Which model fits best?",
+    question: "A 2-person team builds an internal tool and also handles daily production support. Which model fits best?",
     options: [
-      { label: "Kanban (or Scrumban) with explicit WIP limits", description: "Pull-based flow handles unplanned interrupts naturally without breaking a rigid sprint commitment.", correct: true },
-      { label: "Strict 4-week Scrum Sprints with zero mid-sprint changes", description: "Production support interrupts will repeatedly break sprint commitments and create friction." },
-      { label: "Waterfall with a 3-month upfront specification", description: "Internal tools benefit from fast iteration rather than locked upfront specs." }
+      { label: "Kanban (or Scrumban) with explicit WIP control", description: "Pull-based flow absorbs interrupts without breaking a Sprint commitment.", correct: true },
+      { label: "Strict 4-week Sprints with no mid-Sprint changes", description: "Support interrupts will keep breaking the Sprint Goal." },
+      { label: "Waterfall with a 3-month specification", description: "An internal tool gains from fast feedback, not a locked spec." }
     ]
   },
   {
-    question: "In Basecamp's Shape Up, what stays fixed and what flexes during a 6-week cycle?",
+    question: "Which pair is correct for the Scrum Guide 2020?",
     options: [
-      { label: "Time (6-week appetite) is fixed; scope flexes to ship on time", description: "Shape Up treats time as a hard budget and cuts non-essential scope rather than extending deadlines.", correct: true },
-      { label: "Scope is fixed; the cycle extends until every ticket is done", description: "Extending cycles violates Shape Up's core circuit-breaker rule." },
-      { label: "Story points are fixed; team size flexes mid-cycle", description: "Shape Up avoids story points and keeps small teams stable for the cycle." }
+      { label: "Sprint Backlog -> Sprint Goal", description: "Each artifact has a commitment; the Sprint Backlog's is the Sprint Goal.", correct: true },
+      { label: "Increment -> Definition of Ready", description: "The Increment's commitment is the Definition of Done. DoR is not in the guide." },
+      { label: "Product Backlog -> Velocity", description: "The Product Backlog's commitment is the Product Goal. Velocity is not in the guide." }
+    ]
+  },
+  {
+    question: "A Kanban team's cycle time keeps rising. Which first step follows the Kanban Guide?",
+    options: [
+      { label: "Lower the amount of work in progress and watch work item age", description: "WIP drives cycle time; the guide asks members to control WIP explicitly.", correct: true },
+      { label: "Add a two-week Sprint", description: "A timebox doesn't fix overload; it hides it until the Sprint ends." },
+      { label: "Start more items so the board looks busy", description: "More WIP makes each item wait longer." }
+    ]
+  },
+  {
+    question: "Mixed topic: the MiniBank feature team works in Sprints. Where does the change approval board (CAB) fit?",
+    options: [
+      { label: "It is a release gate after the Increment is Done, set by the bank's change policy", description: "Scrum says how to build; the bank's change process decides how changes reach production.", correct: true },
+      { label: "It replaces the Sprint Review", description: "The Review inspects the Increment with stakeholders; the CAB approves risk of a production change." },
+      { label: "Agile teams can skip it", description: "In a regulated bank, change control still applies to every team." }
     ]
   }
 ]} />
 
 ## Sources
-- [The 2020 Scrum Guide](https://scrumguides.org/scrum-guide.html)
-- [The Kanban Guide](https://kanbanguides.org/english/)
+- [The Scrum Guide (November 2020 edition, still the current official edition)](https://scrumguides.org/scrum-guide.html)
+- [The Kanban Guide (May 2025 edition)](https://kanbanguides.org/english/)
+- [Manifesto for Agile Software Development](https://agilemanifesto.org/)
 - [Winston W. Royce (1970): Managing the Development of Large Software Systems](https://www.praxisframework.org/files/royce1970.pdf)
 - [Basecamp: Shape Up](https://basecamp.com/shapeup)

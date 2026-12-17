@@ -1,54 +1,124 @@
 ---
 title: Flake-Free E2E Testing (Playwright & Cypress)
-description: Eliminate flaky E2E suites by banning fixed sleeps, isolating per-test data, reusing auth storageState, stubbing third-party vendors, and gating PRs on critical journeys.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Stop flaky E2E tests with web-first assertions, per-test data, reused login state and stubbed partners, and gate PRs on a few critical bank journeys.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: intermediate
-tags: [process, testing, playwright, cypress, e2e, ci-cd]
+tags: [process, testing, playwright, cypress, e2e, ci-cd, banking, interview]
 tested_with:
   playwright: "1.65.1"
 cards:
-  - q: "What is the single most common cause of flaky E2E tests?"
-    a: "Fixed sleeps (like waitForTimeout) and non-retrying assertions instead of auto-waiting locators and web-first assertions."
-  - q: "Why should E2E tests NOT log in through the UI before every single test?"
-    a: "Repeated UI logins waste minutes, trigger IdP rate limits, and introduce session race conditions; authenticate once into storageState and reuse it."
-  - q: "How do you prevent parallel E2E workers from colliding on shared test accounts or lists?"
-    a: "Seed fresh, run-scoped data per test via an API or SQL helper and assert by unique role/text rather than positional nth(0) selectors."
-  - q: "How many E2E tests belong in the blocking PR gate versus post-merge?"
-    a: "Keep ~5-10 critical user journeys in the fast PR gate (< 10 min) and run the full regression suite post-merge or nightly."
+  - q: "What is the most common cause of flaky E2E tests?"
+    a: "Fixed sleeps (waitForTimeout) and one-shot reads instead of auto-waiting locators and web-first assertions that retry."
+  - q: "Why log in once and reuse storageState instead of logging in through the UI in every test?"
+    a: "UI logins are slow, can hit identity-provider limits and add races. Log in once in a setup step, save the state, and reuse it."
+  - q: "How do parallel E2E tests avoid colliding on shared data?"
+    a: "Each test seeds its own data with a unique id (through an API or SQL helper) and finds elements by role and text, not position."
+  - q: "Why stub the partner bank in the PR gate?"
+    a: "A live sandbox adds downtime, rate limits and random answers. A stub makes the run repeatable and lets you test error paths; check the real sandbox in a separate scheduled run."
 related:
   - process/testing-strategy
   - process/contract-testing
+  - process/dor-dod-quality-gates
+  - banking/payment-states-and-timeouts
   - ci-cd/this-site-pipeline
 sources:
   - title: "Playwright Docs: Best Practices"
     url: https://playwright.dev/docs/best-practices
+  - title: "Playwright Docs: Assertions (auto-retrying)"
+    url: https://playwright.dev/docs/test-assertions
+  - title: "Playwright Docs: Auto-waiting (actionability)"
+    url: https://playwright.dev/docs/actionability
   - title: "Playwright Docs: Authentication (storageState)"
     url: https://playwright.dev/docs/auth
+  - title: "Playwright Docs: Test isolation"
+    url: https://playwright.dev/docs/browser-contexts
+  - title: "Playwright Docs: Mock APIs"
+    url: https://playwright.dev/docs/mock
   - title: "software-engineering: Killing Flake in End-to-End Suites (author's notes)"
     url: https://github.com/limme-learning/software-engineering/blob/main/08-testing-strategies/03-end-to-end-testing-playwright-and-cypress.md
 ---
 
 ## TL;DR
-A flaky E2E suite trains teams to ignore red builds. Keep suites deterministic with **web-first retrying assertions** (zero `waitForTimeout`), **per-test seeded data**, **reused `storageState`** auth, **stubbed external vendors**, and a **small critical-path PR gate** with Playwright traces uploaded on failure.
+A flaky E2E suite teaches people to ignore red builds. Use **web-first assertions** (no fixed sleeps), **per-test data**, **reused login state** and **stubbed partners**.
+Keep only a **few critical journeys** in the PR gate and keep traces of failed runs.
 
-## Why it exists
-When an E2E suite of 300 tests goes red 20% of the time due to `waitForTimeout(2000)` or shared test accounts, engineers stop trusting it and quarantine failing tests—until a real regression slips straight into production.
+## Key terms
+
+| Term | Meaning (standard form) | Source |
+|---|---|---|
+| **E2E test** | A test that drives the real UI through the real backend, so that a whole user journey is checked at once | Playwright docs, Best practices |
+| **Flaky test** | A test that passes and fails on the same code, so that its result can no longer be trusted | Playwright docs, Best practices |
+| **Web-first assertion** | An assertion on a locator that retries until it passes or times out, so that the test waits for the page instead of a fixed sleep | Playwright docs, Assertions |
+| **Auto-waiting** | A check Playwright runs before an action (visible, stable, enabled…), so that clicks don't hit elements that aren't ready | Playwright docs, Auto-waiting |
+| **storageState** | A saved file of cookies and storage from one login, so that other tests start already signed in | Playwright docs, Authentication |
+| **Test isolation** | A rule that each test runs in its own browser context with its own data, so that one test can't break another | Playwright docs, Test isolation |
+
+## Example first: a flaky MiniBank transfer test
+
+The MiniBank web app lets a customer send money and see a receipt. The first E2E test looked like this, and it failed about once a week:
+
+```ts title="transfer.spec.ts (before)"
+// Flaky: logs in every time, waits a fixed 3 s, shares one test account,
+// and calls the real partner-bank sandbox.
+test('send money', async ({ page }) => {
+  await page.goto('/login');
+  await page.fill('#user', 'shared-test-user');
+  await page.fill('#pass', process.env.TEST_PASS!);
+  await page.click('text=Sign in');
+  await page.click('text=Send money');
+  await page.fill('#amount', '25.00');
+  await page.click('text=Confirm');
+  await page.waitForTimeout(3000);
+  expect(await page.textContent('.receipt')).toContain('POSTED');
+});
+```
+
+Four problems: a slow UI login, a fixed sleep, a shared account (two parallel runs change the same balance), and a live partner that is sometimes down. The fixed version:
+
+```ts title="transfer.spec.ts (after)"
+import { test, expect } from '@playwright/test';
+
+// The 'setup' project logged in once and saved storageState for this file.
+test.use({ storageState: 'playwright/.auth/customer.json' });
+
+test('customer sends USD 25 and sees a posted receipt @critical', async ({ page, request }) => {
+  // Own data: a fresh source account for this test only (test API, non-prod).
+  const res = await request.post('/test-api/accounts', { data: { balance: '100.00', currency: 'USD' } });
+  const { accountId } = await res.json();
+
+  // Stub the partner bank at the network edge: fast, repeatable.
+  await page.route('**/partner-bank/**', (route) =>
+    route.fulfill({ json: { status: 'ACCEPTED' } }),
+  );
+
+  await page.goto(`/accounts/${accountId}/send`);
+  await page.getByLabel('To account').fill('000123456');
+  await page.getByLabel('Amount').fill('25.00');
+  await page.getByRole('button', { name: 'Confirm transfer' }).click();
+
+  // Web-first assertion: retries until the receipt shows, no sleep.
+  await expect(page.getByRole('status')).toHaveText(/posted/i);
+  await expect(page.getByTestId('new-balance')).toHaveText('75.00');
+});
+```
+
+The code is a sketch (not run here); the API names come from the Playwright docs linked below.
 
 ## Mental model
-Test **real user journeys** against **your** backend and DB, while stubbing external vendors and freezing non-deterministic clocks.
+Test **real journeys** against **your** backend and database. Stub what you don't own, and control what changes on its own (clock, random ids).
 
 <Diagram
   id="e2e-flake-fixes"
   ariaLabel="Playwright test uses reused storageState, run-scoped API seed data, and mocked external vendor routes"
-  caption="Isolate each test with run-scoped data, reused auth state, and stubbed third-party boundaries."
+  caption="Isolate each test with its own data, reused login state, and stubbed partner calls."
   nodes={[
     { id: 'auth', label: 'storageState', subtitle: 'Login once', icon: 'user', category: 'client', rank: 0, order: 0 },
     { id: 'test', label: 'Playwright Test', subtitle: 'Web-first expects', icon: 'ci', category: 'service', rank: 1, order: 0 },
-    { id: 'app', label: 'App + Test DB', subtitle: 'Run-scoped seed', icon: 'db', category: 'data', rank: 2, order: 0 },
-    { id: 'ext', label: 'Vendor Stubs', subtitle: 'page.route()', icon: 'gateway', category: 'edge', rank: 2, order: 1 },
+    { id: 'app', label: 'App + Test DB', subtitle: 'Per-test seed', icon: 'db', category: 'data', rank: 2, order: 0 },
+    { id: 'ext', label: 'Partner stub', subtitle: 'page.route()', icon: 'gateway', category: 'edge', rank: 2, order: 1 },
   ]}
   edges={[
     { from: 'auth', to: 'test', label: 'cookies' },
@@ -59,57 +129,115 @@ Test **real user journeys** against **your** backend and DB, while stubbing exte
 
 ## Do it
 
-```ts
-import { test, expect } from '@playwright/test';
+| Cause of flake | Fix | Playwright | Cypress |
+|---|---|---|---|
+| Fixed sleeps | Retrying assertions | `await expect(locator).toHaveText()` | `cy.get().should()` |
+| UI login per test | Log in once, reuse | `storageState` + setup project | `cy.session()` |
+| Shared accounts | Per-test data, unique ids | `request` fixture to a test API | `cy.request()` |
+| Live partners | Stub at the network | `page.route()` | `cy.intercept()` |
+| Position selectors | Role and text locators | `getByRole`, `getByLabel` | `cy.contains()` |
+| Clock and dates | Freeze time | `page.clock` | `cy.clock()` |
 
-test('submits order and shows confirmation', async ({ page }) => {
-  // Freeze clock for deterministic date assertions
-  await page.clock.install({ time: new Date('2026-11-27T10:00:00Z') });
+**What goes in the PR gate.** Only the journeys that would stop the bank: log in, see balance, send money, see a refused transfer. Run the full suite after merge or nightly. Keep traces of failed runs (`trace: 'on-first-retry'`) so you can debug without re-running.
 
-  // Stub external vendor at network boundary
-  await page.route('**/api.shipping-vendor.example/quote', (route) =>
-    route.fulfill({ json: { priceCents: 500, etaDays: 2 } }),
-  );
-
-  await page.goto('/checkout');
-  await page.getByLabel('Order reference').fill(`ORD-${test.info().workerIndex}-${Date.now()}`);
-  await page.getByRole('button', { name: 'Place order' }).click();
-
-  // Web-first retrying assertion (never use waitForTimeout)
-  await expect(page.getByRole('status')).toHaveText(/order confirmed/i);
-});
-```
+**What doesn't belong in E2E.** Every validation rule and every fee case. Test those in unit and integration tests; see [testing strategy](/docs/process/testing-strategy). The API shape between teams belongs in [contract tests](/docs/process/contract-testing).
 
 ## Gotchas
-- **Quarantining without an expiry:** A "temporarily skipped" critical test becomes permanently blind coverage.
-- **Uploading traces only on success:** Always set `if: always()` (or `trace: 'on-first-retry'`) in CI so failed runs keep their trace/video artifacts.
-- **Asserting on `nth(0)`:** Positional selectors break whenever parallel workers insert rows into the same list.
+- **Quarantine without an expiry.** A "temporarily skipped" critical test becomes permanent blind spots. Give it an owner and a date.
+- **Traces only on success.** Upload trace artifacts on failure (`if: always()` in CI), or you lose the evidence you need.
+- **`nth(0)` selectors.** Parallel tests add rows to the same list, so position changes.
+- **A test API in production.** The seeding endpoint must exist only in test environments.
 
 ## Production checklist
-- [ ] Ban `waitForTimeout` / `cy.wait(ms)` via ESLint `no-restricted-syntax`.
-- [ ] Authenticate once via `storageState` (keep only 1 dedicated login E2E test).
-- [ ] Seed test data via API/DB per test with unique run/worker IDs.
-- [ ] Run ~5–10 `@critical` journeys in the PR gate and the full suite post-merge.
+- [ ] `waitForTimeout` / `cy.wait(ms)` banned by a lint rule.
+- [ ] One login test; everything else reuses `storageState`.
+- [ ] Each test seeds its own data with a unique id.
+- [ ] Partners stubbed in the PR gate; a scheduled run checks the real sandbox.
+- [ ] A few `@critical` journeys in the PR gate; the full suite after merge.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"An end-to-end test drives the real UI through the real backend to check a whole journey, like a customer sending money and seeing the receipt. It catches wiring bugs that unit tests miss. In MiniBank I fixed a flaky transfer test by replacing a fixed sleep with a retrying assertion, logging in once with storageState, giving each test its own account, and stubbing the partner bank. The cost is speed and maintenance, so I keep only a few critical journeys in the PR gate and push the rest down to unit and integration tests."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I add a sleep so the page can load." | "I use web-first assertions; they retry until the page is ready or time out." |
+| "We test everything end-to-end to be safe." | "A few critical journeys in E2E; rules and edge cases lower in the pyramid." |
+| "The test failed, I'll re-run it." | "A re-run that passes is a flake signal. I find the cause: shared data, timing or a live dependency." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do you test a payment that times out at the partner? | Stub the partner to delay or return an error, then assert the app shows "pending", not "failed". |
+| Playwright or Cypress? | Both work. Playwright runs several browsers and parallel workers by default; Cypress has a strong in-browser runner. Pick what the team knows. |
+| How do you handle test data? | Seed per test through a test-only API or SQL, with unique ids, and never share accounts across tests. |
+
+## Practice: solve it, then explain it
+
+**Problem.** MiniBank's E2E suite has 180 tests and takes 35 minutes. About one PR in ten goes red, and a re-run passes. Developers now merge on red. The failures are mostly in "transfer history" tests, which check that the newest row is `nth(0)` and that it shows today's date.
+
+1. Name two likely causes of the flakes.
+2. How do you make the PR gate fast and trusted?
+3. What do you do with the failing tests today?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Shared data and time.** Parallel tests add transfers to the same history, so `nth(0)` is not always "my" row. The date check fails near midnight or across time zones; freeze the clock or assert on a fixed date.
+2. **Split the suite.** A PR gate of the few critical journeys (login, balance, send money, refused transfer), with per-test accounts, retrying assertions and a stubbed partner. Run the rest after merge or nightly. Move validation cases to unit and integration tests.
+3. **Quarantine with an owner and a date**, not a silent skip. Fix the cause (own data, role/text locators, frozen clock), then bring them back.
+
+**Say it:** "Re-runs that pass meant flakes, not bugs. The history tests shared data and depended on the clock, so I gave each test its own account and froze time. I cut the PR gate to the critical bank journeys and moved the rest to a nightly run, so the gate was fast and people trusted red again."
+
+</details>
 
 ## Check yourself
 
 <Quiz
   questions={[
     {
-      question: "Which Playwright assertion retries automatically until the DOM matches or the timeout expires?",
+      question: "Which Playwright line retries until the receipt shows 'Posted' or the timeout ends?",
       options: [
-        { label: "expect(await page.getByRole('status').textContent()).toBe('Saved')", description: "Awaiting textContent() reads the DOM once immediately and races with async updates." },
-        { label: "await expect(page.getByRole('status')).toHaveText('Saved')", description: "Web-first assertions on Locators auto-wait and retry cleanly.", correct: true },
-        { label: "await page.waitForTimeout(3000)", description: "Fixed sleeps waste time and still flake on slow CI runners." },
+        { label: "expect(await page.getByRole('status').textContent()).toBe('Posted')", description: "textContent() reads the page once, right away, and races with the update." },
+        { label: "await expect(page.getByRole('status')).toHaveText('Posted')", description: "A web-first assertion on a locator retries until it matches.", correct: true },
+        { label: "await page.waitForTimeout(3000)", description: "A fixed sleep wastes time and still fails on a slow runner." },
       ],
     },
     {
-      question: "How should E2E tests handle third-party payment or screening APIs in a PR gate?",
+      question: "How should the PR gate handle the partner bank API?",
       options: [
-        { label: "Hit the live third-party sandbox on every PR", description: "External sandboxes add rate limits, downtime, and non-deterministic responses to your PR gate." },
-        { label: "Stub external vendor endpoints at the network boundary (e.g. page.route) and run a separate nightly sandbox check", description: "Stubbing keeps PR gates fast and deterministic while allowing you to test vendor error paths.", correct: true },
-        { label: "Disable all checkout E2E tests", description: "Stubbing lets you test your full UI and backend integration reliably." },
+        { label: "Call the live partner sandbox on every PR", description: "Sandboxes go down, rate-limit and change answers, which makes the gate random." },
+        { label: "Stub it with page.route and check the real sandbox in a scheduled run", description: "The gate stays fast and repeatable, and you can test error paths too.", correct: true },
+        { label: "Remove transfer tests from E2E", description: "Stubbing lets you keep the critical journey covered." },
+      ],
+    },
+    {
+      question: "Two parallel tests use the same test customer, and balances sometimes don't match. What is the fix?",
+      options: [
+        { label: "Seed a fresh account per test with a unique id", description: "Test isolation: each test owns its data, so parallel runs can't interfere.", correct: true },
+        { label: "Run all E2E tests with one worker forever", description: "It hides the problem and makes the suite much slower." },
+        { label: "Add retries until it passes", description: "Retries hide a real data collision; the result is still untrustworthy." },
+      ],
+    },
+    {
+      question: "Mixed topic: where should the 'fee is 0.3%, rounded half-even' rule be tested?",
+      options: [
+        { label: "In fast unit tests of the fee code, with edge amounts", description: "Rules with many cases belong low in the pyramid; E2E keeps one happy path.", correct: true },
+        { label: "In an E2E test for every amount", description: "Slow, flaky and hard to debug for a pure calculation." },
+        { label: "Only in manual UAT", description: "Manual checks are not repeatable and don't run on every change." },
       ],
     },
   ]}
 />
+
+## Sources
+- [Playwright Docs: Best Practices](https://playwright.dev/docs/best-practices)
+- [Playwright Docs: Assertions (auto-retrying)](https://playwright.dev/docs/test-assertions)
+- [Playwright Docs: Auto-waiting (actionability)](https://playwright.dev/docs/actionability)
+- [Playwright Docs: Authentication (storageState)](https://playwright.dev/docs/auth)
+- [Playwright Docs: Test isolation](https://playwright.dev/docs/browser-contexts)
+- [Playwright Docs: Mock APIs](https://playwright.dev/docs/mock)
+- [software-engineering: Killing Flake in End-to-End Suites (author's notes)](https://github.com/limme-learning/software-engineering/blob/main/08-testing-strategies/03-end-to-end-testing-playwright-and-cypress.md)

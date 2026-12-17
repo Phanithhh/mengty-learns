@@ -1,144 +1,238 @@
 ---
 title: Linux Processes, Signals, and Exit Codes
-description: How PID 1, SIGTERM, graceful shutdown, SIGKILL, exit codes 137 and 143, exec in entrypoints, and tini/--init keep container shutdowns clean.
-updated: "2026-11-26"
-verified: "2026-11-26"
+description: How PID 1, SIGTERM, Spring Boot graceful shutdown, SIGKILL, exit codes 137 and 143, exec-form entrypoints and tini keep container shutdowns clean.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: explanation
 level: intermediate
-tags: [linux, signals, containers, kubernetes, shutdown]
+tags: [linux, signals, containers, kubernetes, shutdown, spring, interview]
 tested_with:
-  docker: "29.4.3"
+  docker: "29.10.1"
+  ubuntu: "24.04.5 (container: exit codes 143/137, PID 1 ignores SIGTERM without a handler)"
   kubernetes: "1.37 (docs)"
 cards:
-  - q: "Why does a shell wrapper (sh -c 'node server.js') as PID 1 break graceful container shutdown?"
-    a: "Most shells do not forward SIGTERM to child processes, so the app never starts draining and gets killed by SIGKILL after the timeout."
+  - q: "Who sends SIGTERM when a Pod or container stops?"
+    a: "Not 'Linux' by itself. kubelet asks the container runtime to stop the container, and the runtime sends SIGTERM to PID 1 (docker stop does the same). After the grace period it sends SIGKILL."
   - q: "What do container exit codes 143 and 137 mean?"
-    a: "143 (128 + 15) means terminated by SIGTERM; 137 (128 + 9) means killed by SIGKILL (either shutdown timeout or Linux OOM killer)."
-  - q: "What does exec in a shell entrypoint script (exec node server.js) do?"
-    a: "exec replaces the shell process with the application binary so the app becomes PID 1 and receives signals directly."
-  - q: "What problem does tini (or docker run --init) solve when running an app as PID 1?"
-    a: "It acts as a minimal init process at PID 1 that forwards signals to the child process and reaps orphaned zombie processes."
+    a: "143 (128 + 15) means terminated by SIGTERM; 137 (128 + 9) means killed by SIGKILL (grace period expired, or the OOM killer)."
+  - q: "Why does a shell-form ENTRYPOINT break graceful shutdown of a Java app?"
+    a: "sh becomes PID 1 and does not forward SIGTERM to java, so the JVM never shuts down cleanly and is killed with SIGKILL after the timeout."
+  - q: "What turns SIGTERM into a graceful shutdown in Spring Boot?"
+    a: "The JVM runs its shutdown hooks on SIGTERM; Spring Boot's hook closes the context, and graceful web-server shutdown (server.shutdown=graceful) lets in-flight requests finish within spring.lifecycle.timeout-per-shutdown-phase."
+  - q: "What problem does tini (or docker run --init) solve?"
+    a: "It runs as a tiny init at PID 1 that forwards signals to the child process and reaps orphaned zombie processes."
 related:
-  - foundations/networking-basics
-  - containers/dockerfile-best-practices
   - kubernetes/pods-deployments
+  - containers/dockerfile-best-practices
+  - kubernetes/probes
+  - foundations/observability
 sources:
   - title: "Linux man-pages: signal(7)"
     url: https://man7.org/linux/man-pages/man7/signal.7.html
-  - title: "Kubernetes Docs: Pod Lifecycle — Termination of Pods"
+  - title: "Linux man-pages: pid_namespaces(7) (signals to the namespace init)"
+    url: https://man7.org/linux/man-pages/man7/pid_namespaces.7.html
+  - title: "Kubernetes Docs: Pod Lifecycle, Termination of Pods"
     url: https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination
-  - title: "Docker Docs: Dockerfile reference — ENTRYPOINT"
+  - title: "Spring Boot 4.2 reference: Graceful Shutdown"
+    url: https://docs.spring.io/spring-boot/reference/web/graceful-shutdown.html
+  - title: "Docker Docs: Dockerfile reference, ENTRYPOINT"
     url: https://docs.docker.com/reference/dockerfile/#entrypoint
-  - title: "Docker Docs: Run containers — Init process"
+  - title: "Docker Docs: Run containers, Init process"
     url: https://docs.docker.com/engine/containers/run/#specify-an-init-process
 ---
 
 ## TL;DR
-Linux sends `SIGTERM` (`15`) to **PID 1** first, giving your app a grace window (30s default in Kubernetes) to drain requests before sending uncatchable `SIGKILL` (`9`, exit `137`). Use JSON-array `CMD`/`ENTRYPOINT` or `exec` so a shell doesn't swallow `SIGTERM`, and add `tini` (`--init`) if your app spawns child processes.
+To stop a container, the runtime (asked by kubelet or `docker stop`) sends `SIGTERM` to **PID 1**, waits a grace period (30 s by default in Kubernetes), then sends `SIGKILL`.
+Exit `143` = stopped by `SIGTERM`; exit `137` = killed by `SIGKILL`.
+Use an exec-form `ENTRYPOINT` so `java` is PID 1, and let Spring Boot's graceful shutdown finish in-flight requests.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Signal** | A kernel notification sent to a process, so that it can react to an event such as a stop request | signal(7) |
+| **`SIGTERM` (15)** | A signal that asks a process to end and that the process may catch, so that it can clean up first | signal(7) |
+| **`SIGKILL` (9)** | A signal that ends a process at once and can't be caught or ignored, so that a stuck process always stops | signal(7) |
+| **PID 1** | The first process in a PID namespace, which gets only the signals it has handlers for, so that the container's "init" is not killed by accident | pid_namespaces(7) |
+| **Grace period** | The time between `SIGTERM` and `SIGKILL` (`terminationGracePeriodSeconds`, default 30 s), so that the app can drain | Kubernetes Pod lifecycle |
+| **Graceful shutdown** | An app shutdown that stops new work and lets in-flight work finish, so that no request is cut in half | Spring Boot reference |
+
+Not the same as: **exit 137 vs OOMKilled**. Both are `SIGKILL`. Only `kubectl describe pod` (`Reason: OOMKilled`) tells you which.
+
+## Example first: a deploy that loses transfers
+MiniBank rolls out a new version. During the rollout a few customers see "transfer failed", but the money left their account. The old Pods exit with code **137** after exactly 30 seconds.
+
+What happened: the image used `ENTRYPOINT java -jar app.jar` (shell form). `sh` was PID 1, so `SIGTERM` never reached the JVM. After 30 seconds the runtime sent `SIGKILL` and cut requests mid-transfer. The fix is one line: exec form, so `java` is PID 1.
 
 ## Why it exists
-During a rolling deploy or scale-down, dropping active HTTP requests causes `502 Bad Gateway` errors for users. Graceful shutdown only works if the Linux kernel's `SIGTERM` actually reaches your application process and your code handles it before `SIGKILL` arrives.
+During a rolling deploy or scale-down, cutting active HTTP requests gives users `502` errors, or worse, half-done work. Graceful shutdown only works if `SIGTERM` reaches your process and your code handles it before `SIGKILL` arrives.
 
 ## Mental model
-In Linux, exit codes above `128` encode `128 + signal_number`:
-- **`SIGTERM` (signal `15`) → exit `143`** (`128 + 15`), unless your app catches `SIGTERM` and calls `process.exit(0)` (which exits `0`).
-- **`SIGKILL` (signal `9`) → exit `137`** (`128 + 9`). Cannot be caught or ignored; either the shutdown grace period expired or the kernel OOM killer terminated the process.
+Exit codes above `128` mean `128 + signal number`:
+- **`SIGTERM` (15) → exit `143`**, unless the app catches it and exits with its own code (for example `0`).
+- **`SIGKILL` (9) → exit `137`**. It can't be caught: the grace period ran out, or the OOM killer struck.
 
-PID 1 is special in Linux: the kernel ignores default signal dispositions for PID 1 unless the process explicitly installs a signal handler, and PID 1 is responsible for reaping orphaned child ("zombie") processes.
+Who sends the signal: **kubelet** tells the container runtime to stop the container; the runtime sends `SIGTERM` to PID 1, then `SIGKILL` after the grace period. `docker stop` does the same (default 10 s).
+
+PID 1 is special: a signal with no handler installed does nothing to it (we tested this: `sleep` as PID 1 survived `SIGTERM` and only `SIGKILL` stopped it). PID 1 must also reap orphaned ("zombie") children. The JVM installs a `SIGTERM` handler, so `java` as PID 1 is fine.
 
 ## ▶ Flow: watch it work
 <Flow
   id="linux-processes-signals"
   title="Kubernetes Graceful Shutdown Sequence (terminationGracePeriodSeconds)"
   nodes={[
-    { id: 'kubelet', label: 'kubelet', subtitle: 'Node agent', icon: 'gateway', category: 'edge', rank: 0, order: 0 },
-    { id: 'pid1', label: 'PID 1 App', subtitle: 'Node / Go binary', icon: 'pod', category: 'service', rank: 1, order: 0 },
-    { id: 'server', label: 'HTTP Server', subtitle: 'In-flight reqs', icon: 'service', category: 'concrete', rank: 2, order: 0 },
+    { id: 'kubelet', label: 'kubelet + runtime', subtitle: 'Node agent', icon: 'gateway', category: 'edge', rank: 0, order: 0 },
+    { id: 'pid1', label: 'PID 1 java', subtitle: 'Spring Boot JVM', icon: 'pod', category: 'service', rank: 1, order: 0 },
+    { id: 'server', label: 'Web server', subtitle: 'In-flight reqs', icon: 'service', category: 'concrete', rank: 2, order: 0 },
     { id: 'sigkill', label: 'SIGKILL (9)', subtitle: 'Timeout exit 137', icon: 'ci', category: 'external', rank: 1, order: 1 },
   ]}
   steps={[
-    { edge: 'kubelet->pid1', title: 'Send SIGTERM (15)', text: 'kubelet sends SIGTERM to PID 1 and starts the 30s terminationGracePeriodSeconds timer.', label: 'SIGTERM' },
-    { edge: 'pid1->server', title: 'Stop accepting new requests', text: 'Signal handler calls server.close() so new connections are refused while active ones finish.' },
-    { edge: 'server->pid1', title: 'In-flight requests drain', text: 'Active HTTP handlers finish and database connection pools close cleanly.', kind: 'response', label: 'Drained' },
-    { edge: 'pid1->kubelet', title: 'Process exits cleanly', text: 'PID 1 exits with code 0 (or 143) before the grace period expires.', kind: 'response', label: 'Exit 0' },
-    { edge: 'kubelet->sigkill', title: 'Grace period expires', text: 'If PID 1 ignored SIGTERM for 30s, kubelet sends uncatchable SIGKILL (exit 137).', kind: 'error', label: 'SIGKILL' },
+    { edge: 'kubelet->pid1', title: 'Send SIGTERM (15)', text: 'The runtime sends SIGTERM to PID 1 and the 30 s terminationGracePeriodSeconds timer starts.', label: 'SIGTERM' },
+    { edge: 'pid1->server', title: 'Stop accepting new requests', text: 'The JVM shutdown hook closes the Spring context; graceful shutdown stops new requests.' },
+    { edge: 'server->pid1', title: 'In-flight requests drain', text: 'Active requests finish and the connection pool closes cleanly.', kind: 'response', label: 'Drained' },
+    { edge: 'pid1->kubelet', title: 'Process exits', text: 'The JVM exits (143 after SIGTERM) before the grace period ends.', kind: 'response', label: 'Exit 143' },
+    { edge: 'kubelet->sigkill', title: 'Grace period expires', text: 'If PID 1 is still running after 30 s, the runtime sends SIGKILL (exit 137).', kind: 'error', label: 'SIGKILL' },
   ]}
 />
 
 ## Do it
 
-### 1. Avoid the shell-form `CMD` trap
-Use the **exec form** (`["node", "server.mjs"]`) in your `Dockerfile`, or `exec "$@"` in an entrypoint script, so the shell does not sit at PID 1 and swallow `SIGTERM`:
+### 1. Use the exec form
+Use the **exec form** (JSON array) so the shell does not sit at PID 1. This is MiniBank's real line (`labs/minibank/Dockerfile`):
 
 ```dockerfile
-# Good: node runs directly as PID 1
-CMD ["node", "server.mjs"]
+# Good: java runs directly as PID 1
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "org.springframework.boot.loader.launch.JarLauncher"]
 ```
+
+If you need an entrypoint script, end it with `exec`, which replaces the shell with the app:
 
 ```bash
 #!/bin/sh
-# Good: exec replaces the shell with the app binary (not run)
+# exec replaces the shell with the app binary (not run)
 set -eu
 exec "$@"
 ```
 
-### 2. Use `tini` / `--init` when spawning subprocesses
-Node.js or Python apps that fork worker processes do not reap zombie children if they run as PID 1. Wrap them with `tini` (or `docker run --init`):
+### 2. Turn SIGTERM into a graceful shutdown
+<Tabs items={['Spring Boot', 'Node.js']}>
+  <Tab value="Spring Boot">
+```yaml
+# application.yml (MiniBank sets server.shutdown explicitly)
+server:
+  shutdown: graceful            # stop new requests, finish in-flight ones
+spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 20s   # must be shorter than the Pod grace period
+```
+Spring Boot 4.2 enables graceful shutdown by default; `server.shutdown: immediate` turns it off. Keep `timeout-per-shutdown-phase` plus any `preStop` sleep under `terminationGracePeriodSeconds`.
+  </Tab>
+  <Tab value="Node.js">
+```js
+// Minimal graceful shutdown handler in Node.js (not run)
+process.on('SIGTERM', () => {
+  server.close(() => process.exit(0));
+});
+```
+  </Tab>
+</Tabs>
+
+### 3. Use `tini` / `--init` when you spawn child processes
+An app that forks workers and runs as PID 1 must reap zombie children. Wrap it with `tini` (or `docker run --init`):
 
 ```bash
 # Run with Docker's built-in tini init at PID 1 (not run)
-docker run --init --rm node:22-alpine3.21 node server.mjs
-```
-
-### 3. Handle `SIGTERM` in application code
-```javascript
-// Minimal graceful shutdown handler in Node.js (not run)
-process.on('SIGTERM', () => {
-  server.close(() => {
-    process.exit(0);
-  });
-});
+docker run --init --rm eclipse-temurin:25-jre-alpine java -version
 ```
 
 ## When you DON'T need this
-- **Static sites or serverless functions:** Static exports on a CDN or managed isolates (like Cloudflare Workers) handle request draining and process lifecycle in the platform—there is no PID 1 for you to manage.
-- **Short-lived CLI / batch containers:** A one-off build or lint container that exits on completion doesn't need HTTP connection draining (though `exec` still helps `Ctrl+C` work locally).
-- **Cost / complexity trade-off:** Using exec-form `CMD` and a 10-line `SIGTERM` handler is virtually free. Adding `tini` adds ~100 KB to an image and is only necessary if your container spawns child processes or your runtime doesn't handle PID 1 signal semantics.
+- **Static sites or serverless functions:** the platform handles request draining and process lifecycle; there is no PID 1 for you to manage.
+- **Short-lived CLI / batch containers:** a one-off job that exits on completion needs no HTTP draining (though `exec` still makes `Ctrl+C` work locally).
+- **Cost / complexity trade-off:** exec form and graceful shutdown are almost free. Add `tini` only if the container spawns child processes.
 
 ## Gotchas
-- **Shell-form `CMD node server.mjs`:** Docker wraps it in `/bin/sh -c "node server.mjs"`. `sh` becomes PID 1, ignores `SIGTERM`, and every `kubectl delete pod` hangs for 30 seconds before dying with `137`.
-- **Confusing OOMKilled with slow shutdown:** Both produce exit code `137` (`SIGKILL`). Always check `kubectl describe pod` (`Reason: OOMKilled` vs `Completed`/`Error`) rather than guessing from `137` alone.
-- **Kubernetes removes Pod from EndpointSlice in parallel with `SIGTERM`:** Traffic can still arrive for a few hundred milliseconds while `kube-proxy` updates rules; a short `preStop` sleep (`sleep 2`) prevents dropped requests during rolling updates.
+- **Shell-form `ENTRYPOINT java -jar app.jar`:** Docker wraps it in `/bin/sh -c`. `sh` becomes PID 1, doesn't forward `SIGTERM`, and every stop waits the full grace period, then dies with `137`.
+- **Confusing OOMKilled with slow shutdown:** both give `137`. Check `kubectl describe pod` (`Reason: OOMKilled`).
+- **Endpoints are removed in parallel with `SIGTERM`:** traffic can arrive for a moment after `SIGTERM`. A short `preStop` sleep (`sleep 5`) avoids dropped requests.
+- **Spring timeout longer than the Pod grace period:** the JVM is still draining when `SIGKILL` comes.
 
 ## Production checklist
-- [ ] `Dockerfile` uses JSON-array `CMD`/`ENTRYPOINT` (or `exec "$@"` in entrypoint scripts).
-- [ ] Application registers a `SIGTERM` handler that closes listeners and DB pools.
-- [ ] `terminationGracePeriodSeconds` is longer than your longest expected request or `preStop` hook.
-- [ ] Multi-process containers use `tini` or `--init` to reap zombie processes.
+- [ ] `Dockerfile` uses exec-form `ENTRYPOINT`/`CMD` (or `exec "$@"` in a script).
+- [ ] `server.shutdown: graceful` and a `timeout-per-shutdown-phase` shorter than the grace period.
+- [ ] `terminationGracePeriodSeconds` > `preStop` sleep + Spring shutdown timeout.
+- [ ] Multi-process containers use `tini` or `--init`.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"To stop a container, the runtime sends `SIGTERM` to PID 1, waits the grace period, 30 seconds by default in Kubernetes, then sends `SIGKILL`. Graceful shutdown uses that window to stop new requests and finish the ones in flight. In MiniBank the entrypoint is exec form so `java` is PID 1, and Spring Boot's graceful shutdown drains requests, so a rollout never cuts a transfer in half. The trade-off is slower rollouts: each Pod can take up to the grace period to stop, and a long job may still need its own checkpointing."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Linux kills the container." | "kubelet asks the runtime to stop it; the runtime sends `SIGTERM`, then `SIGKILL` after the grace period." |
+| "Exit 137 means it crashed." | "137 is `SIGKILL`: a timeout or the OOM killer. I check `describe pod` for `OOMKilled`." |
+| "Spring handles shutdown." | "Only if `SIGTERM` reaches the JVM: exec form, graceful shutdown, timeout under the grace period, plus a `preStop` sleep." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Why a `preStop` sleep? | Endpoint removal and `SIGTERM` happen in parallel; the sleep lets load balancers stop sending traffic first. |
+| What if a batch job needs 10 minutes? | Raise its grace period or make it resumable (checkpoints), so a kill only costs a retry. |
+| Why is `sleep` as PID 1 unkillable by `SIGTERM`? | PID 1 gets only signals it has a handler for; `sleep` installs none. |
+
+## Practice: solve it, then explain it
+
+**Problem.** MiniBank's statement service runs in Kubernetes with the default grace period. Its `application.yml` sets `spring.lifecycle.timeout-per-shutdown-phase: 60s`, and the Pod has a `preStop` sleep of 10 s. Its Dockerfile ends with `CMD ./start.sh`, and `start.sh` runs `java -jar app.jar` on its last line. Every rollout takes 30 s per Pod and some statement downloads break.
+
+1. Find the two bugs.
+2. Fix them.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Signal never arrives:** shell-form `CMD` plus no `exec` in `start.sh`, so `sh` is PID 1 and `java` never gets `SIGTERM`. The Pod waits 30 s and is killed with `SIGKILL` (exit 137).
+   **Timeouts don't fit:** 10 s `preStop` + 60 s Spring timeout is more than the 30 s grace period.
+2. Use `CMD ["./start.sh"]` and `exec java -jar app.jar` in the script (or call `java` directly in exec form). Set the Spring timeout to 15 s, or raise `terminationGracePeriodSeconds` to 90.
+
+**Say it:** "The JVM never saw `SIGTERM` because a shell was PID 1, so every Pod was killed after 30 seconds. And even with the signal fixed, 10 plus 60 seconds didn't fit into a 30-second grace period, so I made the numbers add up."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
     question: "Every deploy of your Pod takes 30 seconds per replica to terminate and exits with code 137. What is the most likely cause?",
     options: [
-      { label: "PID 1 is a shell or app ignoring SIGTERM, so kubelet sends SIGKILL after terminationGracePeriodSeconds", description: "Exit 137 is 128 + 9 (SIGKILL). Fix it by using exec-form CMD or exec \"$@\" and handling SIGTERM.", correct: true },
-      { label: "The container ran out of disk space", description: "Disk exhaustion does not send SIGKILL (signal 9) after 30 seconds." },
-      { label: "Exit code 137 means graceful shutdown succeeded", description: "Graceful shutdown exits with 0 (or 143 for default SIGTERM)." }
+      { label: "PID 1 is a shell or app ignoring SIGTERM, so the runtime sends SIGKILL after terminationGracePeriodSeconds", description: "Exit 137 is 128 + 9 (SIGKILL). Use an exec-form ENTRYPOINT or exec \"$@\" and handle SIGTERM.", correct: true },
+      { label: "The container ran out of disk space", description: "Disk exhaustion does not send SIGKILL after exactly 30 seconds." },
+      { label: "Exit code 137 means graceful shutdown succeeded", description: "A clean SIGTERM exit is 143 (or 0 if the app chooses it)." }
     ]
   },
   {
     question: "Why does exec \"$@\" at the end of a Docker entrypoint script fix signal handling?",
     options: [
-      { label: "It replaces the shell process with the target command so the app becomes PID 1", description: "With the app at PID 1, SIGTERM goes directly to your process instead of being swallowed by /bin/sh.", correct: true },
+      { label: "It replaces the shell process with the target command so the app becomes PID 1", description: "With the app at PID 1, SIGTERM goes straight to it instead of stopping at /bin/sh.", correct: true },
       { label: "It runs the command in the background and keeps the shell alive", description: "exec replaces the current process; it does not fork a background job." },
-      { label: "It increases terminationGracePeriodSeconds automatically", description: "terminationGracePeriodSeconds is a Kubernetes Pod spec setting, not controlled by exec." }
+      { label: "It increases terminationGracePeriodSeconds automatically", description: "That is a Pod spec setting; exec can't change it." }
+    ]
+  },
+  {
+    question: "A MiniBank Pod has a 30 s grace period, a 5 s preStop sleep and spring.lifecycle.timeout-per-shutdown-phase=20s. A request takes 40 s. What happens to it?",
+    options: [
+      { label: "Spring stops waiting after 20 s and the request is cut", description: "Graceful shutdown waits at most the phase timeout; 5 + 20 s fits the grace period, but the 40 s request does not fit the timeout.", correct: true },
+      { label: "It finishes, because graceful shutdown waits for every request", description: "Graceful shutdown is bounded by timeout-per-shutdown-phase." },
+      { label: "Kubernetes extends the grace period while requests are open", description: "The grace period is fixed; after it the runtime sends SIGKILL." }
     ]
   }
 ]} />
 
 ## Sources
 - [Linux man-pages: signal(7)](https://man7.org/linux/man-pages/man7/signal.7.html)
-- [Kubernetes Docs: Pod Lifecycle — Termination of Pods](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination)
-- [Docker Docs: Dockerfile reference — ENTRYPOINT](https://docs.docker.com/reference/dockerfile/#entrypoint)
-- [Docker Docs: Run containers — Init process](https://docs.docker.com/engine/containers/run/#specify-an-init-process)
+- [Linux man-pages: pid_namespaces(7)](https://man7.org/linux/man-pages/man7/pid_namespaces.7.html)
+- [Kubernetes Docs: Pod Lifecycle, Termination of Pods](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination)
+- [Spring Boot reference: Graceful Shutdown](https://docs.spring.io/spring-boot/reference/web/graceful-shutdown.html)
+- [Docker Docs: Dockerfile reference, ENTRYPOINT](https://docs.docker.com/reference/dockerfile/#entrypoint)
+- [Docker Docs: Run containers, Init process](https://docs.docker.com/engine/containers/run/#specify-an-init-process)

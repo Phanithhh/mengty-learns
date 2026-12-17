@@ -1,43 +1,51 @@
 ---
 title: "Functions and Modules That Read Well"
-description: Keep functions focused with shallow nesting, early returns, and narrow module boundaries.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Keep methods flat with guard clauses, replace flag arguments, and give each package a small public surface, with MiniBank Java examples.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: explanation
 level: beginner
-tags: [craft, functions, modules, guard-clauses, typescript]
+tags: [craft, functions, modules, guard-clauses, java]
 tested_with:
-  typescript: "5.x"
+  java: "25 (javac, compile only)"
+  spring-boot: "4.2.0 (compile only)"
 cards:
-  - q: "How do guard clauses improve function readability?"
-    a: "They handle invalid inputs or edge cases at the top and return early, leaving the main path unindented and easy to scan."
-  - q: "What is a 'deep module' according to John Ousterhout?"
-    a: "A module with a small, simple public interface that hides significant implementation complexity behind it."
-  - q: "Why should you avoid boolean flag parameters like save(user, true)?"
-    a: "At call sites, true has no visible meaning; separate functions or an options object make intent explicit."
-  - q: "When does extracting a tiny helper function hurt readability instead of helping?"
-    a: "When the helper adds indirection without hiding complexity, forcing readers to jump around for a one-line expression."
+  - q: "How do guard clauses make a method easier to read?"
+    a: "They handle bad input and edge cases at the top and return early, so the main path stays flat and unindented."
+  - q: "What is a 'deep module' in Ousterhout's terms?"
+    a: "A module with a small, simple interface that hides a lot of work behind it."
+  - q: "Why avoid a boolean flag argument like transfer(cmd, true)?"
+    a: "At the call site, true has no visible meaning. Fowler's Remove Flag Argument splits it into two clearly named methods."
+  - q: "How does Java help you keep a package's surface small?"
+    a: "Make only the interface public and keep the implementation class package-private, so other packages can't depend on it."
 related:
   - craft/naming-things
   - craft/refactoring-safely
   - design/solid
+  - spring/dependency-injection
 sources:
+  - title: "Refactoring catalog (Fowler): Replace Nested Conditional with Guard Clauses"
+    url: https://refactoring.com/catalog/replaceNestedConditionalWithGuardClauses.html
+  - title: "Refactoring catalog (Fowler): Remove Flag Argument"
+    url: https://refactoring.com/catalog/removeFlagArgument.html
+  - title: "Java Language Specification SE 25, §6.6: Access Control"
+    url: https://docs.oracle.com/javase/specs/jls/se25/html/jls-6.html#jls-6.6
   - title: "A Philosophy of Software Design (John Ousterhout, Ch. 4: Modules Should Be Deep)"
     url: https://web.stanford.edu/~ouster/cgi-bin/book.php
-  - title: "Refactoring (Martin Fowler: Replace Nested Conditional with Guard Clauses)"
-    url: https://refactoring.com/catalog/replaceNestedConditionalWithGuardClauses.html
 ---
 
 ## TL;DR
 
-Functions read well when edge cases exit early at the top and the main path stays flat. Modules read well when they expose a small, clear surface and keep internal details private.
+A method reads well when edge cases exit early and the main path stays flat.
+A flag argument (`true`) hides meaning; split it into two named methods.
+A package reads well when it shows a small public interface and hides the rest.
 
 <YouWillLearn
   items={[
-    "Flatten nested if-else trees using early returns (guard clauses)",
-    "Replace mysterious boolean flags with explicit options or separate functions",
-    "Design deep modules with narrow public exports",
+    "Flatten nested if-else trees with guard clauses",
+    "Replace mystery boolean flags with named methods",
+    "Keep a package's public surface small with Java access modifiers",
   ]}
 />
 
@@ -58,75 +66,147 @@ Functions read well when edge cases exit early at the top and the main path stay
   ]}
 />
 
-## Why it matters
-
-Deeply nested `if` blocks force readers to hold three or four active conditions in working memory before reaching the actual work.
-
-Similarly, modules that export dozens of tiny helpers leak their internal structure, making any refactor break callers across the codebase.
-
 ## Before and after: guard clauses
 
-Here is a payout calculation with nested conditionals. The reader has to trace every `else` branch to know what happens for an active account.
+How much can a customer withdraw? To learn what happens for a normal active account, the reader must trace every `else`.
 
-```typescript
-// Before: arrow-shaped nesting hides the normal case
-function calculatePayout(account: { isActive: boolean; balanceCents: number; isFrozen: boolean }): number {
-  if (account.isActive) {
-    if (!account.isFrozen) {
-      if (account.balanceCents > 0) {
-        return account.balanceCents;
-      } else {
-        return 0;
-      }
-    } else {
-      return 0;
+```java
+// ❌ arrow-shaped nesting hides the normal case
+import java.math.BigDecimal;
+
+record Account(boolean isActive, boolean isFrozen, BigDecimal balance) {}
+
+class WithdrawalRules {
+    BigDecimal withdrawable(Account account) {
+        if (account.isActive()) {
+            if (!account.isFrozen()) {
+                if (account.balance().signum() > 0) {
+                    return account.balance();
+                } else {
+                    return BigDecimal.ZERO;
+                }
+            } else {
+                return BigDecimal.ZERO;
+            }
+        } else {
+            return BigDecimal.ZERO;
+        }
     }
-  } else {
-    return 0;
-  }
 }
 ```
 
-```typescript
-// After: guard clauses handle edge cases first, leaving the main return flat
-function calculatePayout(account: { isActive: boolean; balanceCents: number; isFrozen: boolean }): number {
-  if (!account.isActive || account.isFrozen) {
-    return 0;
-  }
-  if (account.balanceCents <= 0) {
-    return 0;
-  }
-  return account.balanceCents;
+Guard clauses (Fowler's *Replace Nested Conditional with Guard Clauses*) put each special case at the top. The last line is the normal case.
+
+```java
+import java.math.BigDecimal;
+
+record CustomerAccount(boolean isActive, boolean isFrozen, BigDecimal balance) {}
+
+class WithdrawalPolicy {
+    BigDecimal withdrawable(CustomerAccount account) {
+        if (!account.isActive() || account.isFrozen()) {
+            return BigDecimal.ZERO;
+        }
+        if (account.balance().signum() <= 0) {
+            return BigDecimal.ZERO;
+        }
+        return account.balance();
+    }
 }
 ```
 
-## Keep module interfaces small
+## Why it matters
 
-A module should hide complexity behind a narrow public API:
+Deep nesting makes the reader hold three or four conditions in mind before reaching the real work. A package that shows every helper as `public` lets other teams depend on its insides, so any later change breaks them.
 
-- **Export only what callers need:** Keep parsing helpers, retry constants, and internal types unexported.
-- **Avoid boolean flags in parameters:** `formatDate(date, true)` forces readers to check the signature. Use `formatDateIso(date)` and `formatDateShort(date)`, or an options object `{ format: 'iso' }`.
-- **Keep pure logic separate from I/O:** Parsing, validation, and pricing rules are trivial to unit-test when they do not call `fetch` or read the database directly.
+## Remove the flag argument
+
+`transferService.transfer(cmd, true)` says nothing. Is `true` "skip limits"? "step-up done"? Give each meaning its own method:
+
+```java
+import java.math.BigDecimal;
+
+record TransferCommand(String fromAccountNo, String toAccountNo, BigDecimal amount) {}
+
+class TransferService {
+    void transfer(TransferCommand command) {
+        move(command, false);
+    }
+
+    void transferAfterStepUp(TransferCommand command) {
+        move(command, true);
+    }
+
+    private void move(TransferCommand command, boolean isStepUpDone) {
+        // limits, locks and ledger entries live here
+    }
+}
+```
+
+The flag still exists, but only inside the class, where its meaning is one line away.
+
+## Keep the package surface small
+
+Java's access modifiers (JLS §6.6) are your module boundary. Make the interface `public`; leave the implementation package-private.
+
+| What | Visibility | Why |
+|---|---|---|
+| `TransferApi` interface | `public` | The contract other packages call |
+| `DefaultTransferApi` class | package-private | Callers can't depend on its insides |
+| Helpers, constants, row mappers | `private` or package-private | Free to change without breaking anyone |
+| Pure rules (fees, limits) | Separate class, no I/O | Unit-testable without a database |
+
+MiniBank is small, so its `transfer` classes are still `public`. In a larger codebase this table is the first boundary to tighten.
 
 ## Gotchas
 
-- **Over-splitting into micro-functions:** Breaking a 15-line function into five 3-line private helpers often makes the code harder to follow because readers must jump between definitions. Extract a helper only when it has a clear standalone job or removes real duplication.
-- **Barrel files (`index.ts`) re-exporting everything:** Re-exporting internal helpers makes circular imports more likely and hides which symbols are actually public.
-- **Mutating input arguments:** Changing fields on an object passed into a helper surprises callers. Return a new object or value instead.
+- **Too many tiny methods.** Splitting a 15-line method into five 3-line helpers can make readers jump around. Extract only when the helper has its own job or removes real duplication.
+- **Everything `public` by IDE default.** New classes often start `public`. Ask "who outside this package needs it?" before you keep it.
+- **Changing an argument.** Mutating a `List` passed in surprises the caller. Return a new value, or use records and `List.copyOf`.
 
-## Production checklist
+## Say it in an interview
 
-- [ ] Guard clauses handle invalid states at the top of the function.
-- [ ] Nesting stays at two levels or fewer in business logic.
-- [ ] No mystery boolean arguments at call sites; use named options or distinct functions.
-- [ ] Module exports only its public contract; internal helpers remain private.
+<Callout title="Say it in an interview (30 seconds)">
+"I keep methods flat: guard clauses handle the special cases at the top, so the last line is the normal case. That cuts what a reader must hold in their head. In MiniBank the withdrawal rule went from three nested `if`s to two guards and a return, and `transfer(cmd, true)` became `transferAfterStepUp(cmd)`. For modules, only the interface is public and the implementation is package-private. The trade-off is over-splitting: I extract a method only when it has a clear job of its own."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Methods should be short." | "A method should do one thing at one level of detail. Length follows from that." |
+| "I make classes public so they're easy to use." | "Public is a promise. I expose an interface and keep the implementation package-private." |
+| "Booleans are fine as parameters." | "A flag at a call site is unreadable; I split it into two named methods." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Isn't a single return point cleaner? | Not in Java today; early returns usually reduce nesting more than one exit helps. |
+| How do Java modules (JPMS) relate? | `module-info.java` exports packages, a coarser boundary on top of access modifiers. |
+| What makes a module "deep"? | A small interface that hides a lot of work, like `transfer(command)` hiding locks, ledger and outbox. |
+
+## Practice: solve it, then explain it
+
+**Problem.** `statement(accountNo, true, false)` builds a monthly statement. The first flag adds pending transactions; the second emails it instead of returning a PDF. The method is 120 lines with four nesting levels. What do you change first, and in what order?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Add characterization tests** for the four flag combinations you actually use (see [refactoring safely](/docs/craft/refactoring-safely)).
+2. **Remove the email flag.** Building and sending are two jobs: `buildStatement(...)` returns the PDF; a separate `StatementMailer` sends it.
+3. **Replace the pending flag** with a parameter object or two names: `statementWithPending` and `statement`.
+4. **Flatten** with guard clauses (closed account, no transactions).
+5. Make the PDF builder package-private behind a small public interface.
+
+**Say it:** "Two booleans means four behaviours behind one name. I pin them with tests, split building from sending, then flatten. Each step is a separate commit."
+
+</details>
 
 <KeyTakeaways
   items={[
-    "Return early on invalid or edge-case inputs so the happy path stays unindented.",
-    "Aim for deep modules: simple public functions hiding complex internal work.",
-    "Replace boolean flag arguments with explicit options or separate functions.",
-    "Only extract a helper when it simplifies the caller or eliminates real duplication.",
+    "Return early on edge cases so the main path stays unindented.",
+    "Replace boolean flag arguments with clearly named methods.",
+    "Expose a public interface; keep the implementation package-private.",
+    "Extract a helper only when it has a job of its own.",
   ]}
 />
 
@@ -134,19 +214,35 @@ A module should hide complexity behind a narrow public API:
 
 <Quiz questions={[
   {
-    question: "What is the main benefit of placing guard clauses at the top of a function?",
+    question: "What is the main benefit of guard clauses at the top of a method?",
     options: [
-      { label: "It keeps the main logic flat and reduces mental load", description: "Readers do not need to track nested else branches.", correct: true },
-      { label: "It makes the compiled JavaScript file smaller", description: "Readability, not bundle size, is the goal." },
-      { label: "It is required by TypeScript strict mode", description: "TypeScript allows nested blocks; guard clauses are a readability pattern." }
+      { label: "The main logic stays flat, so there is less to hold in mind", description: "Readers don't track nested else branches.", correct: true },
+      { label: "The JVM runs early returns faster", description: "The goal is readability, not speed." },
+      { label: "The Java compiler requires them", description: "Nested blocks compile fine; this is a readability pattern." }
     ]
   },
   {
-    question: "Which call site is easiest to understand without opening the function definition?",
+    question: "Which call is easiest to understand without opening the method?",
     options: [
-      { label: "exportUsers({ includeArchived: false })", description: "The option name states what the boolean controls.", correct: true },
-      { label: "exportUsers(false)", description: "The reader cannot tell what false means." },
-      { label: "exportUsers(0)", description: "Numeric flags are even less clear than booleans." }
+      { label: "exporter.exportIncludingArchived()", description: "The name says what changes.", correct: true },
+      { label: "exporter.export(false)", description: "The reader can't tell what false means." },
+      { label: "exporter.export(0)", description: "A numeric flag is even less clear." }
+    ]
+  },
+  {
+    question: "Another package calls DefaultTransferApi directly instead of the TransferApi interface. What is the best fix?",
+    options: [
+      { label: "Make DefaultTransferApi package-private so only the interface is reachable", description: "The compiler then enforces the boundary.", correct: true },
+      { label: "Add a comment asking people not to use it", description: "Comments don't stop a compile." },
+      { label: "Make every method in it static", description: "That removes the seam for tests and still exposes it." }
+    ]
+  },
+  {
+    question: "You split a method and can't name one of the parts. What does that suggest? (naming things)",
+    options: [
+      { label: "The split doesn't follow a real job; try a different cut", description: "A good extract usually has an obvious name.", correct: true },
+      { label: "Name it helper1()", description: "A meaningless name moves the problem to every reader." },
+      { label: "Names don't matter for private methods", description: "Private methods are read as often as public ones by the next maintainer." }
     ]
   }
 ]} />

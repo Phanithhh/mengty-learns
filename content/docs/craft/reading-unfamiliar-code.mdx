@@ -1,43 +1,51 @@
 ---
 title: "Reading Unfamiliar Code"
-description: Navigate an unfamiliar codebase systematically by starting at entry points, tracing data flow, and testing your mental model with small experiments.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Find your way in a new Spring Boot codebase. Start at entry points, trace one request, read the tests, check Git history and prove your model with a probe test.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: intermediate
-tags: [craft, code-reading, onboarding, debugging]
+tags: [craft, code-reading, onboarding, java, spring]
 tested_with:
-  git: "2.x"
+  java: "25 (javac, compile only)"
+  junit: "Jupiter, from spring-boot-starter-test 4.2.0 (compile only)"
 cards:
-  - q: "Where should you start when reading an unfamiliar codebase?"
-    a: "Start at the entry points (routes, CLI commands, job handlers, or package.json scripts) rather than reading files alphabetically."
-  - q: "How do tests help when exploring an unfamiliar module?"
-    a: "Unit and integration tests show concrete inputs, expected outputs, and mocked dependencies without requiring you to guess."
-  - q: "What is the value of drawing a quick call-path map while reading code?"
-    a: "Writing down the 4–6 hops from input to database keeps you from getting lost in helper files."
-  - q: "How can git log help explain confusing code?"
-    a: "git log -S or git blame reveals the commit message and PR context explaining why a non-obvious line was added."
+  - q: "Where do you start reading a new Spring Boot service?"
+    a: "At the entry points: @RestController methods, @Scheduled jobs, message listeners, then the build file and application.yml. Not at utils."
+  - q: "How do tests help when you explore a module?"
+    a: "They show real inputs, expected outputs and which dependencies are faked, without guessing."
+  - q: "Which Git commands explain why an odd line exists?"
+    a: "git blame -L on the lines, and git log -S \"text\" to find the commit that added or removed it, then read its message and PR."
+  - q: "What is a probe test?"
+    a: "A throwaway test that checks your guess about the code. If it fails, your mental model was wrong, and you learned that in seconds."
 related:
   - craft/debugging-method
-  - craft/comments-that-earn-their-place
+  - craft/refactoring-safely
+  - spring/request-lifecycle
   - foundations/git-cheatsheet
 sources:
-  - title: "Google Engineering Practices: Understanding Code"
-    url: https://google.github.io/eng-practices/
-  - title: "Git Documentation: git-log and git-blame"
+  - title: "Git documentation: git-log (-S, -L)"
     url: https://git-scm.com/docs/git-log
+  - title: "Git documentation: git-blame"
+    url: https://git-scm.com/docs/git-blame
+  - title: "Spring Boot reference: Structuring Your Code"
+    url: https://docs.spring.io/spring-boot/reference/using/structuring-your-code.html
+  - title: "Martin Fowler: Legacy Seam (Feathers' ideas on getting legacy code under test)"
+    url: https://martinfowler.com/bliki/LegacySeam.html
 ---
 
 ## TL;DR
 
-Do not read an unfamiliar repository top-to-bottom like a novel. Start from a concrete entry point or test, trace one request end to end, and use `git log` to recover the *why* behind surprising lines.
+Don't read a repository top to bottom. Start at an entry point, trace **one** request to the database, and read its tests.
+Use `git blame` and `git log -S` to learn *why* an odd line exists.
+Check every guess with a small probe test.
 
 <YouWillLearn
   items={[
-    "Locate the real entry points and boundaries of a repository quickly",
-    "Trace one request path from input to storage instead of reading every file",
-    "Use tests and git history to verify your mental model",
+    "Find the real entry points of a Spring Boot service quickly",
+    "Trace one request from controller to database",
+    "Use tests, Git history and probe tests to check your mental model",
   ]}
 />
 
@@ -46,8 +54,8 @@ Do not read an unfamiliar repository top-to-bottom like a novel. Start from a co
   title="Four-step code reading pass"
   caption="Anchor on entry points and tests before diving into helper files."
   nodes={[
-    { id: "map", label: "Scan manifest", subtitle: "package.json / tree", category: "client" },
-    { id: "entry", label: "Find entry point", subtitle: "Route / CLI / job", category: "edge" },
+    { id: "map", label: "Scan build files", subtitle: "pom.xml / yml", category: "client" },
+    { id: "entry", label: "Find entry point", subtitle: "Controller / job", category: "edge" },
     { id: "trace", label: "Trace one path", subtitle: "Input -> DB -> out", category: "service" },
     { id: "verify", label: "Run a test", subtitle: "Confirm model", category: "data" },
   ]}
@@ -58,64 +66,110 @@ Do not read an unfamiliar repository top-to-bottom like a novel. Start from a co
   ]}
 />
 
-## Why it matters
+## Before and after: a bug report on your second day
 
-New teammates often spend days opening random utility folders and losing context. Focused reading lets you make a safe first change in hours instead of weeks.
+"Transfers of exactly the daily limit are refused." You've never seen MiniBank.
 
-## Before and after: aimless browsing vs targeted tracing
-
-Compare how an engineer investigates a failing checkout discount:
-
-- **Before (aimless):** Open `src/utils/`, read 15 helper files, lose track of which `calculateDiscount` is actually called in production.
+- **Before (aimless):** Open `util/`, read fifteen helpers, find two methods named `checkLimit`, and still don't know which one runs.
 - **After (targeted):**
-  1. Search for the API route (`POST /api/checkout`).
-  2. Jump to the handler and follow only the functions it calls.
-  3. Open `checkout.test.ts` to see the exact payload shape and edge cases.
-  4. Run `git log -n 5 -p -- src/checkout/discount.ts` to see recent rule changes.
+  1. Find the entry point: search for `@PostMapping` → `TransferController`.
+  2. Follow only what it calls: `TransferController` → `TransferUseCase` → `TransferService`.
+  3. Open `TransferServiceTest` to see real inputs and the limit cases already covered.
+  4. Ask history: `git log -S "dailyLimit" --oneline -- labs/minibank/src` finds the commit that changed the rule.
+  5. Write a probe test for "amount equals limit" and watch it fail. Now you have a reproduction.
 
 ## A 20-minute orientation routine
 
-| Step | What to inspect | What you learn |
+| Step | Look at | You learn |
 |---|---|---|
-| 1. Manifest & scripts | `package.json`, `Makefile`, `README.md` | How to build, test, and lint locally |
-| 2. Directory layout | Top-level `app/`, `src/`, `lib/` | Where routes, domain logic, and I/O live |
-| 3. Entry points | HTTP routes, workers, CLI commands | Where external inputs enter the system |
-| 4. One vertical slice | Follow one request from handler to DB | Naming conventions, error style, and types |
-| 5. Tests & history | `*.test.ts` and `git log -S` | Real invariants and why weird lines exist |
+| 1. Build and config | `pom.xml` or `build.gradle`, `application.yml`, README | Java and Spring versions, how to build and test, which profiles exist |
+| 2. Package layout | `src/main/java/...` | Feature packages (`transfer`, `account`) or layers (`controller`, `service`) |
+| 3. Entry points | `@RestController`, `@Scheduled`, `@KafkaListener`, `main` | Where outside input enters |
+| 4. One vertical slice | One endpoint from controller to SQL | Naming, error style, transaction boundaries |
+| 5. Tests and history | `src/test/java`, `git log`, `git blame` | Real invariants and why odd lines exist |
 
-## Verify your mental model with scratch probes
+## Prove your model with a probe test
 
-Reading passively creates an illusion of understanding. Confirm your hypothesis with a fast local check:
+Reading gives a feeling of understanding. A probe test gives proof. Say the code compares money with `equals` and you think it's fine:
 
-```typescript
-// Temporary probe in a local unit test (delete before committing)
-it('applies loyalty discount before tax', () => {
-  const total = calculateOrderTotalCents([{ priceCents: 1000, qty: 1 }], 'SAVE10');
-  expect(total).toBe(972);
-});
+```java
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.math.BigDecimal;
+import org.junit.jupiter.api.Test;
+
+class BigDecimalProbeTest {
+    @Test
+    void equalsAlsoComparesScale() {
+        assertThat(new BigDecimal("10.0").equals(new BigDecimal("10.00"))).isFalse();
+        assertThat(new BigDecimal("10.0").compareTo(new BigDecimal("10.00"))).isZero();
+    }
+}
 ```
 
-If the test passes, your understanding matches the code. If it fails, you just found a gap in your mental model in 10 seconds.
+Your guess was wrong: `equals` also compares scale. Ten seconds, and you've found the likely bug class (see [money with BigDecimal](/docs/java/money-with-bigdecimal)). Delete the probe, or keep it as a real test if it documents a trap.
+
+## Git commands that explain code
+
+```bash
+git log --oneline -n 20 -- src/main/java/dev/minibank/transfer   # recent changes in one package
+git blame -L 40,60 TransferService.java                          # who changed these lines, in which commit
+git log -S "lockAllInIdOrder" --oneline                          # commits that added or removed this text
+git log -L :transfer:TransferService.java                        # history of one method
+```
+
+Then read the commit message and its PR. A strange `if` often exists because of a past incident.
 
 ## Gotchas
 
-- **Reading `node_modules` or generated build output first:** Filter searches to `src/` or `app/` so generated bundles do not pollute results.
-- **Assuming dead code is active:** Search for callers (`rg` or IDE "Find All References") before spending 30 minutes studying an unused helper.
-- **Skipping `git log`:** A strange `if` check often exists because of a past incident; checking the commit message saves you from repeating that outage.
+- **Searching generated code.** Exclude `target/` and `build/` from searches.
+- **Studying dead code.** Use the IDE's "Find Usages" before you spend 30 minutes on a method nobody calls.
+- **Missing the framework.** In Spring, behaviour also hides in annotations (`@Transactional`, `@PreAuthorize`) and config. Read them as code.
+- **Changing code to learn it.** Probe with tests and a debugger, not edits on the main branch.
 
-## Production checklist
+## Say it in an interview
 
-- [ ] Local test suite runs and passes before reading deep internals.
-- [ ] Entry points and config files are mapped before helper modules.
-- [ ] Callers are verified with "Find All References" before trusting a function.
-- [ ] Temporary scratch probes or `console.log`s are removed before committing.
+<Callout title="Say it in an interview (30 seconds)">
+"In a new codebase I don't read top to bottom. I find an entry point, a controller or a job, and trace one request to the database, reading its tests on the way. When I see an odd line I use `git blame` and `git log -S` to find the commit and the reason. Then I check my guesses with small probe tests. On a codebase like MiniBank, that takes me from a bug report to a failing test without reading every file. The trade-off: I see one slice deeply, not the whole system, so I add slices as I go."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I read the code until I understand it." | "I trace one slice, read its tests and prove my guesses with probe tests." |
+| "I ask a senior to explain everything." | "I do the 20-minute pass first, then ask specific questions, like 'why is this lock in id order?'" |
+| "I check the README." | "README, then the build file and config, because they say what really runs." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do you find what runs on a schedule? | Search for `@Scheduled` and listener annotations, and check the job config. |
+| No tests at all? | Write characterization tests around the slice you must change (see [refactoring safely](/docs/craft/refactoring-safely)). |
+| How do you share what you learn? | A short note or diagram of the slice in the repo docs, so the next person starts faster. |
+
+## Practice: solve it, then explain it
+
+**Problem.** On day one you get: "Some outbox events are sent twice." You know nothing about the code. Write your first five actions, in order.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Build and run the tests (`mvn verify`) so you know the baseline is green.
+2. Find the entry point of sending: search for `@Scheduled` → `BackgroundJobs` → `OutboxRelay`.
+3. Trace one event: who writes the outbox row (inside the business transaction?) and how the relay marks it sent.
+4. Read `JobsTest` for existing cases, and `git log -S "sent" -- .../outbox` for recent changes.
+5. Write a probe test: relay sends, then fails before marking sent. Does the event go out again? If yes, that is at-least-once delivery, and the receiver needs idempotency.
+
+**Say it:** "I start from the scheduled entry point, trace one event, read its tests and history, then prove my theory with a test before I touch the code."
+
+</details>
 
 <KeyTakeaways
   items={[
-    "Start at entry points (routes, jobs, CLI) and trace one vertical slice at a time.",
-    "Read tests early—they show real inputs, outputs, and dependencies.",
-    "Use git log and git blame to understand why unusual code exists.",
-    "Test your mental model with a quick unit test instead of guessing.",
+    "Start at entry points and trace one vertical slice.",
+    "Read tests early: they show real inputs and outputs.",
+    "Use git blame and git log -S to learn why odd code exists.",
+    "Prove your mental model with a probe test.",
   ]}
 />
 
@@ -123,19 +177,27 @@ If the test passes, your understanding matches the code. If it fails, you just f
 
 <Quiz questions={[
   {
-    question: "What is the fastest way to understand how a feature works in an unfamiliar repo?",
+    question: "What is the fastest way to understand one feature in an unfamiliar Spring Boot repo?",
     options: [
-      { label: "Start at its entry point (route or command) and trace one request path to the tests", description: "Tracing a vertical slice keeps context focused.", correct: true },
-      { label: "Read every file in src/utils alphabetically", description: "Utility files lack context without knowing who calls them." },
-      { label: "Rewrite the README first", description: "You cannot document a system before tracing how it runs." }
+      { label: "Start at its @RestController method and trace one request to the database and its tests", description: "A vertical slice keeps context focused.", correct: true },
+      { label: "Read every file in util/ alphabetically", description: "Helpers mean little until you know who calls them." },
+      { label: "Rewrite the README first", description: "You can't document what you haven't traced." }
     ]
   },
   {
-    question: "You find a puzzling special-case check in a legacy file. Which command helps uncover why it was written?",
+    question: "You find a puzzling special case in TransferService. Which command best explains why it was added?",
     options: [
-      { label: "git log -p -n 3 -- <file> or git blame", description: "Commit history often links to the bug or ticket that required the check.", correct: true },
-      { label: "git status", description: "git status only shows uncommitted working-tree changes." },
-      { label: "pnpm build", description: "Building compiles the code but does not explain historical intent." }
+      { label: "git blame -L on the lines, then read that commit and its PR", description: "History often links to the incident or ticket.", correct: true },
+      { label: "git status", description: "Shows only your uncommitted changes." },
+      { label: "./mvnw package", description: "Builds the code; explains nothing about intent." }
+    ]
+  },
+  {
+    question: "Your probe test of 'transfer equal to the limit is allowed' fails. What have you learned? (debugging method)",
+    options: [
+      { label: "You have a reliable reproduction of the bug", description: "That is step 1 of the debugging loop.", correct: true },
+      { label: "The test framework is broken", description: "Check your own guess before blaming the tool." },
+      { label: "Nothing until you deploy it", description: "A failing local test is already evidence." }
     ]
   }
 ]} />

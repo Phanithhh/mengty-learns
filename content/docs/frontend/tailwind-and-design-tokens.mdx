@@ -1,31 +1,31 @@
 ---
-title: "Tailwind and Design Tokens: Name Roles, Not Colours"
-description: Put the palette in one @theme block, expose semantic utilities such as bg-primary and rounded-card, and let a theme switch swap variables instead of editing components.
-updated: "2026-11-27"
-verified: "2026-11-27"
+title: "Tailwind and design tokens: name roles, not colours"
+description: Keep the palette in one @theme block, give components role names like bg-primary, swap themes with CSS variables, and test contrast in CI.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: intermediate
-tags: [tailwindcss, design-tokens, css, theming, accessibility, design-systems]
+tags: [tailwindcss, design-tokens, css, theming, accessibility, interview]
 tested_with:
-  tailwindcss: "4.3.5"
-  next: "16.4.6"
+  typescript: "7.0.2"
+  node: "24.24.0"
 cards:
   - q: "What is the difference between a primitive and a semantic token?"
-    a: "A primitive names a value (`jade-600`); a semantic token names a job (`--color-primary`). Components use the job, so re-theming means changing one mapping."
-  - q: "Why `@theme inline` for colours that come from CSS variables?"
-    a: "`inline` makes the generated utility reference `var(--primary)` directly, so a `.dark` override on the variable changes every use without regenerating classes."
-  - q: "What does the Token Rule forbid?"
-    a: "Hex values and arbitrary colour classes in components and MDX. Colour changes happen in the token file, followed by a contrast check."
+    a: "A primitive names a value (green-700). A semantic token names a job (primary). Components use the job, so a re-theme changes one mapping."
+  - q: "Why use @theme inline for colours that come from CSS variables?"
+    a: "The utility then points at var(--primary) itself, so a .dark override changes every use without new classes."
+  - q: "What does the token rule forbid in components?"
+    a: "Hex values and arbitrary colour classes like bg-[#1E7A5F]. Colour changes happen in the token file, followed by a contrast check."
   - q: "How do you prove both themes pass contrast?"
-    a: "A script computes WCAG relative luminance for each foreground/background pair, composites translucent fills, and exits non-zero below the minimum."
-  - q: "Why not use `dark:` on every component?"
-    a: "It scatters theme knowledge across the codebase and doubles the places to fix. Prefer variables that swap under one theme scope."
+    a: "A script computes the WCAG contrast ratio of each text/background pair in both themes and fails the build below 4.5:1."
+  - q: "Why not write dark: on every component?"
+    a: "It spreads theme knowledge across files. Swap variables under one .dark scope instead."
 related:
-  - frontend/react-component-architecture
+  - frontend/engineer-designer-handoff
   - frontend/accessibility-wcag-basics
   - frontend/responsive-mobile-first
-  - frontend/engineer-designer-handoff
+  - frontend/react-component-architecture
 sources:
   - title: "Tailwind CSS v4: Theme variables"
     url: https://tailwindcss.com/docs/theme
@@ -33,44 +33,49 @@ sources:
     url: https://tailwindcss.com/docs/dark-mode
   - title: "MDN: Using CSS custom properties"
     url: https://developer.mozilla.org/en-US/docs/Web/CSS/Using_CSS_custom_properties
-  - title: "WCAG 2.2: 1.4.3 Contrast (Minimum)"
+  - title: "W3C: Understanding 1.4.3 Contrast (Minimum)"
     url: https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html
-  - title: "software-engineering: Tailwind and design tokens (author's notes)"
-    url: https://github.com/limme-learning/software-engineering/blob/main/07-frontend-best-practices/09-tailwind-and-design-tokens.md
+  - title: "W3C: WCAG 2.2 definition of relative luminance"
+    url: https://www.w3.org/TR/WCAG22/#dfn-relative-luminance
 ---
 
 ## TL;DR
+Three layers: **primitives** (raw palette), **semantic tokens** (a job: `primary`, `muted`), and **utilities** components use (`bg-primary`).
+In Tailwind 4 (4.3 on npm, December 2026) the `@theme` block in CSS is the source; `@theme inline` keeps colours pointing at variables, so `.dark` swaps them.
+Contrast is a test: compute it for every pair in both themes and fail the build below 4.5:1.
 
-- **Three layers:** a primitive palette, semantic tokens that name a job (`primary`, `muted`, `destructive`), and utilities that components consume (`bg-primary`, `text-muted-foreground`, `rounded-card`).
-- **One theme block:** `@theme` in Tailwind v4 generates utilities from CSS variables. `@theme inline` keeps colour utilities pointed at `var(--primary)` so a `.dark` scope swaps values without touching components.
-- **Contrast is a test, not an opinion:** measure every foreground/background pair in both themes and fail the build below 4.5:1 for text.
+## Key terms
 
-## Why it exists
-
-A design system without tokens is a screenshot. The first sprint ships `bg-[#1E7A5F]` and `text-[#6B7280]` in eleven files. Then marketing asks for a warmer green, dark mode arrives, and someone changes nine of the eleven. The two leftovers are invisible in review and obvious to a user on the settings page. Tokens fix the shape of the problem: a component asks for the *role* ("primary surface", "muted text") and the theme decides the value.
-
-Tailwind v4 made this easier by moving configuration into CSS. `@theme` is the source of truth; utilities are generated from it. The discipline that remains is naming roles rather than values and keeping every colour decision in one file.
-
-## Mental model
-
-**Primitive, semantic, component.** Primitives are the raw palette. Semantic tokens are aliases with intent. Components consume only semantic tokens. If a component needs a new colour, add a semantic token, not a hex value.
-
-**`@theme` vs `@theme inline`.**
-
-| Block | Use it for | Generated utility |
+| Term | Standard meaning, in plain words | Source |
 |---|---|---|
-| `@theme` | Literal values: type scale, radii, durations | `text-body`, `rounded-card` |
-| `@theme inline` | Values that are themselves `var(...)` | `bg-primary` -> `background-color: var(--primary)` |
+| **Design token** | A named design decision stored as data, so that design and code share one value | Design Tokens Community Group |
+| **Semantic token** | A token named for its role, not its value, so that a theme can change the value alone | Design-system practice |
+| **Theme variable** | A CSS variable in `@theme` that also makes Tailwind generate utilities, so that tokens become classes | Tailwind v4 docs |
+| **Custom property** | A CSS variable (`--name`) that cascades and can change at runtime, so that a scope like `.dark` overrides it | MDN; CSS Variables spec |
+| **Contrast ratio** | `(L1 + 0.05) / (L2 + 0.05)` of two relative luminances, so that legibility is a number | WCAG 2.2 |
 
-With `inline`, the utility points at the variable rather than a resolved value, which is exactly what a theme scope needs.
+Not the same as: **`@theme`** (makes utilities, values fixed at build) vs **`:root` variables** (no utilities, can change at runtime).
 
-**One theme scope.** Define `--primary` under `:root` and again under `.dark`. Components do not branch on theme; the variable does.
+## Example first: the MiniBank brand change
 
-**Radius and type are tokens too.** The same rule applies to `rounded-card`, `rounded-control`, `text-body` and `--ease-ios`. A page that invents `rounded-[13px]` has left the system.
+MiniBank ships with `bg-[#1E7A5F]` in eleven files. Then marketing wants a darker green, and dark mode arrives. Someone fixes nine files. The settings page and the error toast still use the old colour, and the toast fails contrast in dark mode.
 
-**Contrast is measured.** Relative luminance is computed for each pair, with translucent fills composited the way the browser paints them. The script fails the build; a human does not eyeball it.
+With tokens, components say `bg-primary`. The change is one line in one file, and CI measures contrast for both themes.
 
-## Flow: from a token to a themed pixel
+## The idea
+
+| Layer | Example | Who uses it |
+|---|---|---|
+| Primitive | `--green-700: #1e7a5f` | Only the token file |
+| Semantic | `--primary: var(--green-700)` | Theme scopes (`:root`, `.dark`) |
+| Utility | `bg-primary`, `text-muted-foreground`, `rounded-card` | Components |
+
+| Block | Use it for | Result |
+|---|---|---|
+| `@theme` | Fixed values: radius, type scale, durations | `rounded-card`, `text-body` |
+| `@theme inline` | Values that are `var(...)` | `bg-primary` uses `var(--primary)` |
+
+## ▶ Flow: from a token to a themed pixel
 
 <Flow
   id="tailwind-token-pipeline"
@@ -82,34 +87,23 @@ With `inline`, the utility points at the variable rather than a resolved value, 
     { id: 'ui', label: 'Rendered UI', subtitle: 'Light / dark', icon: 'user', category: 'client', rank: 3, order: 0 },
   ]}
   steps={[
-    { edge: 'tokens->build', title: 'Declare semantic tokens', text: 'One file maps a role such as --color-primary to a value, once per theme.' },
-    { edge: 'build->tokens', title: 'Emit CSS variables', text: 'The build writes the variables and the utilities that reference them.', kind: 'response' },
-    { edge: 'build->component', title: 'Generate utilities', text: 'bg-primary, text-muted-foreground and rounded-card exist as named classes.' },
-    { edge: 'component->ui', title: 'Compose with roles', text: 'The component names roles, never hex values or arbitrary classes.' },
-    { edge: 'ui->component', title: 'Theme switch', text: 'The .dark scope swaps variable values; no component edits are needed.', kind: 'response' },
+    { edge: 'tokens->build', title: 'Declare tokens', text: 'One file maps a role such as --color-primary to a value, once per theme.' },
+    { edge: 'build->component', title: 'Generate utilities', text: 'bg-primary and rounded-card exist as classes.' },
+    { edge: 'component->ui', title: 'Compose with roles', text: 'The component names roles, never hex values.' },
+    { edge: 'ui->component', title: 'Theme switch', text: 'The .dark scope swaps variable values; no component changes.', kind: 'response' },
   ]}
 />
 
-## Do it
+## Code
 
-Keep the palette and the semantic mapping in one stylesheet. This is the shape used by this site:
-
-```css
+```css title="app/tokens.css (excerpt, Tailwind 4)"
 @import 'tailwindcss';
-
-@custom-variant dark (&:where(.dark, .dark *):not(:where(.light, .light *)));
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --radius-control: 0.75rem;
-  --radius-panel: 1rem;
   --radius-card: 1.25rem;
-
   --text-body: 1.0625rem;
-  --text-body--line-height: 1.375rem;
-  --text-body--letter-spacing: -0.027rem;
-
   --duration-base: 260ms;
-  --ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 @theme inline {
@@ -117,128 +111,140 @@ Keep the palette and the semantic mapping in one stylesheet. This is the shape u
   --color-foreground: var(--foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
-  --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
-  --color-border: var(--border);
-  --color-ring: var(--ring);
 }
 
-:root {
-  --background: #fafaf8;
-  --foreground: #0e1013;
-  --primary: #1e7a5f;
-  --primary-foreground: #ffffff;
-  --muted: #f1f1ee;
-  --muted-foreground: #5c5f63;
-  --border: #e2e2dd;
-  --ring: #1e7a5f;
-}
-
-.dark {
-  --background: #0e1013;
-  --foreground: #f4f4f1;
-  --primary: #63c6a4;
-  --primary-foreground: #08211a;
-  --muted: #1a1d21;
-  --muted-foreground: #a8adb4;
-  --border: #2a2e34;
-  --ring: #63c6a4;
-}
+:root { --background: #fafaf8; --foreground: #0e1013; --primary: #1e7a5f; --primary-foreground: #ffffff; --muted-foreground: #5c5f63; }
+.dark { --background: #0e1013; --foreground: #f4f4f1; --primary: #63c6a4; --primary-foreground: #08211a; --muted-foreground: #a8adb4; }
 ```
 
-A component then reads like a sentence, and contains no colour decision:
+The balance card has no colour decision of its own:
 
-```tsx
-export function Callout({ children }: { children: React.ReactNode }) {
-  return (
-    <aside className="rounded-panel border border-border bg-muted p-4 text-body text-muted-foreground">
-      {children}
-    </aside>
-  )
-}
+```tsx title="BalanceCard.tsx (excerpt)"
+<section className="rounded-card bg-primary p-6 text-primary-foreground">
+  <h2 className="text-body">Available balance</h2>
+  <p className="text-3xl font-semibold tabular-nums">$1,250.00</p>
+</section>
 ```
 
-Prove contrast in CI rather than in review. The script below is the idea; this repo's `scripts/contrast.mjs` is the full version and fails non-zero:
+Prove contrast in CI. This TypeScript follows the WCAG 2.2 formula:
 
-```js
-const channel = (c) => {
+```ts title="contrast.ts (checked with tsc and run with Node 24)"
+type Rgb = readonly [number, number, number]
+
+const hex = (h: string): Rgb => {
+  const n = parseInt(h.slice(1), 16)
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+}
+const channel = (c: number): number => {
   const s = c / 255
-  return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+  return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
 }
-const luminance = ([r, g, b]) => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
-const ratio = (a, b) => {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+const luminance = ([r, g, b]: Rgb): number => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+
+export function ratio(fg: string, bg: string): number {
+  const [hi, lo] = [luminance(hex(fg)), luminance(hex(bg))].sort((x, y) => y - x) as [number, number]
   return (hi + 0.05) / (lo + 0.05)
 }
 
 const pairs = [
-  { fg: [250, 250, 248], bg: [14, 16, 19], min: 4.5, name: 'foreground on background (dark)' },
-  { fg: [92, 95, 99], bg: [250, 250, 248], min: 4.5, name: 'muted-foreground on background (light)' },
+  { name: 'light: muted text on background', fg: '#5c5f63', bg: '#fafaf8' },
+  { name: 'light: white on primary', fg: '#ffffff', bg: '#1e7a5f' },
+  { name: 'dark: muted text on background', fg: '#a8adb4', bg: '#0e1013' },
+  { name: 'dark: text on primary', fg: '#08211a', bg: '#63c6a4' },
 ]
-
 let failed = false
-for (const pair of pairs) {
-  const value = ratio(pair.fg, pair.bg)
-  const ok = value >= pair.min
-  console.log(`${ok ? 'PASS' : 'FAIL'} ${pair.name}: ${value.toFixed(2)}:1 (min ${pair.min})`)
-  if (!ok) failed = true
+for (const p of pairs) {
+  const r = ratio(p.fg, p.bg)
+  console.log(`${r >= 4.5 ? 'PASS' : 'FAIL'} ${p.name}: ${r.toFixed(2)}:1`)
+  if (r < 4.5) failed = true
 }
-process.exit(failed ? 1 : 0)
+if (failed) process.exitCode = 1
 ```
 
-The snippets above are illustrative and not run in this repo; the page records the verified library versions only.
+Output with TypeScript 7.0.2 and Node 24.24.0 (node:24 image):
+
+```text title="output"
+PASS light: muted text on background: 6.14:1
+PASS light: white on primary: 5.24:1
+PASS dark: muted text on background: 8.44:1
+PASS dark: text on primary: 8.16:1
+```
 
 ## Gotchas
+- **A primitive in a component** (`bg-green-700`) skips theming. Use the semantic token.
+- **`@theme` values are fixed at build.** Runtime-themed colours need `@theme inline` and a variable.
+- **Opacity changes contrast.** `text-muted-foreground/60` looks different on each background; measure the result.
+- **Arbitrary values multiply.** One `text-[13px]` is a smell; ten are a second type scale.
+- **Red for brand and for errors** makes errors stop standing out.
 
-- **A primitive used directly is a leak.** `bg-jade-600` in a component bypasses theming; wrap it in a semantic token.
-- **`@theme` resolves at build time.** If a colour changes at runtime, map it with `@theme inline` and a CSS variable instead.
-- **A single `.dark` override is not enough** if a library ships unlayered colours. Map the library's variables to your tokens with equal or higher specificity, after its stylesheet.
-- **Arbitrary values multiply.** One `text-[13px]` is a review smell; ten are a second type scale.
-- **Opacity is not free.** `text-muted-foreground/60` composites differently on each background; measure the result, not the token.
-- **Red means error.** If red is also a brand accent, the error state stops being a signal.
+## Say it in an interview
 
-## Production checklist
+<Callout title="Say it in an interview (30 seconds)">
+"Design tokens are named design decisions, like `primary` or `radius-card`, kept in one place. They stop hard-coded colours drifting across files and make theming a variable swap. In MiniBank the tokens live in one Tailwind 4 `@theme` file, components only use classes like `bg-primary`, `.dark` overrides the variables, and a CI script checks every text pair is at least 4.5:1 in both themes. The cost is discipline: a new colour needs a token and a contrast check, not a quick hex value."
+</Callout>
 
-- [ ] One token file owns every colour, radius, type step, duration and easing.
-- [ ] Components use semantic utilities only; no hex values and no arbitrary colour classes.
-- [ ] The theme switch changes variables in one scope, not `dark:` variants across components.
-- [ ] A script measures every text and UI pair in both themes and fails below the minimum.
-- [ ] Library styles are mapped to the tokens after their own stylesheet.
-- [ ] The token file is reviewed like an API: additions are named for a role.
+| Junior answer | Senior answer |
+|---|---|
+| "I copy the hex from Figma." | "I map it to a semantic token; components never see hex." |
+| "I add `dark:` classes everywhere." | "One `.dark` scope swaps variables; components don't change." |
+| "The colours look fine." | "CI computes the contrast ratio for every pair in both themes." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Where does Tailwind 4 keep config? | In CSS, with `@theme`, instead of `tailwind.config.js`. |
+| How do tokens reach the designer? | The same names as Figma variables; see [handoff](/docs/frontend/engineer-designer-handoff). |
+
+## Practice: solve it, then explain it
+
+**Problem.** MiniBank adds a "pending" badge: grey text `#9a9a9a` on `#fafaf8`, at 12 px. The designer says "it's only a badge". Dark mode has no value for it yet. What do you do, step by step?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Make a token,** not a hex: `--pending-foreground` and `--pending` in `:root` and `.dark`, mapped in `@theme inline`.
+2. **Measure.** `#9a9a9a` on `#fafaf8` is below 4.5:1 (about 2.7:1 with the formula above). At 12 px it is normal text, so it fails 1.4.3. Pick a darker grey that reaches 4.5:1, and a dark-mode value that also passes.
+3. **Don't rely on colour.** The badge also says "Pending" in words (1.4.1).
+4. **Add the pair to the CI script,** so a future change can't break it.
+
+**Say it:** "A badge is text, so it needs 4.5:1. I made it a token with values for both themes, measured both, and added the pair to the CI check."
+
+</details>
 
 ## Check yourself
 
 <Quiz questions={[
   {
-    question: "Why should a component use `bg-primary` rather than `bg-[#1E7A5F]`?",
+    question: "Why should a component use bg-primary instead of bg-[#1E7A5F]?",
     options: [
-      { label: "The role can be re-themed in one place, including dark mode", description: "The component names intent; the token file owns the value.", correct: true },
-      { label: "Hex values are slower for the browser to parse", description: "The performance difference is negligible; the issue is maintainability and theming." },
-      { label: "Tailwind rejects arbitrary values", description: "It supports them, which is exactly why the rule needs review." }
+      { label: "The role stays stable while the theme decides the value", description: "A re-brand or dark mode changes one mapping, not every file.", correct: true },
+      { label: "Arbitrary values don't work in Tailwind 4", description: "They work; the problem is drift." },
+      { label: "Hex colours are slower", description: "Performance is not the issue." }
     ]
   },
   {
-    question: "A colour must change when `.dark` is active. Which mapping makes that work without regenerating classes?",
+    question: "A colour must change when .dark is active. Which mapping works without new classes?",
     options: [
-      { label: "`@theme inline` with `--color-primary: var(--primary)`", description: "The utility references the variable, and `.dark` overrides the variable.", correct: true },
-      { label: "`@theme` with a literal hex value", description: "A literal is resolved at build time and cannot switch at runtime." },
-      { label: "A `dark:bg-primary` class on every component", description: "It works but scatters theme knowledge across the codebase." }
+      { label: "@theme inline { --color-primary: var(--primary) } plus a .dark override of --primary", description: "The utility reads the variable at runtime.", correct: true },
+      { label: "@theme { --color-primary: #1e7a5f } only", description: "A fixed value; .dark can't swap it through the utility." },
+      { label: "dark:bg-[#63c6a4] in each component", description: "Works but spreads theme decisions across files." }
     ]
   },
   {
-    question: "Text is `#5C5F63` on `#FAFAF8`. What should happen before merge?",
+    question: "Interleaving: muted text measures 3.8:1 on its background at 16 px. What is the right step?",
     options: [
-      { label: "Compute the contrast ratio and require at least 4.5:1", description: "Measure the pair; do not judge by eye.", correct: true },
-      { label: "Ship it if it looks grey enough", description: "Perception is not a measurement and varies by display." },
-      { label: "Only check the dark theme", description: "Both themes must pass." }
+      { label: "Change the token until it reaches 4.5:1, then re-run the check", description: "Normal-size text needs 4.5:1 at AA (1.4.3).", correct: true },
+      { label: "Ship it; 3:1 is enough", description: "3:1 is for large text and UI parts." },
+      { label: "Make the text bold only", description: "Bold 16 px is not large text; large starts at 14 pt bold or 18 pt." }
     ]
   }
 ]} />
 
 ## Sources
-
 - [Tailwind CSS v4: Theme variables](https://tailwindcss.com/docs/theme)
 - [Tailwind CSS: Dark mode](https://tailwindcss.com/docs/dark-mode)
 - [MDN: Using CSS custom properties](https://developer.mozilla.org/en-US/docs/Web/CSS/Using_CSS_custom_properties)
-- [WCAG 2.2: 1.4.3 Contrast (Minimum)](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)
-- [software-engineering: Tailwind and design tokens (author's notes)](https://github.com/limme-learning/software-engineering/blob/main/07-frontend-best-practices/09-tailwind-and-design-tokens.md)
+- [W3C: Understanding 1.4.3 Contrast (Minimum)](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)
+- [W3C: WCAG 2.2 relative luminance](https://www.w3.org/TR/WCAG22/#dfn-relative-luminance)

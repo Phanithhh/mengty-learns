@@ -1,12 +1,27 @@
 ---
 title: Frontend
-description: React composition, Next.js rendering, data fetching, forms, Tailwind tokens, accessibility, and UX states.
+description: React, Next.js, data fetching, forms, tokens, accessibility and UI states, taught with a MiniBank web app and short interview answers.
 type: explanation
 level: beginner
 status: stable
-updated: 2026-11-27
+updated: "2026-12-17"
 ---
 
-React composition, Next.js rendering, data fetching, forms, Tailwind tokens, accessibility, and UX states.
+## TL;DR
+A bank's web app is a client of your Java API. Learn how it renders, fetches, validates and shows failures, so you can talk across the API line.
+Every page uses the same MiniBank screens: a **balance card**, a **transactions list** and a **transfer form**, and ends with a 30-second interview answer.
+
+## Suggested order
+
+| Step | Pages | You will be able to say |
+|---|---|---|
+| 1. Components and rendering | [React component architecture](/docs/frontend/react-component-architecture), [Next.js rendering strategies](/docs/frontend/nextjs-rendering-strategies) | What runs on the server, what ships to the browser |
+| 2. Talking to the API | [Data fetching with TanStack Query](/docs/frontend/data-fetching-tanstack-query), [Typed API clients with Orval](/docs/frontend/typed-api-clients-openapi-orval), [URL state with nuqs](/docs/frontend/url-state-nuqs) | How the UI caches, retries and stays in step with the contract |
+| 3. Forms and failures | [Forms with React Hook Form and Zod](/docs/frontend/forms-react-hook-form-zod), [Loading, error and empty states](/docs/frontend/loading-error-empty-states) | How a 400 or 422 from Spring becomes a message on the right field |
+| 4. Everyone can use it | [Accessibility (WCAG 2.2)](/docs/frontend/accessibility-wcag-basics), [Responsive, mobile first](/docs/frontend/responsive-mobile-first), [Motion with purpose](/docs/frontend/motion-with-purpose) | Which WCAG rules a transfer screen must meet |
+| 5. Design system and team | [Tailwind and design tokens](/docs/frontend/tailwind-and-design-tokens), [Engineer-designer handoff](/docs/frontend/engineer-designer-handoff) | How design decisions reach code without drift |
+| 6. Another framework | [Vue and Nuxt Composition API](/docs/frontend/vue-nuxt-composition-api) | The same ideas in Vue words |
+
+The backend side of the same contract: [API design](/docs/architecture/api-design), [Validation and Problem Details](/docs/spring/validation-and-problem-details), [HTTP methods and status codes](/docs/foundations/http-methods-and-status-codes). For the interview round itself, see [the frontend interview](/docs/career/frontend-interview).
 
 <LearningMap section="frontend" />

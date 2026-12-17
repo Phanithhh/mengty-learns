@@ -1,53 +1,61 @@
 ---
 title: "Debugging Method"
-description: Replace random guesswork with a repeatable four-step loop—reproduce, isolate, hypothesise, and verify with a regression test.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Replace guesswork with a repeatable loop. Reproduce, isolate, form one hypothesis, verify, and lock the fix with a regression test, using Agans' nine rules.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: concept
 type: explanation
 level: beginner
-tags: [craft, debugging, root-cause, testing]
+tags: [craft, debugging, root-cause, testing, java]
 tested_with:
-  typescript: "5.x"
+  java: "25 (javac, compile only)"
+  junit: "Jupiter, from spring-boot-starter-test 4.2.0 (compile only)"
 cards:
-  - q: "What is the first step in a structured debugging loop?"
-    a: "Reproduce the failure reliably so you can observe it on demand and verify when it is truly fixed."
-  - q: "How does binary search (or git bisect) speed up isolating a bug?"
-    a: "It cuts the search space in half at every step, narrowing down a thousand commits or lines in roughly ten checks."
-  - q: "Why should you form a written hypothesis before editing code during debugging?"
-    a: "It prevents random trial-and-error edits that mask symptoms without fixing the root cause."
+  - q: "What is the first step of a structured debugging loop?"
+    a: "Reproduce the failure reliably (Agans: Make It Fail), so you can watch it on demand and know when it's really fixed."
+  - q: "How does git bisect find a bad commit so fast?"
+    a: "It's a binary search: each check halves the range, so about 1,000 commits take about 10 checks."
+  - q: "Why write down one hypothesis before you edit code?"
+    a: "It stops random edits that hide the symptom, and you change one thing at a time, so you know what fixed it."
   - q: "What should follow every bug fix?"
-    a: "A regression test that fails before the fix and passes after it, preventing the same bug from returning."
+    a: "A regression test that fails before the fix and passes after it (Agans: If You Didn't Fix It, It Ain't Fixed)."
 related:
   - craft/error-handling-patterns
   - craft/reading-unfamiliar-code
+  - java/debugging-stack-traces
   - foundations/observability
 sources:
+  - title: "David J. Agans: Debugging, the 9 Indispensable Rules (book site)"
+    url: https://debuggingrules.com/
   - title: "Google SRE Book: Effective Troubleshooting"
     url: https://sre.google/sre-book/effective-troubleshooting/
-  - title: "Git Documentation: git-bisect"
+  - title: "Git documentation: git-bisect"
     url: https://git-scm.com/docs/git-bisect
+  - title: "BigDecimal Javadoc (equals compares value and scale)"
+    url: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/math/BigDecimal.html
 ---
 
 ## TL;DR
 
-Debugging is often treated as intuition, which turns a 10-minute bug into a 3-hour guessing game. A disciplined four-step loop—**Reproduce -> Isolate -> Hypothesise -> Verify**—turns debugging into a predictable engineering process.
+Debugging is a method, not a talent: **Reproduce → Isolate → Hypothesise → Verify**.
+Change one thing at a time, and look at real data instead of guessing.
+Every fix ends with a regression test that failed before it.
 
 <YouWillLearn
   items={[
-    "Build a minimal, reliable reproduction before touching production code",
-    "Isolate the failing boundary using binary search and git bisect",
-    "Test one hypothesis at a time and lock the fix with a regression test",
+    "Build a small, reliable reproduction before touching code",
+    "Narrow the cause with binary search and git bisect",
+    "Test one hypothesis at a time and lock the fix with a test",
   ]}
 />
 
 ## Problem
 
-When a bug hits production, engineers under pressure often change three things at once, restart the server, and hope the error disappears. Even if the symptom stops, nobody knows which change fixed it—or whether the root cause is still corrupting data.
+A bug hits production. Under pressure, people change three things, restart, and hope. If the symptom stops, nobody knows which change fixed it, or whether the cause is still damaging data.
 
 ## Solution
 
-Run a tight, evidence-driven loop: **Reproduce -> Isolate -> Hypothesise -> Verify**. Never skip straight to editing code before you can trigger the failure reliably.
+Run a tight loop: **Reproduce → Isolate → Hypothesise → Verify**. Don't edit code until you can make the failure happen on demand.
 
 ## ▶ Flow: watch the debugging loop
 
@@ -69,51 +77,133 @@ Run a tight, evidence-driven loop: **Reproduce -> Isolate -> Hypothesise -> Veri
   ]}
 />
 
-## Before and after: shotgun edits vs minimal repro
+## Before and after: "I can't close my account"
 
-Suppose users report that `"Export CSV"` occasionally drops the last row.
+Customers with a zero balance sometimes can't close their MiniBank account. Not always, and not in the developer's tests.
 
-- **Before (guesswork):** Add `await sleep(500)` before closing the file stream, push to staging, and wait to see if anyone complains again.
-- **After (debugging loop):**
-  1. **Reproduce:** Write a 10-line unit test exporting 3 rows and assert `lines.length === 4` (header + 3 rows).
-  2. **Isolate:** Log the buffer flush; notice the last chunk is written *after* `stream.end()` resolves.
-  3. **Hypothesise:** Awaiting `finished(stream)` instead of `stream.write()` will include the final chunk.
-  4. **Verify:** Apply the one-line fix; the new test fails before the fix and passes after.
+- **Before (guesswork):** Add a retry, clear a cache, redeploy, and wait for more complaints.
+- **After (the loop):**
+  1. **Reproduce.** Copy one failing account's real values (no customer data, just the balance) into a test. The database column is `NUMERIC(19,2)`, so the balance arrives as `0.00`, not `0`.
+  2. **Isolate.** Log the balance and the check result at the service boundary: balance `0.00`, `canClose` → `false`.
+  3. **Hypothesise.** "`BigDecimal.equals` compares scale too, so `0.00` is not equal to `ZERO`." One prediction, one check.
+  4. **Verify.** The test fails before the fix and passes after.
 
-```typescript
-// Minimal regression test that reproduces the dropped-row bug
-import { expect, it } from 'vitest';
+```java
+// ❌ works for 0 from a test, fails for 0.00 from the database
+import java.math.BigDecimal;
 
-it('includes the final row when flushing CSV output', async () => {
-  const csv = await exportRowsToCsv([
-    { id: '1', name: 'Ada' },
-    { id: '2', name: 'Grace' },
-  ]);
-  expect(csv.trim().split('\n')).toHaveLength(3);
-});
+class AccountCloser {
+    boolean canClose(BigDecimal balance) {
+        return balance.equals(BigDecimal.ZERO);
+    }
+}
+```
+
+```java
+import java.math.BigDecimal;
+
+class AccountClosing {
+    boolean canClose(BigDecimal balance) {
+        return balance.signum() == 0;
+    }
+}
+```
+
+```java
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.math.BigDecimal;
+import org.junit.jupiter.api.Test;
+
+class AccountClosingTest {
+    @Test
+    void zeroBalanceWithScaleFromTheDatabaseCanClose() {
+        assertThat(new AccountClosing().canClose(new BigDecimal("0.00"))).isTrue();
+    }
+
+    @Test
+    void anyPositiveBalanceCannotClose() {
+        assertThat(new AccountClosing().canClose(new BigDecimal("0.01"))).isFalse();
+    }
+}
+```
+
+## Agans' nine rules, mapped to the loop
+
+David Agans' book *Debugging* gives nine rules. They fit the four steps:
+
+| Loop step | Agans' rules | In practice |
+|---|---|---|
+| Before you start | Understand the System | Read the docs and the code path (see [reading unfamiliar code](/docs/craft/reading-unfamiliar-code)) |
+| Reproduce | Make It Fail | A test or script that fails every time |
+| Isolate | Quit Thinking and Look; Divide and Conquer | Logs, a debugger, `git bisect`: look at real values |
+| Hypothesise | Change One Thing at a Time; Keep an Audit Trail | One change per try; write down what you tried |
+| When stuck | Check the Plug; Get a Fresh View | Is it the right build, config, database? Explain it to someone |
+| Verify | If You Didn't Fix It, It Ain't Fixed | The regression test fails before, passes after |
+
+## git bisect: find the commit in about 10 checks
+
+```bash
+git bisect start
+git bisect bad                      # this commit has the bug
+git bisect good v1.4.0              # this tag did not
+git bisect run mvn -q -Dtest=AccountClosingTest test   # Git tests each step for you
+git bisect reset
 ```
 
 ## When to use / when to avoid
 
-- **Use this loop** for every non-trivial bug, flaky test, or production incident.
-- **Triage first during an active outage:** If production is down, roll back or mitigate customer impact first, then run the full root-cause loop on the captured logs or failing commit.
+- **Use the loop** for every non-trivial bug, flaky test or incident.
+- **During an outage, mitigate first.** Roll back or switch off the feature to protect customers, then run the loop on the logs and the bad commit.
 
 ## Pros / Cons
 
-- **Pros:** Finds the actual root cause, prevents recurring bugs with regression tests, and keeps diffs small.
-- **Cons:** Feels slower for the first 5 minutes than editing randomly—until it saves hours of chasing phantom causes.
+- **Pros:** finds the real cause, stops the bug coming back, keeps the fix small.
+- **Cons:** the first five minutes feel slower than random edits.
 
-## Relations
+## Say it in an interview
 
-- Pairs with [Error Handling Patterns](/docs/craft/error-handling-patterns) (good `{ cause }` chains shorten the Isolate step).
-- Uses [Reading Unfamiliar Code](/docs/craft/reading-unfamiliar-code) when the bug crosses module boundaries.
+<Callout title="Say it in an interview (30 seconds)">
+"I debug with a loop: reproduce, isolate, one hypothesis, verify. It replaces guessing with evidence. Take a MiniBank example: zero-balance accounts sometimes couldn't close. I copied the real balance into a test, saw it was `0.00` from the database, guessed that `BigDecimal.equals` compares scale, and confirmed it. The fix was `signum() == 0`, plus a regression test. The trade-off is time up front; in an outage I mitigate first and run the loop afterwards."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I add print statements until I find it." | "I reproduce first, then look at real values at the boundaries, halving the search space each time." |
+| "I tried a few fixes and one worked." | "I change one thing at a time, so I know which change fixed it, and I add a regression test." |
+| "It works on my machine." | "Then I check the plug: same build, config, data and versions as production?" |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do you debug something you can't reproduce? | Add logging or metrics around the suspect boundary, capture the next occurrence, and build a reproduction from that data. |
+| A flaky test? | Run it in a loop to measure; suspect shared state, time and ordering; fix the cause, don't add retries. |
+| When do you ask for help? | After a fixed timebox, with notes on what you tried: Agans' "Get a Fresh View". |
+
+## Practice: solve it, then explain it
+
+**Problem.** After Friday's release, about 1 in 50 transfers in MiniBank fails with `UnexpectedRollbackException`. There were 64 commits since the last good release. No one can reproduce it locally. Plan your next hour.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Mitigate:** if customers lose transfers, roll back to the last good release first.
+2. **Look, don't think:** find failing requests in the logs; collect their inputs and the full stack trace (the "Caused by" lines).
+3. **Reproduce:** the exception means an inner `@Transactional` call failed and someone caught it. Build a test from one failing input until it fails every time.
+4. **Divide:** `git bisect run` with that test across the 64 commits: about 6 checks.
+5. **Fix one thing,** keep the reproduction as the regression test.
+
+**Say it:** "I protect customers first, then let the logs tell me the input, turn that into a failing test, and let `git bisect` find the commit."
+
+</details>
 
 <KeyTakeaways
   items={[
-    "Never guess-edit before you can reproduce the failure reliably.",
-    "Use binary search (logs, minimal inputs, git bisect) to halve the search space.",
-    "Change one variable at a time so you know what actually fixed the bug.",
-    "Lock every fix with a regression test that failed before the change.",
+    "Never edit before you can reproduce the failure.",
+    "Halve the search space: logs, smaller inputs, git bisect.",
+    "Change one thing at a time and write down what you tried.",
+    "Lock every fix with a regression test that failed before it.",
   ]}
 />
 
@@ -121,19 +211,35 @@ it('includes the final row when flushing CSV output', async () => {
 
 <Quiz questions={[
   {
-    question: "Why should you reproduce a bug in a minimal test before writing a fix?",
+    question: "Why reproduce a bug in a small test before writing a fix?",
     options: [
-      { label: "It proves the bug exists on demand and confirms when your fix actually works", description: "Without a reproduction, you cannot tell if the fix worked or the symptom just hid.", correct: true },
-      { label: "It automatically runs git bisect", description: "You run git bisect separately when searching commit history." },
-      { label: "It deletes stale cache files", description: "Reproduction tests do not clear caches." }
+      { label: "You can trigger it on demand and see when the fix really works", description: "Without it, you can't tell a fix from a hidden symptom.", correct: true },
+      { label: "It runs git bisect for you", description: "You run git bisect separately." },
+      { label: "It clears caches", description: "A test doesn't clear caches." }
     ]
   },
   {
-    question: "A feature worked last Tuesday and is broken today, 64 commits later. Which tool isolates the breaking commit in ~6 checks?",
+    question: "A feature worked at the last release and is broken now, 64 commits later. Which tool finds the breaking commit in about 6 checks?",
     options: [
-      { label: "git bisect", description: "Binary search across commit history.", correct: true },
-      { label: "git rebase", description: "Rebase replays commits; it does not search for regressions." },
-      { label: "git stash", description: "Stash saves uncommitted local edits." }
+      { label: "git bisect", description: "Binary search over history: 64 → 32 → … → 1.", correct: true },
+      { label: "git rebase", description: "Replays commits; it doesn't search." },
+      { label: "git stash", description: "Saves uncommitted local edits." }
+    ]
+  },
+  {
+    question: "new BigDecimal(\"0.00\").equals(BigDecimal.ZERO) returns false. Which rule would have found this fastest?",
+    options: [
+      { label: "Quit Thinking and Look: log the real value and the result", description: "Seeing 0.00 next to false points straight at scale.", correct: true },
+      { label: "Get a Fresh View", description: "Useful when stuck, but looking at the data comes first." },
+      { label: "Restart the server", description: "Changes nothing about the comparison." }
+    ]
+  },
+  {
+    question: "Your fix works, but you didn't add a test. What is the risk? (refactoring safely)",
+    options: [
+      { label: "A later refactor brings the bug back and nothing notices", description: "A regression test pins the fixed behaviour.", correct: true },
+      { label: "None, the code is fixed", description: "Code changes; without a test, the fix isn't protected." },
+      { label: "The build will fail", description: "Missing tests don't fail a build." }
     ]
   }
 ]} />

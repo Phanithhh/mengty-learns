@@ -1,133 +1,250 @@
 ---
 title: "Error Handling Patterns"
-description: Handle expected failures explicitly at boundaries, preserve context when wrapping errors, and never swallow failures silently.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Checked vs unchecked exceptions, wrapping with a cause, mapping errors once at the boundary, and never swallowing a failure, in MiniBank Java.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: intermediate
-tags: [craft, error-handling, typescript, reliability]
+tags: [craft, error-handling, exceptions, java, spring, reliability]
 tested_with:
-  typescript: "5.x"
+  java: "25 (javac, compile only)"
+  spring-boot: "4.2.0 (compile only)"
 cards:
-  - q: "What is the difference between expected errors and unexpected bugs?"
-    a: "Expected errors (invalid input, 404, timeout) should be handled and surfaced cleanly; unexpected bugs should fail fast, log context, and trigger alerts."
-  - q: "Why should you pass { cause: err } when wrapping a caught error in JavaScript/TypeScript?"
-    a: "It preserves the original stack trace and root error for debugging while letting you add higher-level context."
-  - q: "What is wrong with an empty catch (err) {} block?"
-    a: "It hides failures silently, making downstream crashes and corrupted state much harder to diagnose."
-  - q: "Where should errors be caught and translated into HTTP responses or UI messages?"
-    a: "At system boundaries (route handlers, CLI entry points, job runners) rather than deep inside domain helpers."
+  - q: "What is a checked exception in Java?"
+    a: "Any Throwable that is not a RuntimeException, an Error, or a subclass of them. The compiler makes you catch or declare it."
+  - q: "Why pass the original exception as the cause when you wrap it?"
+    a: "The stack trace keeps the root error (\"Caused by: ...\") while you add business context."
+  - q: "What is wrong with catch (Exception e) { return null; }?"
+    a: "It hides the failure and its reason; the caller crashes later or saves bad data, far from the real cause."
+  - q: "Where should exceptions become HTTP responses?"
+    a: "Once, at the boundary: a @RestControllerAdvice that maps them to ProblemDetail and logs unexpected ones once."
+  - q: "What must you do when you catch InterruptedException?"
+    a: "Restore the flag with Thread.currentThread().interrupt(), then stop or rethrow."
 related:
-  - craft/functions-and-modules
+  - java/exceptions
+  - spring/validation-and-problem-details
+  - spring/transactional
   - craft/debugging-method
-  - foundations/observability
 sources:
-  - title: "MDN Web Docs: Error cause"
-    url: https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Error/cause
-  - title: "TypeScript Handbook: Narrowing"
-    url: https://www.typescriptlang.org/docs/handbook/2/narrowing.html
+  - title: "Java Language Specification SE 25, Chapter 11: Exceptions"
+    url: https://docs.oracle.com/javase/specs/jls/se25/html/jls-11.html
+  - title: "The Java Tutorials: Unchecked Exceptions, the Controversy"
+    url: https://docs.oracle.com/javase/tutorial/essential/exceptions/runtime.html
+  - title: "Spring Framework: Error Responses (ProblemDetail)"
+    url: https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-ann-rest-exceptions.html
   - title: "Google SRE Book: Addressing Cascading Failures"
     url: https://sre.google/sre-book/addressing-cascading-failures/
 ---
 
 ## TL;DR
 
-Validate inputs at boundaries, handle expected failures explicitly (using discriminated results or typed errors), preserve `{ cause }` when rethrowing, and never swallow an error in a silent `catch` block.
+Expected business failures (not enough money) are typed exceptions or results; bugs fail fast.
+When you wrap an exception, pass the **cause**. Never swallow one in an empty `catch`.
+Turn exceptions into HTTP answers **once**, at the boundary, and log unexpected ones there.
 
 <YouWillLearn
   items={[
-    "Distinguish expected domain failures from unexpected crashes",
-    "Model expected failures cleanly in TypeScript with discriminated unions",
-    "Wrap errors with { cause } so stack traces and context stay intact",
+    "Tell checked from unchecked exceptions, and when to use each",
+    "Wrap low-level errors with a cause so the root stays visible",
+    "Map errors to ProblemDetail once, in a @RestControllerAdvice",
   ]}
 />
 
-<OnePicture
-  id="error-handling-boundary"
-  title="Errors across layers"
-  caption="Validate at the boundary, keep domain logic explicit, and translate errors once at the edge."
-  nodes={[
-    { id: "edge", label: "Boundary", subtitle: "HTTP / CLI input", category: "edge" },
-    { id: "domain", label: "Domain logic", subtitle: "Typed Result / Error", category: "service" },
-    { id: "upstream", label: "External I/O", subtitle: "DB / API call", category: "external" },
-    { id: "response", label: "Mapped output", subtitle: "4xx or 500 + log", category: "concrete" },
-  ]}
-  edges={[
-    { from: "edge", to: "domain", kind: "request" },
-    { from: "domain", to: "upstream", kind: "request" },
-    { from: "upstream", to: "domain", kind: "error", label: "wrap cause" },
-    { from: "domain", to: "response", kind: "response" },
-  ]}
-/>
+## Key terms
 
-## Why it matters
+| Term | Meaning, in plain words | Source |
+|---|---|---|
+| **Checked exception** | An exception class that is not `RuntimeException`, `Error` or their subclasses, so the compiler forces callers to catch or declare it | JLS §11.1.1 |
+| **Unchecked exception** | An exception class that is `RuntimeException`, `Error` or a subclass, so the compiler doesn't force handling | JLS §11.1.1 |
+| **Cause** | The lower-level throwable stored inside a new one, so the stack trace shows both | `Throwable` Javadoc |
+| **Problem details** | A standard JSON error body (RFC 9457), which Spring builds with `ProblemDetail` | Spring reference, Error Responses |
 
-Poor error handling creates two expensive failures: silent data corruption when errors are swallowed, and hours of blind debugging when a generic `"Something went wrong"` hides the real stack trace.
+More detail on the language side: [Java exceptions](/docs/java/exceptions).
 
-## Before and after: silent catch vs explicit result
+## Before and after: a partner rate call
 
-In the "before" snippet, a network failure and a malformed JSON response both return `null`, hiding the difference between a missing record and a broken upstream service.
+MiniBank asks a partner for the USD→KHR rate. The "before" turns every failure into `null`: timeout, HTTP 500 and bad JSON look the same, and the stack trace goes to standard out.
 
-```typescript
-// Before: swallows failures and loses the reason
-async function loadUser(id: string): Promise<{ id: string; email: string } | null> {
-  try {
-    const res = await fetch(`/api/users/${id}`);
-    return await res.json();
-  } catch {
-    return null;
-  }
+```java
+// ❌ swallows the failure and loses the reason
+import java.math.BigDecimal;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+
+class PartnerRates {
+    private final HttpClient http = HttpClient.newHttpClient();
+
+    BigDecimal usdToKhr() {
+        try {
+            HttpRequest request = HttpRequest.newBuilder(URI.create("https://partner.example/rates/USD-KHR")).build();
+            String body = http.send(request, HttpResponse.BodyHandlers.ofString()).body();
+            return new BigDecimal(body.trim());
+        } catch (Exception e) {
+            e.printStackTrace();
+            return null;
+        }
+    }
 }
 ```
 
-```typescript
-// After: expected 404 is explicit; unexpected failures preserve cause
-type LoadUserResult =
-  | { ok: true; user: { id: string; email: string } }
-  | { ok: false; reason: 'not_found' };
+The "after" catches only what it can name, keeps the cause, restores the interrupt flag, and throws one unchecked, meaningful exception.
 
-async function loadUser(id: string): Promise<LoadUserResult> {
-  const res = await fetch(`/api/users/${id}`);
-  if (res.status === 404) {
-    return { ok: false, reason: 'not_found' };
-  }
-  if (!res.ok) {
-    throw new Error(`User lookup failed with HTTP ${res.status}`, {
-      cause: { userId: id, status: res.status },
-    });
-  }
-  const user = (await res.json()) as { id: string; email: string };
-  return { ok: true, user };
+```java
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+
+class RateUnavailableException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+
+    RateUnavailableException(String message, Throwable cause) {
+        super(message, cause);
+    }
+}
+
+class RateClient {
+    private static final URI USD_KHR = URI.create("https://partner.example/rates/USD-KHR");
+    private final HttpClient http = HttpClient.newHttpClient();
+
+    BigDecimal usdToKhr() {
+        HttpResponse<String> response;
+        try {
+            response = http.send(HttpRequest.newBuilder(USD_KHR).build(), HttpResponse.BodyHandlers.ofString());
+        } catch (IOException e) {
+            throw new RateUnavailableException("USD-KHR rate call failed", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RateUnavailableException("USD-KHR rate call interrupted", e);
+        }
+        if (response.statusCode() != 200) {
+            throw new RateUnavailableException("USD-KHR rate call returned HTTP " + response.statusCode(), null);
+        }
+        return new BigDecimal(response.body().trim());
+    }
 }
 ```
 
-## Practical patterns
+## Map errors once, at the boundary
 
-1. **Validate at the edge:** Parse request bodies and environment variables once at startup or in the route handler. Internal functions can then trust their types.
-2. **Use `{ cause }` when wrapping:** `throw new Error('Failed to sync invoice', { cause: err })` keeps the original error chain intact for logs.
-3. **Log once, at the boundary:** If a helper logs an error *and* rethrows it, every layer logs the same stack trace, flooding your log viewer. Let the boundary handler log and map to a status code.
-4. **Return actionable messages to users:** Never leak raw SQL errors or stack traces to clients, but tell them what they can fix (e.g., `"Email is already registered"`).
+Services throw; one `@RestControllerAdvice` decides the HTTP answer. Expected business failures get a clear 4xx and no stack trace in the log. Unexpected ones get a 5xx and are logged **once**, here.
+
+```java
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+class InsufficientFundsException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+
+    InsufficientFundsException(String message) {
+        super(message);
+    }
+}
+
+@RestControllerAdvice
+class TransferErrors {
+    private static final Logger log = LoggerFactory.getLogger(TransferErrors.class);
+
+    @ExceptionHandler
+    ProblemDetail insufficientFunds(InsufficientFundsException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, "Not enough money in the account");
+    }
+
+    @ExceptionHandler
+    ProblemDetail rateUnavailable(RateUnavailableException e) {
+        log.error("exchange rate unavailable", e);
+        return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, "Exchange rates are unavailable. Try again later.");
+    }
+}
+```
+
+The real MiniBank version is `labs/minibank/src/main/java/dev/minibank/web/ApiErrors.java`: it maps `BusinessRuleException`, `NotFoundException` and `InvalidAmountException` to RFC 9457 problems, and never puts internals in `detail`.
+
+## Checked or unchecked?
+
+The Java Tutorial's rule: if a caller can reasonably recover, a checked exception is allowed; if not, use unchecked. In Spring services most teams use unchecked, for one more reason:
+
+| | Checked (`IOException`) | Unchecked (`RuntimeException`) |
+|---|---|---|
+| Compiler forces handling | Yes | No |
+| `@Transactional` rolls back by default | **No**, it commits | Yes |
+| Works through lambdas and streams | Awkward | Yes |
+| Good for | Low-level I/O APIs | Business rules, wrapped I/O failures |
+
+That rollback row is the bank bug: a service that throws a checked exception after a debit **commits** the debit unless you set `rollbackFor`. See [@Transactional](/docs/spring/transactional).
 
 ## Gotchas
 
-- **Assuming `err` is always an `Error`:** In TypeScript (`useUnknownInCatchVariables`), `catch (err)` types `err` as `unknown`. Narrow with `err instanceof Error ? err.message : String(err)`.
-- **Catching too broadly:** Wrapping a 100-line function in one `try/catch` catches unrelated `TypeError`s and treats them like a network timeout. Keep `try` blocks tight around the I/O call.
-- **Retrying non-idempotent writes blindly:** Retrying a `POST /payments` call on timeout without an idempotency key can charge a customer twice.
+- **`catch (Exception e)`** also catches `InterruptedException` and your own bugs (`NullPointerException`). Catch the types you can name.
+- **Swallowing `InterruptedException`.** Without `Thread.currentThread().interrupt()`, a shutdown can't stop the thread.
+- **Log and rethrow at every layer.** The same stack trace appears five times. Log once, at the boundary.
+- **Leaking internals.** SQL errors or stack traces in the response help attackers. Put a safe `detail`; keep the rest in the log.
+- **Retrying a payment blindly.** Retrying `POST /transfers` after a timeout without an idempotency key can move money twice.
 
-## Production checklist
+## Say it in an interview
 
-- [ ] No empty `catch` blocks exist; every catch handles, wraps, or rethrows.
-- [ ] Caught `unknown` values are narrowed safely before reading `.message`.
-- [ ] Wrapped errors pass `{ cause: err }` to preserve root context.
-- [ ] Boundary handlers map expected errors to 4xx responses and log unexpected 5xx errors once.
+<Callout title="Say it in an interview (30 seconds)">
+"I separate expected failures, like not enough money, from bugs. Expected ones are typed exceptions that the boundary maps to a 4xx `ProblemDetail`; bugs fail fast and become a 500 that is logged once. When I wrap an exception I always pass the cause, so the root stays in the trace. In MiniBank a `@RestControllerAdvice` does all the mapping, and services never build HTTP responses. In Spring I prefer unchecked exceptions, because checked ones don't roll back `@Transactional` by default. The trade-off: unchecked exceptions are invisible in signatures, so I document them with `@throws`."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I wrap everything in try/catch." | "I catch only what I can handle here; the rest goes to one boundary handler." |
+| "Checked exceptions are safer." | "They force handling, but they commit a `@Transactional` method by default. I use unchecked plus `@throws` docs." |
+| "I log the error and rethrow it." | "I wrap with the cause and log once at the boundary, so one failure is one log entry." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Exception or `Optional`/result for "not found"? | `Optional` when absence is normal for the caller; an exception when it breaks the request. |
+| What does `Error` mean? | Serious JVM problems (`OutOfMemoryError`); don't catch them in business code. |
+| try-with-resources? | It closes resources and keeps close-failures as suppressed exceptions, not lost ones. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A MiniBank job imports a partner settlement file. The code is:
+
+```java title="SettlementImport.java (excerpt)"
+try {
+    rows = parser.parse(file);
+    ledger.post(rows);
+} catch (Exception e) {
+    log.warn("import problem");
+}
+```
+
+Operations say "some days the totals don't match, and the logs say nothing". List what is wrong and rewrite the plan.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. `catch (Exception e)` catches a parse error, a database error and a bug the same way.
+2. The log has no exception, so the cause and the stack trace are lost.
+3. It continues as if nothing happened: a half-posted file looks like success.
+4. If `post` is `@Transactional` and throws a checked exception, part of it may commit.
+
+**Rewrite:** parse first and fail the whole file on a bad row (`SettlementFormatException` with the row number and the cause). Post all rows in one transaction. Let unexpected exceptions reach the job runner, which logs once with the stack trace and marks the job failed, so it alerts. Reconciliation then shows the file as "not imported" instead of "imported wrong".
+
+**Say it:** "The catch turned a loud failure into silent bad data. I made the import all-or-nothing and let failures reach one place that logs and alerts."
+
+</details>
 
 <KeyTakeaways
   items={[
-    "Separate expected domain outcomes (404, validation) from unexpected failures.",
-    "Use discriminated unions ({ ok: true } | { ok: false }) for common expected outcomes.",
-    "Wrap rethrown errors with { cause } and log once at the system boundary.",
-    "Narrow catch (err: unknown) values before accessing Error properties.",
+    "Separate expected business failures from bugs.",
+    "Always wrap with the cause; never swallow an exception.",
+    "Map exceptions to ProblemDetail once, at the boundary, and log there.",
+    "Checked exceptions commit a @Transactional method unless you set rollbackFor.",
   ]}
 />
 
@@ -135,19 +252,35 @@ async function loadUser(id: string): Promise<LoadUserResult> {
 
 <Quiz questions={[
   {
-    question: "Why should you pass { cause: err } when throwing a new Error inside a catch block?",
+    question: "Why pass the original exception when you throw a new one in a catch block?",
     options: [
-      { label: "It preserves the original error and stack trace alongside the new context", description: "Debugging tools and loggers can inspect the full cause chain.", correct: true },
-      { label: "It automatically retries the failed operation", description: "Error cause only attaches metadata; it does not retry." },
-      { label: "It suppresses the error in production logs", description: "It enriches the error rather than hiding it." }
+      { label: "The stack trace keeps the root error under 'Caused by'", description: "You add context without losing the real reason.", correct: true },
+      { label: "Java retries the original call", description: "A cause is only data; nothing is retried." },
+      { label: "It hides the error from production logs", description: "It adds information; it hides nothing." }
     ]
   },
   {
-    question: "Where should an application log an unexpected error and turn it into an HTTP 500 response?",
+    question: "Where should MiniBank turn an exception into a 503 response and log it?",
     options: [
-      { label: "At the top-level route or request boundary", description: "Logging once at the boundary avoids duplicate log noise.", correct: true },
-      { label: "Inside every helper function that touches the database", description: "Logging at every layer produces duplicate stack traces." },
-      { label: "Never—let the process crash on every bad request", description: "A single bad request should return 500, not crash the server." }
+      { label: "In one @RestControllerAdvice at the web boundary", description: "One place, one log entry, one response shape.", correct: true },
+      { label: "In every service and repository method", description: "That logs the same failure many times and mixes HTTP into business code." },
+      { label: "Nowhere: let the JVM print it", description: "The client gets an unclear 500 and the log has no context." }
+    ]
+  },
+  {
+    question: "A @Transactional transfer method debits, then throws IOException (checked). No rollbackFor is set. What happens? (Spring @Transactional)",
+    options: [
+      { label: "The debit commits", description: "By default only unchecked exceptions and Error roll back.", correct: true },
+      { label: "The debit rolls back", description: "Only with rollbackFor = IOException.class or Exception.class." },
+      { label: "Spring converts it to RuntimeException and rolls back", description: "Spring passes the checked exception through unchanged." }
+    ]
+  },
+  {
+    question: "You catch InterruptedException in a worker thread. What else must you do?",
+    options: [
+      { label: "Call Thread.currentThread().interrupt() before stopping or rethrowing", description: "Catching clears the flag; restoring it lets shutdown work.", correct: true },
+      { label: "Nothing; it is just a checked exception", description: "Swallowing it can stop the app from shutting down cleanly." },
+      { label: "Call System.exit(1)", description: "Killing the JVM is never the job of a business method." }
     ]
   }
 ]} />

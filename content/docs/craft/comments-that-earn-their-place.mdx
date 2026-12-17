@@ -1,43 +1,46 @@
 ---
 title: "Comments That Earn Their Place"
-description: Write comments that explain why a decision exists or warn of non-obvious constraints, instead of narrating what the code already says.
-updated: "2026-11-27"
+description: Write comments that explain why a choice exists or warn of a hidden constraint, and Javadoc for public contracts, instead of narrating the code.
+updated: "2026-12-17"
 verified: "2026-11-27"
 kind: note
 type: explanation
 level: beginner
-tags: [craft, comments, documentation, maintainability]
+tags: [craft, comments, javadoc, maintainability, java]
 tested_with:
-  typescript: "5.x"
+  java: "25 (javac, compile only)"
 cards:
   - q: "What question should a good inline comment answer?"
-    a: "Why the code does something this way, or what external constraint makes a simpler approach unsafe."
-  - q: "Why are comments that restate the code harmful?"
-    a: "They add visual noise and often go stale when the code changes, actively misleading future readers."
-  - q: "What should a TODO comment always include?"
-    a: "A specific owner or ticket reference and the condition under which it can be resolved or removed."
-  - q: "When is a JSDoc comment worth writing?"
-    a: "On exported functions, types, and public APIs to document contracts, invariants, units, and edge cases."
+    a: "Why the code does it this way, or which outside rule makes the simpler way unsafe."
+  - q: "Why are comments that repeat the code harmful?"
+    a: "They add noise and go stale when the code changes, and then they mislead the next reader."
+  - q: "What should a TODO always include?"
+    a: "A ticket or owner, and the condition under which it can be removed."
+  - q: "When is a Javadoc comment worth writing?"
+    a: "On public methods and types, to state the contract: units, allowed inputs, thrown exceptions and side effects."
 related:
   - craft/naming-things
   - craft/functions-and-modules
   - process/adr
 sources:
+  - title: "Oracle: How to Write Doc Comments for the Javadoc Tool"
+    url: https://www.oracle.com/technical-resources/articles/java/javadoc-tool.html
+  - title: "Google Java Style Guide, §7: Javadoc"
+    url: https://google.github.io/styleguide/javaguide.html#s7-javadoc
   - title: "A Philosophy of Software Design (John Ousterhout, Ch. 13: Comments Should Describe Things That Aren't Obvious from the Code)"
     url: https://web.stanford.edu/~ouster/cgi-bin/book.php
-  - title: "Google Technical Writing One: Clear Sentences"
-    url: https://developers.google.com/tech-writing/one
 ---
 
 ## TL;DR
 
-Code already shows *what* happens and *how*. Comments earn their place when they explain *why* a non-obvious choice was made, document a public contract, or warn about an external constraint.
+Code already shows *what* happens. A comment earns its place when it says *why*, warns of an outside rule, or states a public contract (Javadoc).
+If a comment explains *what*, rename or extract instead. Delete commented-out code; Git keeps it.
 
 <YouWillLearn
   items={[
-    "Spot and delete noisy comments that merely repeat the syntax",
-    "Write concise 'why' comments for workarounds, ordering, and invariants",
-    "Document public module contracts and actionable TODOs",
+    "Spot and delete comments that only repeat the code",
+    "Write short 'why' comments for workarounds, ordering and invariants",
+    "Write Javadoc that states a public contract",
   ]}
 />
 
@@ -58,66 +61,123 @@ Code already shows *what* happens and *how*. Comments earn their place when they
   ]}
 />
 
-## Why it matters
-
-Stale comments are worse than no comments. When a developer changes a condition without updating the comment above it, the next engineer trusts the comment and introduces a bug.
-
-On the other hand, deleting *all* comments leaves future maintainers guessing why a weird `setTimeout(..., 0)` or a specific sort order is there—and they might "clean it up" and break production.
-
 ## Before and after: what vs why
 
-In the "before" example, the comments repeat TypeScript syntax line by line. In the "after" example, clear naming replaces the noise, and one short comment explains the external billing rule.
+MiniBank posts monthly interest. In the "before", every comment repeats the line under it, and the one thing a reader needs to know is missing.
 
-```typescript
-// Before: narrating obvious syntax
-// Loop through items
-for (const item of items) {
-  // Add price multiplied by quantity to total
-  total += item.price * item.qty;
+```java
+// ❌ comments narrate the syntax
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.List;
+
+class InterestJob {
+    BigDecimal total(List<BigDecimal> dailyInterest) {
+        // start at zero
+        BigDecimal t = BigDecimal.ZERO;
+        // loop over the days
+        for (BigDecimal d : dailyInterest) {
+            // add the day
+            t = t.add(d);
+        }
+        // round to 2 decimals
+        return t.setScale(2, RoundingMode.HALF_EVEN);
+    }
 }
-// Round to 2 decimal places
-return Math.round(total * 100) / 100;
 ```
 
-```typescript
-// After: code states what happens; comment explains the billing invariant
-const subtotalCents = items.reduce(
-  (sum, item) => sum + item.unitPriceCents * item.quantity,
-  0,
-);
+In the "after", names carry the *what*. One comment carries the *why*: an invariant that a "simplification" would break.
 
-// Payment gateway requires integer cents rounded half-up per invoice, not per line item.
-return Math.round(subtotalCents);
+```java
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.List;
+
+class MonthlyInterest {
+    /**
+     * Sums one month of daily interest for one account.
+     *
+     * @param dailyInterestUsd unrounded daily amounts, one per calendar day
+     * @return the amount to post, rounded to cents
+     */
+    BigDecimal amountToPost(List<BigDecimal> dailyInterestUsd) {
+        // Round once per month, not per day: daily rounding drifts from the rate in the product terms.
+        return dailyInterestUsd.stream()
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_EVEN);
+    }
+}
 ```
+
+The rounding rule here is a MiniBank example, not a regulation. Your bank's product terms decide it, and that is exactly why the comment exists.
+
+## Why it matters
+
+A stale comment is worse than none. Someone changes the condition, forgets the comment, and the next engineer trusts the comment. But no comments at all leave readers guessing why an odd order or a strange check is there, and they "clean it up" and break production.
 
 ## Four kinds of comments that earn their place
 
-| Comment type | Example | Why it helps |
+| Kind | Example | Why it helps |
 |---|---|---|
-| **External constraint** | `// Stripe webhooks may arrive out of order; ignore older timestamps.` | Prevents someone from removing a crucial guard |
-| **Performance trade-off** | `// Build a Set once (O(n)) instead of nested .includes() (O(n^2)).` | Explains extra setup code |
-| **Public API contract** | JSDoc on exported functions noting units or thrown errors | Shows up in IDE hover tooltips |
-| **Tracked TODO** | `// TODO(ENG-412): remove fallback after v2 mobile clients reach 99%.` | Gives a clear removal trigger |
+| **Outside constraint** | `// The partner may resend a webhook; the unique key makes the second insert a no-op.` | Stops someone removing a guard |
+| **Performance trade-off** | `// Load all rates once; one query per transfer was the slow part.` | Explains extra setup |
+| **Public contract** | Javadoc with `@param`, `@return`, `@throws` | Shows in IDE hover; units and errors are clear |
+| **Tracked TODO** | `// TODO(MB-412): remove after the v2 mobile app is the only client.` | Has an owner and an end |
 
 ## Gotchas
 
-- **Commented-out code:** Delete dead code instead of commenting it out. Git history keeps every old version if you ever need it back.
-- **Unanchored TODOs:** A bare `// TODO: fix later` sits in the codebase for years. Always attach a ticket ID or concrete condition.
-- **Using comments to excuse messy code:** If you need a paragraph to explain a complicated expression, extract a well-named helper function first.
+- **Commented-out code.** Delete it. `git log -S` finds it again if you ever need it.
+- **TODO without an anchor.** `// TODO: fix later` lives for years. Attach a ticket or a condition.
+- **A comment that excuses messy code.** If a long expression needs a paragraph, extract a well-named method first.
+- **Javadoc that repeats the signature.** `@param amount the amount` adds nothing. Say the unit, the range, or what happens on bad input.
 
-## Production checklist
+## Say it in an interview
 
-- [ ] No commented-out code blocks remain in the diff.
-- [ ] Every inline comment explains *why* or warns of a constraint, not *what*.
-- [ ] Every `TODO` includes a ticket or clear condition.
-- [ ] Exported functions with non-obvious invariants or units have short JSDoc notes.
+<Callout title="Say it in an interview (30 seconds)">
+"I write comments for the *why*, not the *what*: a hidden constraint, a workaround, or a public contract in Javadoc. Names should carry the *what*, because comments that repeat code go stale and mislead. In MiniBank the interest job has one comment, that we round once a month, not daily, because a well-meant cleanup would change customers' money. The trade-off: comments aren't checked by the compiler, so I keep them few and short, and put long reasoning in an ADR or the commit message."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Good code needs no comments." | "Good names remove *what* comments. *Why* and contracts still need words." |
+| "I comment every method." | "I write Javadoc on public API and a one-line *why* where a reader would be surprised." |
+| "I keep old code commented out just in case." | "Git keeps it. Dead code in the file only confuses searches." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Where does a long design reason go? | An ADR or the commit message, linked from the PR; the code gets one line at most. |
+| How do you stop comments going stale? | Fewer comments, close to the code they explain, and reviewers check them like code. |
+| Javadoc on private methods? | Rarely. The audience is callers; private code should explain itself through names. |
+
+## Practice: solve it, then explain it
+
+**Problem.** Which of these comments would you keep, rewrite or delete? Say why for each.
+
+1. `// increment retry counter` above `retries++;`
+2. `// NBC requires this` above a check that blocks transfers to frozen accounts.
+3. `// Lock both accounts in id order to avoid deadlock.` above the lock call in `TransferService`.
+4. A 12-line commented-out old fee calculation.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Delete.** It repeats the code.
+2. **Rewrite.** The *why* is good, but "NBC requires this" can't be checked. Name the rule or link the internal policy, or the next reader can't tell if it still applies.
+3. **Keep.** It explains a hidden constraint; removing the ordering brings deadlocks back.
+4. **Delete.** Git history keeps it.
+
+**Say it:** "I keep comments that protect a decision a reader would otherwise undo, and delete those that repeat code or keep dead code alive."
+
+</details>
 
 <KeyTakeaways
   items={[
-    "Let clear variable and function names show what the code does.",
-    "Use comments to capture why a choice was made or what external constraint applies.",
-    "Delete commented-out code; rely on Git history instead.",
-    "Attach a ticket or condition to every TODO comment.",
+    "Let names say what the code does.",
+    "Use comments for why, outside constraints and public contracts.",
+    "Delete commented-out code; rely on Git history.",
+    "Give every TODO a ticket or a removal condition.",
   ]}
 />
 
@@ -127,17 +187,25 @@ return Math.round(subtotalCents);
   {
     question: "Which inline comment adds real value?",
     options: [
-      { label: "// Retry 429s only; 400s indicate a bad payload and will never succeed.", description: "Explains the reasoning behind the branch condition.", correct: true },
-      { label: "// Check if status is 429", description: "Restates the if statement right below it." },
+      { label: "// Retry 429 and 503 only; other 4xx means a bad request that will fail again.", description: "Explains the reasoning behind the condition.", correct: true },
+      { label: "// Check if status is 429", description: "Repeats the if statement below it." },
       { label: "// Increment counter by 1", description: "Narrates basic syntax." }
     ]
   },
   {
     question: "What should you do with old code you no longer need?",
     options: [
-      { label: "Delete it and rely on Git history if you need it later", description: "Commented-out code clutters searches and confuses readers.", correct: true },
-      { label: "Comment it out with a date", description: "Dead code rarely gets cleaned up and rots quickly." },
-      { label: "Wrap it in if (false)", description: "Still adds dead code to the file." }
+      { label: "Delete it and rely on Git history", description: "Commented-out code clutters searches and confuses readers.", correct: true },
+      { label: "Comment it out with a date", description: "Dead code rarely gets cleaned up." },
+      { label: "Wrap it in if (false)", description: "Still dead code, and now it also compiles." }
+    ]
+  },
+  {
+    question: "Which Javadoc line is most useful on public BigDecimal fee(BigDecimal amount)?",
+    options: [
+      { label: "@param amount transfer amount in the account currency, must be positive", description: "States the unit and the allowed range.", correct: true },
+      { label: "@param amount the amount", description: "Repeats the parameter name." },
+      { label: "@param amount BigDecimal", description: "Repeats the type the signature already shows." }
     ]
   }
 ]} />

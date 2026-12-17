@@ -1,12 +1,30 @@
 ---
 title: Foundations
-description: Git, shells and the everyday tools under everything else.
+description: Git, networking, HTTP, Linux, firewalls, TLS, backups, observability and sizing; the everyday tools under everything else.
 type: explanation
 level: beginner
 status: stable
-updated: 2026-11-27
+updated: "2026-12-17"
 ---
 
-Git, shells and the everyday tools under everything else.
+## TL;DR
+The tools under every Java service: Git for code, DNS/TCP/TLS/HTTP for every call, Linux for the server, backups and metrics for when things go wrong.
+Each page uses MiniBank, a Spring Boot bank app on Linux and PostgreSQL, as its example.
+
+## Suggested order
+
+| Step | Page | You will be able to |
+|---|---|---|
+| 1 | [Git cheatsheet](/docs/foundations/git-cheatsheet) | Branch, undo and recover safely |
+| 2 | [Git internals](/docs/foundations/git-internals) | Explain commits, refs, merge vs rebase |
+| 3 | [Networking basics](/docs/foundations/networking-basics) | Say which step failed: DNS, TCP, TLS or HTTP |
+| 4 | [HTTP methods and status codes](/docs/foundations/http-methods-and-status-codes) | Pick the right method and status for a REST API |
+| 5 | [Linux processes and signals](/docs/foundations/linux-processes-signals) | Shut a container down without losing requests |
+| 6 | [Linux server hardening](/docs/foundations/linux-server-hardening) | Lock down SSH and users on one server |
+| 7 | [Firewall basics](/docs/foundations/firewall-basics) | Allow only the ports a service needs |
+| 8 | [Reverse proxy and TLS](/docs/foundations/reverse-proxy-tls) | Put Nginx and current TLS in front of an app |
+| 9 | [Backups and DR](/docs/foundations/backups-and-dr) | Set RPO/RTO and restore Postgres to a point in time |
+| 10 | [Observability](/docs/foundations/observability) | Use metrics, traces and logs with SLOs |
+| 11 | [Sizing and cost](/docs/foundations/sizing-and-cost) | Turn traffic into CPU, pool and disk numbers |
 
 <LearningMap section="foundations" />

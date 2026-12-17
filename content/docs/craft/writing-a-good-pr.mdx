@@ -1,43 +1,47 @@
 ---
 title: "Writing a Good Pull Request"
-description: Keep PRs small, focused on one change, and documented with why, how to verify, and any rollback notes.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: The author's side of code review. Keep PRs small and single-purpose, self-review the diff, and explain why, what and how you verified it.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: beginner
-tags: [craft, pull-requests, code-review, git]
+tags: [craft, pull-requests, code-review, git, java]
 tested_with:
-  git: "2.x"
+  java: "25 (javac, compile only)"
 cards:
-  - q: "Why are small pull requests reviewed faster and more thoroughly than large ones?"
-    a: "Reviewers can hold the full change in working memory, spot subtle bugs, and respond within hours instead of postponing a 1,000-line diff."
-  - q: "What three things should every pull request description answer?"
-    a: "Why the change is needed, what changed at a high level, and how the author verified it."
-  - q: "Why should you review your own diff before requesting review?"
-    a: "Self-review catches leftover debug logs, unrelated edits, and unclear names before a teammate spends time on them."
-  - q: "What is 'stacking' or splitting a large feature into small PRs?"
-    a: "Breaking one big task into sequential, independently reviewable PRs (schema, backend logic, UI) that each keep main green."
+  - q: "Why are small pull requests reviewed faster and better?"
+    a: "The reviewer can hold the whole change in mind, spot subtle bugs, and fit the review between other work instead of postponing it."
+  - q: "What three things should every PR description answer?"
+    a: "Why the change is needed, what changed at a high level, and how you verified it."
+  - q: "Why review your own diff before asking for review?"
+    a: "You catch debug output, unrelated edits, leaked data in logs and unclear names before a teammate spends time on them."
+  - q: "How do you split a large feature into PRs?"
+    a: "Into steps that each keep main green: a compatible schema change, then pure domain logic with tests, then wiring behind a flag."
 related:
   - craft/reviewing-a-pr
-  - craft/git-workflow-for-teams
   - process/code-review
+  - craft/git-workflow-for-teams
 sources:
   - title: "Google Engineering Practices: Small CLs"
     url: https://google.github.io/eng-practices/review/developer/small-cls.html
   - title: "Google Engineering Practices: Writing Good CL Descriptions"
     url: https://google.github.io/eng-practices/review/developer/cl-descriptions.html
+  - title: "Conventional Commits 1.0.0"
+    url: https://www.conventionalcommits.org/en/v1.0.0/
 ---
 
 ## TL;DR
 
-Write small, single-purpose PRs that explain *why* the change exists and *how* you tested it. Self-review your diff first so reviewers focus on design and correctness, not cleanup.
+Write small, single-purpose PRs that say **why**, **what** and **how you verified it**.
+Review your own diff first, so the reviewer spends time on design and correctness, not cleanup.
+This page is the author's job; [reviewing a PR](/docs/craft/reviewing-a-pr) is the reviewer's; [code review](/docs/process/code-review) is the team process.
 
 <YouWillLearn
   items={[
-    "Scope each PR to one logical change so reviews finish quickly",
-    "Write clear PR descriptions covering why, what, and verification",
-    "Self-review your diff and guide reviewers through tricky files",
+    "Scope each PR to one logical change",
+    "Write a description that covers why, what and verification",
+    "Catch your own mistakes with a self-review",
   ]}
 />
 
@@ -59,63 +63,128 @@ Write small, single-purpose PRs that explain *why* the change exists and *how* y
   ]}
 />
 
-## Why it matters
-
-A 1,200-line PR sits untouched in the review queue for days because nobody has an unbroken hour to read it. A 150-line PR with a clear description gets reviewed between meetings and catches bugs before they merge.
-
-## Before and after: PR description
+## Before and after: the description
 
 - **Before:**
   > `fix bug`
-  > `updated checkout.ts and tests`
+  > `updated TransferService and tests`
 
-- **After:**
-  > **Why:** Coupon discounts were applied after tax, so discounted orders were overcharged.
-  > **What:** Moved `applyCoupon` before `calculateTax` in `calculateOrderTotalCents` and added a regression test.
-  > **Verified:** `pnpm test` (unit test for `SAVE10` + tax) and manual check on staging checkout.
+- **After** (the first line is a Conventional Commit, so it can become the squash commit):
+  > **fix(transfer): apply the daily limit to the amount plus fee**
+  > **Why:** a customer could exceed the daily limit by the fee amount, because the check used the amount alone.
+  > **What:** `TransferLimitPolicy` now compares `amount + fee`; one new test for the exact boundary.
+  > **Verified:** `mvn verify` (new test fails on `main`, passes here); manual transfer of exactly the limit on the dev stack.
+  > **Risk / rollback:** no schema change; revert is safe.
 
-## Copyable PR checklist
+## Before and after: what self-review catches
+
+Read your own diff in the review tool, as a stranger would. Here is a typical leftover:
+
+```java
+// ❌ debug output left in, and it prints a full account number to standard out
+import java.math.BigDecimal;
+
+class TransferLimitCheck {
+    boolean isWithinLimit(String accountNo, BigDecimal amount, BigDecimal fee, BigDecimal dailyLimit) {
+        System.out.println("DEBUG limit check " + accountNo + " " + amount);
+        return amount.add(fee).compareTo(dailyLimit) <= 0;
+    }
+}
+```
+
+```java
+import java.math.BigDecimal;
+
+class TransferLimitPolicy {
+    boolean isWithinLimit(BigDecimal amount, BigDecimal fee, BigDecimal dailyLimit) {
+        return amount.add(fee).compareTo(dailyLimit) <= 0;
+    }
+}
+```
+
+The fix also dropped the unused `accountNo` parameter. In a bank, an account number in a log is customer data; self-review is the cheapest place to catch it.
+
+## Why it matters
+
+A huge PR waits in the queue because nobody has an unbroken hour for it, and then it gets a shallow review. A small PR with a clear description gets reviewed between meetings, and bugs are caught before merge.
+
+## Copyable PR template
 
 ```markdown
 ## Why
-<!-- Link the issue or describe the user/system problem. -->
+<!-- The problem, or a link to the issue. -->
 
 ## What changed
-- 
+-
 
 ## How it was verified
-- [ ] Unit / integration tests pass (`pnpm test`)
-- [ ] Typecheck and lint pass (`pnpm lint && pnpm typecheck`)
-- [ ] Tested manually (attach screenshot if UI changed)
+- [ ] `mvn verify` passes (unit and integration tests)
+- [ ] New test fails without the change
+- [ ] Manual check (steps, or a screenshot if UI changed)
+
+## Risk and rollback
+<!-- Schema change? Flag? Safe to revert? -->
 ```
 
 ## Split large changes cleanly
 
-When a feature needs 800 lines, split it into safe steps:
+When a feature needs hundreds of lines, split it into steps that each keep `main` green:
 
-1. **PR 1:** Database migration or schema change (backward-compatible).
-2. **PR 2:** Pure domain logic and unit tests.
-3. **PR 3:** API route or UI wiring behind a feature flag.
+1. **PR 1:** a backward-compatible Flyway migration (add a nullable column).
+2. **PR 2:** pure domain logic with unit tests, not yet called.
+3. **PR 3:** wiring (controller, config) behind a feature flag.
+4. **PR 4:** switch the flag on; later, remove the old path.
 
 ## Gotchas
 
-- **Drive-by formatting:** Auto-formatting unrelated files in your PR buries the real diff. Format only the lines you touched.
-- **Unanswered reviewer questions:** If a reviewer asks why you chose approach A over B, answer in the PR *and* add a short code comment if future readers would wonder the same thing.
-- **Draft vs Ready:** Open a Draft PR early if you want architecture feedback before writing every test.
+- **Drive-by formatting.** Reformatting unrelated files buries the real change. Format only what you touched, or send formatting as its own PR.
+- **Answering only in the PR.** If a reviewer asks "why A, not B?", answer there, and add a one-line code comment if future readers will ask too.
+- **Draft vs ready.** Open a draft early when you want design feedback before you write every test.
+- **Mixing refactor and feature.** Two intents in one diff hide the behaviour change. Split them.
 
-## Production checklist
+## Say it in an interview
 
-- [ ] PR covers one logical change (not a feature plus an unrelated refactor).
-- [ ] Author reviewed every line of `git diff` before assigning reviewers.
-- [ ] Description states *why*, *what*, and *how it was tested*.
-- [ ] CI checks are green before pinging reviewers.
+<Callout title="Say it in an interview (30 seconds)">
+"I keep PRs to one logical change and write why, what and how I verified it, plus risk and rollback. Small PRs get faster and deeper reviews. Before I ask anyone, I review my own diff; in MiniBank that's where I'd catch a debug line printing an account number. For a big feature I split the work: compatible migration, pure logic, wiring behind a flag. The trade-off is more PRs to manage, so each one must stand on its own and keep `main` green."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I open the PR when the feature is done." | "I plan the PRs before I code, so each is small and releasable." |
+| "The diff explains itself." | "The diff shows *what*; only the description can say *why* and how I verified it." |
+| "Reviewers will catch my mistakes." | "I self-review first, so reviewers spend their time on design and risk." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How small is small? | No hard limit: one self-contained change that a reviewer can understand quickly (Google, Small CLs). |
+| A reviewer is slow. What do you do? | Ping politely after a business day, offer a short walkthrough, and make the next PR smaller. |
+| You disagree with a review comment? | Explain your reason with data; if still stuck, ask a third person or the tech lead, don't argue in circles. |
+
+## Practice: solve it, then explain it
+
+**Problem.** You built "scheduled transfers" for MiniBank: a Flyway migration, a new `ScheduledTransfer` entity, a `@Scheduled` job, two endpoints, and you renamed `TransferRequest` to `TransferCommand` across 40 files. It's one 1,900-line PR. Split it and write the first PR's title.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. `refactor(transfer): rename TransferRequest to TransferCommand`: the 40-file rename alone, no behaviour change; easy to review with the IDE.
+2. `feat(db): add scheduled_transfer table`: compatible migration, unused.
+3. `feat(transfer): add ScheduledTransfer and its rules`: entity and pure logic with unit tests.
+4. `feat(transfer): run due scheduled transfers`: the job, behind a flag, with an integration test.
+5. `feat(api): scheduled transfer endpoints`: endpoints with authorization tests; switch the flag on in a later PR.
+
+**Say it:** "I pulled the mechanical rename out first, because it hides the real change, then shipped the feature in layers that each keep `main` green."
+
+</details>
 
 <KeyTakeaways
   items={[
-    "Keep PRs small and single-purpose so reviewers can spot real bugs quickly.",
-    "Explain why the change exists and how you verified it in the PR description.",
-    "Self-review your own diff to catch debug code and drive-by edits first.",
-    "Split large features into small, sequential PRs that each keep main healthy.",
+    "One logical change per PR.",
+    "The description says why, what, how verified, and the risk.",
+    "Self-review your diff before anyone else does.",
+    "Split big features into steps that each keep main green.",
   ]}
 />
 
@@ -123,19 +192,35 @@ When a feature needs 800 lines, split it into safe steps:
 
 <Quiz questions={[
   {
-    question: "What is the most important information to include in a PR description?",
+    question: "What is the most important content of a PR description?",
     options: [
-      { label: "Why the change is needed, what changed, and how it was verified", description: "Reviewers can read the diff for syntax, but need context for intent and testing.", correct: true },
-      { label: "A copy of every file path touched", description: "GitHub/GitLab already lists modified files." },
-      { label: "Only the ticket number with no summary", description: "Reviewers should not have to open three tabs to understand the PR." }
+      { label: "Why the change is needed, what changed, and how it was verified", description: "The diff shows syntax; only you can give intent and evidence.", correct: true },
+      { label: "A list of every file touched", description: "The review tool already lists files." },
+      { label: "Only the ticket number", description: "Reviewers shouldn't need three tabs to understand the PR." }
     ]
   },
   {
-    question: "Why should you self-review your PR diff before requesting a teammate's review?",
+    question: "Why self-review your diff before asking a teammate?",
     options: [
-      { label: "To catch leftover debug logs, missing tests, and unrelated edits first", description: "Saves reviewer time and speeds up approval.", correct: true },
-      { label: "Because Git requires the author to approve their own PR", description: "Git does not require self-approval." },
-      { label: "To skip running the test suite", description: "Self-review complements automated tests; it never replaces them." }
+      { label: "To catch debug output, unrelated edits and leaked data first", description: "It saves reviewer time and protects customer data.", correct: true },
+      { label: "Git requires the author to approve their own PR", description: "Git has no such rule." },
+      { label: "So you can skip the tests", description: "Self-review adds to tests; it never replaces them." }
+    ]
+  },
+  {
+    question: "Your PR has a 40-file rename and a new feature. What is the best move?",
+    options: [
+      { label: "Send the rename as its own refactor PR first", description: "The reviewer can then see the feature's real behaviour change.", correct: true },
+      { label: "Keep them together to save time", description: "The rename noise hides the risky lines." },
+      { label: "Drop the tests to make it smaller", description: "Smaller by losing evidence is worse, not better." }
+    ]
+  },
+  {
+    question: "Which first line works best as the squash commit? (git workflow)",
+    options: [
+      { label: "fix(transfer): apply the daily limit to amount plus fee", description: "Conventional Commit: type, scope and a clear description.", correct: true },
+      { label: "Updates", description: "Says nothing." },
+      { label: "WIP final final", description: "Not a description of the change." }
     ]
   }
 ]} />

@@ -1,125 +1,217 @@
 ---
-title: "Loading, Error, and Empty States: The Four UI States"
-description: Handle loading skeletons, boundary errors, empty collections, and success states predictably instead of showing infinite spinners or blank screens.
-updated: "2026-11-27"
-verified: "2026-11-27"
+title: "Loading, error and empty states: the four UI states"
+description: Every API-driven region has four states. Design loading, error, empty and success for the MiniBank transactions list, and map HTTP errors to messages.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: cheatsheet
 type: reference
 level: intermediate
-tags: [react, ui, ux, accessibility, loading, error-handling]
+tags: [react, ui, ux, accessibility, error-handling, interview]
 tested_with:
-  react: "19.3.1"
-  next: "16.4.6"
+  typescript: "7.0.2"
 cards:
-  - q: "What is the primary rule of a loading skeleton?"
-    a: "It must match the exact dimensions and layout of the final content to prevent layout shift (CLS)."
-  - q: "Why should an error state include a recovery action?"
-    a: "So the user can retry or navigate away instead of hitting a dead end."
-  - q: "What distinguishes an empty state from an error state?"
-    a: "An empty state represents a valid zero-data condition with a clear call to action; an error represents a failure."
+  - q: "What are the four states of an API-driven region?"
+    a: "Loading, error, empty and success."
+  - q: "Why must a skeleton match the final layout?"
+    a: "So the page doesn't jump when data arrives (layout shift, measured as CLS)."
+  - q: "How is an empty state different from an error state?"
+    a: "Empty is a valid answer with zero items, with a next step. Error is a failure, with a way to recover."
+  - q: "Should a 403 show a Retry button?"
+    a: "No. Retrying won't help. Explain the user has no access, or send them to log in again for a 401."
 related:
-  - frontend/react-component-architecture
+  - frontend/data-fetching-tanstack-query
   - frontend/nextjs-rendering-strategies
+  - frontend/accessibility-wcag-basics
+  - foundations/http-methods-and-status-codes
 sources:
   - title: "React docs: Suspense"
     url: https://react.dev/reference/react/Suspense
-  - title: "Next.js docs: Error Handling and Loading UI"
-    url: https://nextjs.org/docs/app/building-your-application/routing/loading-ui-and-streaming
-  - title: "software-engineering: Loading, error and empty states (author's notes)"
-    url: https://github.com/limme-learning/software-engineering/blob/main/09-accessibility/04-loading-error-empty-states.md
+  - title: "React docs: Catching rendering errors with an error boundary"
+    url: https://react.dev/reference/react/Component#catching-rendering-errors-with-an-error-boundary
+  - title: "Next.js docs: loading.js"
+    url: https://nextjs.org/docs/app/api-reference/file-conventions/loading
+  - title: "Next.js docs: error.js"
+    url: https://nextjs.org/docs/app/api-reference/file-conventions/error
+  - title: "web.dev: Cumulative Layout Shift (CLS)"
+    url: https://web.dev/articles/cls
+  - title: "W3C: Understanding 4.1.3 Status Messages"
+    url: https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html
 ---
 
 ## TL;DR
-Every asynchronous UI region has four states: **Loading** (layout-matching skeleton), **Error** (actionable failure message + retry), **Empty** (zero-data guidance + CTA), and **Success** (rendered content). Design all four before shipping.
+Every region that waits on the API has **four states**: loading, error, empty, success. Design all four before you ship.
+Loading keeps the layout; error says what failed and what to do; empty gives a next step. Announce changes to screen readers.
 
-## Why it exists
-Interfaces written with only the "Success" state in mind break the moment network latency, server failures, or empty collections occur. A spinner in the middle of a page or a blank screen causes user confusion and unnecessary support tickets. Treating the four states as standard contracts makes applications robust and predictable.
+## Key terms
 
-## The Four States Reference
-
-| State | Purpose | UX Rule |
+| Term | Standard meaning, in plain words | Source |
 |---|---|---|
-| **Loading** | Signal progress without layout shift | Use skeleton blocks matching final dimensions; avoid spinners for page transitions. |
-| **Error** | Explain what failed and how to recover | Plain language, persistent error code if helpful, and a clear "Try again" action. |
-| **Empty** | Guide the user when zero items exist | Contextual illustration/icon, clear explanation, and a primary call to action (e.g., "Create item"). |
-| **Success** | Deliver the expected content | Fast render, proper aria attributes, and smooth transition. |
+| **Suspense boundary** | A React component that shows a fallback while its children wait for data or code, so that the rest of the page can render | React docs, Suspense |
+| **Error boundary** | A component that catches render errors in its children and shows a fallback, so that one failure doesn't blank the page | React docs |
+| **Skeleton** | A placeholder with the shape of the coming content, so that the layout doesn't move when data arrives | Design practice |
+| **Layout shift (CLS)** | A metric for how much visible content moves unexpectedly, so that jumping pages can be measured | web.dev, CLS |
+| **Status message** | A change of content announced to assistive technology without moving focus | WCAG 2.2, 4.1.3 |
 
-## Do it
-### 1. Loading Skeletons
-```tsx
-export function TableSkeleton() {
-  return (
-    <div className="animate-pulse space-y-3">
-      <div className="h-8 w-1/3 rounded-card bg-muted" />
-      <div className="h-48 w-full rounded-card bg-muted" />
-    </div>
-  )
+Not the same as: **empty** vs **error**. "No transactions yet" is a correct answer. "Couldn't load transactions" is a failure.
+
+## Example first: the MiniBank transactions list
+
+| State | What the user sees | Rule |
+|---|---|---|
+| **Loading** | Five grey rows of the real row height | No full-page spinner, no jump |
+| **Error** | "Couldn't load your transactions." + **Try again** | Say what failed, offer the next step |
+| **Empty** | "No transactions yet." + **Make a transfer** | A normal state with a call to action |
+| **Success** | The list, newest first | Fast, labelled, keyboard reachable |
+
+The error message depends on the HTTP status from the Spring API:
+
+| Status | Message | Action |
+|---|---|---|
+| 401 | "Your session ended." | Log in again |
+| 403 | "You don't have access to this account." | None (no retry) |
+| 404 | "This account doesn't exist." | Back to accounts |
+| 429 / 503 | "MiniBank is busy. Try again in a moment." | Try again |
+| Network error | "You seem to be offline." | Try again |
+
+## ▶ Flow: one region, four states
+
+<Flow
+  id="ui-four-states"
+  title="Transactions list states"
+  nodes={[
+    { id: 'loading', label: 'Loading', subtitle: 'Skeleton rows', icon: 'interface', category: 'abstraction', rank: 0, order: 0 },
+    { id: 'answer', label: 'API answer', subtitle: 'GET /transactions', icon: 'gateway', category: 'edge', rank: 1, order: 0 },
+    { id: 'success', label: 'Success or empty', subtitle: 'Items or zero', icon: 'user', category: 'client', rank: 2, order: 0 },
+    { id: 'error', label: 'Error', subtitle: 'Message + action', icon: 'service', category: 'service', rank: 2, order: 1 },
+  ]}
+  steps={[
+    { edge: 'loading->answer', title: 'Request sent', text: 'The skeleton holds the space of the final rows.' },
+    { edge: 'answer->success', title: '200 OK', text: 'Zero items shows the empty state; otherwise the list.', kind: 'response', label: '200' },
+    { edge: 'answer->error', title: 'Failure', text: 'The status picks the message and whether Retry makes sense.', kind: 'error', label: '4xx/5xx' },
+    { edge: 'error->loading', title: 'Try again', text: 'Only for errors that can succeed later.', label: 'retry' },
+  ]}
+/>
+
+## Code
+
+Model the states as one type, so a component can't forget one:
+
+```ts title="viewState.ts (checked with tsc)"
+type Txn = { id: string; amount: string; currency: 'USD' | 'KHR'; bookedAt: string }
+
+export type ListState =
+  | { kind: 'loading' }
+  | { kind: 'error'; status: number | 'offline' }
+  | { kind: 'success'; items: Txn[] }
+
+export function errorCopy(status: number | 'offline'): { text: string; canRetry: boolean } {
+  if (status === 'offline') return { text: 'You seem to be offline.', canRetry: true }
+  if (status === 401) return { text: 'Your session ended. Please log in again.', canRetry: false }
+  if (status === 403) return { text: "You don't have access to this account.", canRetry: false }
+  if (status === 404) return { text: "This account doesn't exist.", canRetry: false }
+  if (status === 429 || status >= 500) return { text: 'MiniBank is busy. Try again in a moment.', canRetry: true }
+  return { text: "Couldn't load your transactions.", canRetry: false }
+}
+
+export function describe(state: ListState): string {
+  switch (state.kind) {
+    case 'loading': return 'Loading transactions'
+    case 'error': return errorCopy(state.status).text
+    case 'success': return state.items.length === 0 ? 'No transactions yet' : `${state.items.length} transactions`
+  }
 }
 ```
 
-### 2. Error Boundaries
-```tsx
-'use client'
-export function ErrorState({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
-  return (
-    <div role="alert" className="rounded-card border border-border p-6 text-center">
-      <h3 className="text-body font-semibold">Something went wrong</h3>
-      <p className="text-muted-foreground">{error.message}</p>
-      <button onClick={reset} className="mt-4 rounded-control bg-primary px-4 py-2 text-primary-foreground">
-        Try again
-      </button>
-    </div>
-  )
-}
+In React, keep the region's size and announce changes:
+
+```tsx title="TransactionsRegion.tsx (excerpt, React 19)"
+<section aria-labelledby="txn-title" aria-busy={state.kind === 'loading'}>
+  <h2 id="txn-title">Recent transactions</h2>
+  {state.kind === 'loading' && <RowSkeleton count={5} />}
+  {state.kind === 'error' && <ErrorPanel copy={errorCopy(state.status)} onRetry={refetch} />}
+  {state.kind === 'success' && state.items.length === 0 && <EmptyState action={<a href="/transfer">Make a transfer</a>} />}
+  {state.kind === 'success' && state.items.length > 0 && <TxnList items={state.items} />}
+  <p role="status" className="sr-only">{describe(state)}</p>
+</section>
 ```
 
-### 3. Empty States
-```tsx
-export function EmptyState({ title, description, action }: { title: string; description: string; action?: React.ReactNode }) {
-  return (
-    <div className="rounded-card border border-dashed border-border p-12 text-center">
-      <h3 className="text-body font-semibold">{title}</h3>
-      <p className="mt-1 text-muted-foreground">{description}</p>
-      {action && <div className="mt-4">{action}</div>}
-    </div>
-  )
-}
-```
+In Next.js, `loading.tsx` is a Suspense fallback and `error.tsx` is an error boundary for one route segment. Put one boundary per region that is useful alone, not one for the whole page.
 
 ## Gotchas
-- **Spinners everywhere** cause layout thrashing and anxiety; use skeletons that match final layout.
-- **Generic error messages** like "An error occurred" leave users helpless; state what failed and how to fix it.
-- **Empty states without CTAs** are dead ends; always give the user a next step.
-- **Hiding loading states** on fast connections hides regressions that slow connections will suffer from.
+- **A spinner for the whole page** hides content that is already there. Use per-region skeletons.
+- **Raw `error.message`** can leak internals ("NullPointerException at…"). Show a safe message; log the details with a trace id.
+- **Retry on every error** wastes time on 403 or 404. Retry only transient failures.
+- **Empty with no action** is a dead end. Give a next step.
+- **Flash of skeleton.** For fast answers, a short delay before showing the skeleton avoids a flicker.
 
-## Production checklist
-- [ ] Every asynchronous query has a matching skeleton that preserves container dimensions.
-- [ ] Error boundaries catch render failures and provide a recovery action (`reset`).
-- [ ] Empty states guide the user toward creating or finding data with a clear CTA.
-- [ ] Screen readers announce loading and error state changes via ARIA live regions.
-- [ ] Network failures and 4xx/5xx responses are tested in staging.
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Every region that waits on an API has four states: loading, error, empty and success. If you design only success, users get blank screens and dead ends. In MiniBank's transactions list, loading is five skeleton rows of the real height, empty says 'No transactions yet' with a transfer button, and the error message depends on the status: 401 asks to log in, 503 offers Try again, 403 offers no retry. The cost is more design and test work, so I model the states as one TypeScript union and test each one."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I show a spinner while loading." | "A skeleton of the final size, so nothing jumps, and `aria-busy` on the region." |
+| "On error I show the error message." | "A safe message chosen by status, a retry only when it can help, and a trace id in logs." |
+| "No data means an error." | "Zero items is a success with an empty state and a next step." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How does a screen reader learn the list loaded? | A `role="status"` region updated with "12 transactions". |
+| Where do error boundaries go? | Around each region that is useful alone, so one failure doesn't blank the page. |
+| What should the API return to help? | Problem Details with a stable `type`, so the UI can choose a message. |
+
+## Practice: solve it, then explain it
+
+**Problem.** MiniBank's dashboard has a balance card, a transactions list and an offers banner from a partner. When the partner is down, the whole dashboard shows "Something went wrong". Users call support thinking their money is gone. Redesign the states.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **One boundary per region.** Wrap the offers banner in its own error boundary and Suspense. If it fails, hide it or show a small "Offers unavailable".
+2. **Balance first.** The balance card has its own states. Its error says "Can't load your balance right now. Your money is safe." with Try again.
+3. **Calm copy by status.** A 503 from the partner never becomes a full-page error.
+4. **Monitor.** Log the partner failure with a trace id; alert if it lasts.
+
+**Say it:** "A failure in one region shouldn't take down the page. I gave each region its own boundary and states, so a partner outage only removes the offers banner."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
-    question: "Why should a loading skeleton match the exact dimensions of the incoming content?",
+    question: "Why should a skeleton match the final content size?",
     options: [
-      { label: "To prevent cumulative layout shift (CLS) when content loads", description: "Preserving dimensions stops the page from jumping around.", correct: true },
-      { label: "To make the app feel slower", description: "Skeletons make loading feel faster, not slower." },
-      { label: "To satisfy Tailwind requirements", description: "Layout stability is a core web vital requirement." }
+      { label: "So the layout doesn't shift when data arrives", description: "Layout shift is measured as CLS and annoys users.", correct: true },
+      { label: "So loading feels slower", description: "It should feel faster, not slower." },
+      { label: "Because Tailwind requires it", description: "It's a UX and Web Vitals rule, not a CSS-library rule." }
     ]
   },
   {
-    question: "What is the key difference between an empty state and an error state?",
+    question: "The API returns 200 with an empty list. Which state?",
     options: [
-      { label: "An empty state is a valid zero-data condition; an error state is a failure", description: "Zero items is normal; failure requires recovery.", correct: true },
-      { label: "Empty states use spinners", description: "Empty states show guidance and a CTA." },
-      { label: "Errors never have action buttons", description: "Errors should always have a retry or recovery action." }
+      { label: "Empty: a valid answer with a next step", description: "Zero items is normal.", correct: true },
+      { label: "Error", description: "Nothing failed." },
+      { label: "Loading forever", description: "The answer has arrived." }
+    ]
+  },
+  {
+    question: "Interleaving: which status should NOT show a Try again button?",
+    options: [
+      { label: "403 Forbidden", description: "Retrying won't grant access.", correct: true },
+      { label: "503 Service Unavailable", description: "A transient failure; retry can work." },
+      { label: "429 Too Many Requests", description: "Retry after a delay can work." }
     ]
   }
 ]} />
 
 ## Sources
 - [React docs: Suspense](https://react.dev/reference/react/Suspense)
-- [Next.js docs: Loading UI and Streaming](https://nextjs.org/docs/app/building-your-application/routing/loading-ui-and-streaming)
-- [software-engineering: Loading, error and empty states (author's notes)](https://github.com/limme-learning/software-engineering/blob/main/09-accessibility/04-loading-error-empty-states.md)
+- [React docs: Error boundaries](https://react.dev/reference/react/Component#catching-rendering-errors-with-an-error-boundary)
+- [Next.js docs: loading.js](https://nextjs.org/docs/app/api-reference/file-conventions/loading) and [error.js](https://nextjs.org/docs/app/api-reference/file-conventions/error)
+- [web.dev: Cumulative Layout Shift](https://web.dev/articles/cls)
+- [W3C: Understanding 4.1.3 Status Messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html)
+- Backend side: [HTTP status codes](/docs/foundations/http-methods-and-status-codes), [Validation and Problem Details](/docs/spring/validation-and-problem-details)

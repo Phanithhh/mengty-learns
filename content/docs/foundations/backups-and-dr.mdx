@@ -1,14 +1,14 @@
 ---
 title: Backups & Disaster Recovery
 description: Design reliable backups using RPO/RTO targets, the 3-2-1 rule, logical vs physical PostgreSQL backups, regular restore drills, and pragmatic DR tiers.
-updated: "2026-11-26"
-verified: "2026-11-26"
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: explanation
 level: beginner
-tags: [backups, disaster-recovery, postgres, rpo, rto]
+tags: [backups, disaster-recovery, postgres, rpo, rto, interview]
 tested_with:
-  postgresql: "19 (docs)"
+  postgresql: "18.7 (postgres:18-alpine: pg_dump/pg_restore drill and PITR)"
 cards:
   - q: "What is the difference between RPO and RTO?"
     a: "RPO (Recovery Point Objective) is the maximum acceptable data loss measured in time; RTO (Recovery Time Objective) is the maximum acceptable downtime to restore service."
@@ -30,6 +30,10 @@ sources:
     url: https://www.postgresql.org/docs/current/app-pgdump.html
   - title: "PostgreSQL Docs: pg_basebackup"
     url: https://www.postgresql.org/docs/current/app-pgbasebackup.html
+  - title: "PostgreSQL Docs: Continuous Archiving and Point-in-Time Recovery"
+    url: https://www.postgresql.org/docs/current/continuous-archiving.html
+  - title: "AWS Well-Architected: Reliability pillar, disaster recovery objectives"
+    url: https://docs.aws.amazon.com/wellarchitected/latest/reliability-pillar/disaster-recovery-dr-objectives.html
   - title: "Google SRE Book: Data Integrity — What You Read Is What You Wrote"
     url: https://sre.google/sre-book/data-integrity/
   - title: "learn-devops: Backup Strategy & Disaster Recovery (author's notes)"
@@ -37,7 +41,25 @@ sources:
 ---
 
 ## TL;DR
-Define **RPO** (how much data you can afford to lose) and **RTO** (how long you can stay down) before choosing backup tools. Follow the **3-2-1 rule**, pick **logical (`pg_dump`)** for small DBs or **physical (`pg_basebackup` + WAL)** for PITR, and schedule automated **restore drills**—an untested backup is a wish, not a plan.
+First agree **RPO** (how much data you may lose) and **RTO** (how long you may be down); they choose the tools.
+`pg_dump` copies one database at one moment; a base backup plus archived WAL restores to any second (PITR).
+Keep 3 copies, one off-site and immutable, and run restore drills: an untested backup is a wish.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **RPO** | A target for the maximum data loss, measured as time before the incident, so that you know how often to copy data | AWS Well-Architected, Reliability |
+| **RTO** | A target for the maximum time from outage to restored service, so that you know how fast recovery must be | AWS Well-Architected, Reliability |
+| **Logical backup** | A backup that saves data as SQL objects (`pg_dump`), so that it can be restored into another version or a single table | PostgreSQL docs, SQL dump |
+| **Base backup** | A copy of a whole PostgreSQL cluster's files taken while it runs, so that WAL can be replayed on top of it | PostgreSQL docs, continuous archiving |
+| **WAL** | The write-ahead log that records every change before it reaches the data files, so that the database can replay changes after a crash | PostgreSQL docs, WAL |
+| **PITR** | Recovery that replays archived WAL on a base backup up to a chosen time, so that you can stop just before a mistake | PostgreSQL docs, continuous archiving |
+
+Not the same as: **replica vs backup**. A replica copies your mistakes in seconds; a backup lets you go back to before them.
+
+## Example first: the 14:05 `DROP TABLE`
+At 14:05 a migration script drops MiniBank's `account` table in production. The read replica drops it a second later. The nightly `pg_dump` is from 02:00, so restoring it loses **12 hours of payments**: unacceptable for a bank. With a base backup and archived WAL, the team restores to **14:04:59**, just before the drop, and loses almost nothing. We ran exactly this drill on PostgreSQL 18.7 (see "Do it").
 
 ## Why it exists
 RAID mirrors, database replication, and `git push` protect against a single disk dying—not against an accidental `DROP TABLE`, a bad migration, or ransomware deleting your primary and replica together. Backups and Disaster Recovery (DR) exist to recover point-in-time state when replication faithfully copies your mistake.
@@ -77,17 +99,41 @@ RAID mirrors, database replication, and `git push` protect against a single disk
 - **Pilot Light / Warm Standby (medium, RTO minutes):** Small replica running in a second region, scaled up on failover.
 - **Multi-Region Active-Active (expensive, RTO seconds):** Simultaneous writes across regions—rarely needed below huge scale.
 
+### 4. Kubernetes and IaC
+In Kubernetes, back up the **data** (database, volumes) and the cluster **state** (etcd snapshot, or a tool such as Velero for objects and volumes). Manifests and Terraform state buckets need versioning too. See [Kubernetes pods and deployments](/docs/kubernetes/pods-deployments) for what is stateless.
+
 ## Do it
-Run a compressed custom-format logical dump and verify restoring it into a temporary database:
+Tested on `postgres:18-alpine` (PostgreSQL 18.7) with a 1,000-row `account` table.
+
+**1. Logical dump and restore drill:**
 
 ```bash
-# Create a compressed logical backup (not run)
-pg_dump --format=custom --file=app_$(date +%F).dump "$DATABASE_URL"
-
-# Restore drill into a scratch database (not run)
+pg_dump --format=custom --file=minibank.dump minibank
 createdb restore_drill
-pg_restore --dbname=restore_drill --no-owner app_2026-11-26.dump
+pg_restore --dbname=restore_drill --no-owner minibank.dump
+psql -d restore_drill -c "select count(*), sum(balance) from account"   # 1000 | 100000.00
 ```
+
+**2. Point-in-time recovery:** archive WAL, take a base backup, then restore to just before the mistake.
+
+```bash
+# postgresql.conf on the primary
+#   wal_level = replica
+#   archive_mode = on
+#   archive_command = 'cp %p /archive/%f'     # real setups copy to off-site storage
+pg_basebackup -D /backup/base -Fp -c fast
+
+# ... later: a row is inserted at T, then at T+1s someone runs DROP TABLE account ...
+
+# Restore: copy the base backup to a new data dir, then in its postgresql.conf:
+#   restore_command = 'cp /archive/%f %p'
+#   recovery_target_time = '<T>'
+#   recovery_target_action = 'promote'
+touch /restore/recovery.signal
+pg_ctl -D /restore start
+```
+
+Result: the log said `recovery stopping before commit of transaction ...`, and the table came back with **1,001 rows**, including the row written after the base backup.
 
 ## When you DON'T need this
 - **Git-backed static sites (like this one):** Every page, config, and script in Mengty Learns lives in Git (already replicated across developer laptops and GitHub). There is no production database to back up—rebuilding from `main` restores the entire site.
@@ -105,8 +151,52 @@ pg_restore --dbname=restore_drill --no-owner app_2026-11-26.dump
 - [ ] Backups are encrypted at rest and in transit, with keys stored separately from the data.
 - [ ] Automated restore drill runs on a schedule (monthly/quarterly) into an isolated scratch DB and verifies row counts.
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A backup is a copy you can restore to a known point; disaster recovery is the plan and practice for doing it within agreed RPO and RTO. Replication doesn't count, because it copies a `DROP TABLE` in seconds. For MiniBank's Postgres I'd run base backups plus continuous WAL archiving to an off-site, immutable bucket, so we can restore to the second before a bad migration, and I'd prove it with a scheduled restore drill. The trade-off is cost and effort: lower RPO and RTO mean more storage, standby servers and drills, so I match them to what an hour of downtime really costs."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "We have a replica, so we're covered." | "A replica is for availability (RTO). Backups plus WAL are for going back in time (RPO)." |
+| "We run `pg_dump` every night." | "That's an RPO of up to 24 hours. For payments I add WAL archiving for PITR." |
+| "Backups run fine, the job is green." | "Green means the copy ran. Only a timed restore drill proves RTO." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do you protect backups from ransomware? | A separate account, Object Lock (WORM), and a writer that can't delete. |
+| Logical or physical for a 2 TB database? | Physical: `pg_dump` and restore are too slow, and only physical gives PITR. |
+| What do you check in a drill? | Restore time against RTO, row counts and balance totals, and that the app starts. |
+
+## Practice: solve it, then explain it
+
+**Problem.** MiniBank's business says: "We may lose at most 5 minutes of transfers, and we must be back within 1 hour." Today you have nightly `pg_dump` to a bucket in the same cloud account. Design the new setup and the drill.
+
+<details>
+<summary>Show a model answer</summary>
+
+- **RPO 5 min:** continuous WAL archiving (with `archive_timeout` of a minute or so, so a quiet period still ships WAL), plus a daily base backup. A tool such as pgBackRest or Barman manages this.
+- **RTO 1 h:** time a restore of the largest database. If base backup + WAL replay takes over an hour, add a warm standby.
+- **3-2-1-1-0:** copies to a bucket in a **separate account** with Object Lock; keep the encryption keys apart from the data.
+- **Drill:** monthly, restore to a scratch server at a chosen time, compare row counts and the sum of balances with the source, and record the time taken.
+
+**Say it:** "The 5-minute RPO rules out nightly dumps, so I'd archive WAL continuously. The 1-hour RTO I'd prove with a timed drill. And I'd move backups to a separate account with Object Lock, so one stolen admin key can't delete both."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
+  {
+    question: "A bad migration ran at 14:05. You have a 02:00 base backup and every WAL file up to now. What do you restore to?",
+    options: [
+      { label: "The base backup plus WAL replay with recovery_target_time just before 14:05", description: "PITR stops replay before the bad transaction, so you keep all good writes after 02:00.", correct: true },
+      { label: "The 02:00 base backup only", description: "That throws away 12 hours of good transactions you could have kept." },
+      { label: "Promote the read replica", description: "The replica already applied the bad migration." }
+    ]
+  },
   {
     question: "Your nightly pg_dump runs at 02:00 UTC and the database is corrupted at 14:00 UTC. What is your actual RPO if you only have nightly dumps?",
     options: [
@@ -129,5 +219,7 @@ pg_restore --dbname=restore_drill --no-owner app_2026-11-26.dump
 - [PostgreSQL Docs: Backup and Restore](https://www.postgresql.org/docs/current/backup.html)
 - [PostgreSQL Docs: pg_dump](https://www.postgresql.org/docs/current/app-pgdump.html)
 - [PostgreSQL Docs: pg_basebackup](https://www.postgresql.org/docs/current/app-pgbasebackup.html)
+- [PostgreSQL Docs: Continuous Archiving and PITR](https://www.postgresql.org/docs/current/continuous-archiving.html)
+- [AWS Well-Architected: Disaster recovery objectives](https://docs.aws.amazon.com/wellarchitected/latest/reliability-pillar/disaster-recovery-dr-objectives.html)
 - [Google SRE Book: Data Integrity](https://sre.google/sre-book/data-integrity/)
 - [learn-devops: Backup Strategy & Disaster Recovery (author's notes)](https://github.com/limme-learning/learn-devops/blob/main/docs/07-backup-dr.md)

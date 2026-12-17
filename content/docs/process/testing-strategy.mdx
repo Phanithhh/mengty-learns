@@ -1,37 +1,49 @@
 ---
 title: Practical Testing Strategy
-description: Compare the test pyramid vs testing trophy, decide what to test where, test with in-memory fakes, tame flaky tests, and use coverage as a signal—with this site's real setup.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Decide what to test at which layer, name test doubles correctly, use fakes over mock soup, and treat coverage as a signal, with a MiniBank Java example.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: explanation
 level: intermediate
-tags: [process, testing, vitest, playwright, accessibility, ci-cd]
+tags: [process, testing, junit, mockito, spring-boot, banking, interview]
 tested_with:
+  java: "25 (compiled, not run)"
+  spring-boot: "4.2.0 (compiled, not run)"
   vitest: "5.1.1"
   playwright: "1.65.1"
   axe_core: "4.14.1"
   lhci: "0.16.1"
 cards:
-  - q: "How does the testing trophy differ from the classic test pyramid?"
-    a: "The pyramid puts most weight on isolated unit tests, while the testing trophy puts the largest share on integration tests backed by static types/linting."
-  - q: "Why should you prefer in-memory fakes over mock-heavy spies for repository or gateway tests?"
-    a: "Fakes implement the real port contract with simple in-memory state, so tests verify behavior without breaking whenever internal method calls are refactored."
-  - q: "Why is a high code-coverage percentage a signal rather than a goal?"
-    a: "Coverage measures which lines executed, not whether assertions checked the right behavior; chasing 100% often produces brittle tests around trivial getters while missing edge cases."
-  - q: "What are the three most common causes of flaky E2E tests?"
-    a: "Shared mutable state across parallel tests, arbitrary sleep/setTimeout waits instead of condition-based assertions, and external network dependencies."
+  - q: "What is the difference between a stub and a mock?"
+    a: "A stub returns canned answers so the test can run. A mock also checks which calls it received, so the test fails if the interaction is wrong."
+  - q: "What is a fake, and why is it often better than a mock for a repository?"
+    a: "A fake is a small working implementation, such as an in-memory map. Tests check the resulting state, so they survive refactoring of internal calls."
+  - q: "How does the testing trophy differ from the test pyramid?"
+    a: "The pyramid puts most tests in fast unit tests. The trophy (Kent C. Dodds) adds static analysis at the base and puts most weight on integration tests."
+  - q: "Why is code coverage a signal, not a goal?"
+    a: "It shows which lines ran, not whether any assertion checked the right result. A 95% target invites tests with no real assertions."
+  - q: "Which MiniBank checks need a real PostgreSQL instead of a fake?"
+    a: "Anything the database decides: locks under parallel transfers, unique constraints for idempotency keys, numeric rounding and SQL syntax."
 related:
-  - process/e2e-playwright-cypress
+  - java/unit-testing-junit
+  - spring/testing-with-testcontainers
   - process/contract-testing
-  - design/dependency-injection
-  - process/dor-dod-quality-gates
-  - ci-cd/this-site-pipeline
+  - process/e2e-playwright-cypress
+  - banking/change-and-release
 sources:
-  - title: "Martin Fowler: The Practical Test Pyramid"
+  - title: "Martin Fowler: Test Pyramid (bliki)"
+    url: https://martinfowler.com/bliki/TestPyramid.html
+  - title: "Ham Vocke: The Practical Test Pyramid (martinfowler.com)"
     url: https://martinfowler.com/articles/practical-test-pyramid.html
-  - title: "Vitest Documentation"
-    url: https://vitest.dev/guide/
+  - title: "Martin Fowler: Mocks Aren't Stubs (test double terms from Meszaros)"
+    url: https://martinfowler.com/articles/mocksArentStubs.html
+  - title: "Kent C. Dodds: The Testing Trophy and Testing Classifications"
+    url: https://kentcdodds.com/blog/the-testing-trophy-and-testing-classifications
+  - title: "JUnit User Guide"
+    url: https://docs.junit.org/current/user-guide/
+  - title: "Spring Framework: @MockitoBean (bean overriding in tests)"
+    url: https://docs.spring.io/spring-framework/reference/testing/annotations/integration-spring/annotation-mockitobean.html
   - title: "Playwright Documentation"
     url: https://playwright.dev/docs/intro
   - title: "software-engineering: Testing in Regulated Systems (author's notes)"
@@ -39,98 +51,384 @@ sources:
 ---
 
 ## TL;DR
-Put fast **pure logic and invariants** in unit tests, verify **module boundaries and UI** in integration tests with **in-memory fakes**, and keep **E2E / accessibility / Lighthouse** focused on critical paths. Treat **coverage as a signal** (not a target), and fix or delete **flaky tests** immediately.
+Test each rule at the **lowest layer that can catch its bug**: pure rules in unit tests, database behaviour against a real database, API shape with contracts, a few journeys end to end.
+Use **fakes** for your own ports and **mocks** only where the call itself matters. Treat **coverage as a signal** and fix or delete **flaky** tests at once.
 
-## Why it exists
-Teams without a clear testing strategy either write zero tests (shipping regressions every week) or build an inverted pyramid of slow, flaky Playwright suites that take 40 minutes in CI and fail on unrelated CSS animations.
+## Key terms
 
-## Mental model
-Each test layer trades **speed and isolation** for **real-world confidence**. Push checks as far down the stack as can still catch the real bug class.
+| Term | Meaning (ISO form) | Source |
+|---|---|---|
+| **Test pyramid** | A test-portfolio model that puts many fast unit tests at the base and few slow end-to-end tests at the top, so that most feedback is fast and cheap | Fowler, Test Pyramid (after Mike Cohn) |
+| **Testing trophy** | A test-portfolio model that adds static analysis at the base and puts most weight on integration tests, so that tests resemble how the software is used | Kent C. Dodds |
+| **Test double** | An object that replaces a real dependency in a test, so that the test is fast, repeatable and isolated | Fowler, Mocks Aren't Stubs (Meszaros' term) |
+| **Integration test** | A test that runs your code together with a real external part (database, broker, HTTP), so that wiring and real behaviour are checked | Vocke, Practical Test Pyramid |
+| **Flaky test** | A test that passes and fails on the same code, so that nobody can trust a red build | Playwright docs (retries, isolation) |
+| **Code coverage** | A metric of which lines or branches ran during tests, so that you can find untested code | JaCoCo documentation |
+
+**The five test doubles** (Meszaros' names, as Fowler explains them):
+
+| Double | What it does | MiniBank example |
+|---|---|---|
+| **Dummy** | Passed in but never used; fills a parameter | A `Clock` that the tested path never reads |
+| **Stub** | Returns canned answers | Partner bank always answers `"PB-123"` |
+| **Spy** | A stub that also records the calls it got | Counts how many SMS were "sent" |
+| **Mock** | Set up with expectations and **verifies** the calls | Fails if the partner bank is called twice |
+| **Fake** | A small working implementation with a shortcut | Accounts in a `HashMap` instead of PostgreSQL |
+
+## Example first: the MiniBank interbank transfer
+The MiniBank team adds "send money to another bank". The change goes to a change approval board, which asks: **what did you test, and where?** ([change and release](/docs/banking/change-and-release)).
+
+| Risk | Layer | Why there |
+|---|---|---|
+| Daily limit off by one cent | **Unit** (JUnit) | Pure rule; runs in milliseconds |
+| Debit without partner call, or partner called twice | **Unit with a fake and a mock** | The call itself is the risk |
+| Two parallel transfers overdraw the account | **Integration** (Testcontainers + PostgreSQL) | Only the real database locks |
+| Mobile app and API disagree on JSON fields | **Contract** (Pact) | Two teams deploy apart |
+| Customer can log in, send, see the receipt | **E2E** (Playwright), one journey | Proves the whole wiring |
 
 <Diagram
   id="testing-layers"
-  ariaLabel="Fast Vitest unit and invariant tests feed into integration tests with fakes and Playwright browser QA"
-  caption="This repo's test layers: fast Vitest invariants first, then Playwright layout/axe/Lighthouse QA."
+  ariaLabel="MiniBank test layers from fast unit tests to a few end-to-end journeys"
+  caption="Each layer is slower but closer to real use. Push a check as low as it can still catch the bug."
   nodes={[
-    { id: 'unit', label: 'Unit & Invariants', subtitle: 'Vitest + Node test', icon: 'ci', category: 'service', rank: 0, order: 0 },
-    { id: 'integ', label: 'Integration', subtitle: 'RTL + InMemoryRepo', icon: 'interface', category: 'abstraction', rank: 1, order: 0 },
-    { id: 'e2e', label: 'Browser QA & E2E', subtitle: 'Playwright + axe + LH', icon: 'gateway', category: 'edge', rank: 2, order: 0 },
+    { id: 'unit', label: 'Unit tests', subtitle: 'JUnit + fakes', icon: 'ci', category: 'service', rank: 0, order: 0 },
+    { id: 'integ', label: 'Integration', subtitle: 'Testcontainers', icon: 'db', category: 'data', rank: 1, order: 0 },
+    { id: 'contract', label: 'Contract', subtitle: 'Pact', icon: 'interface', category: 'abstraction', rank: 2, order: 0 },
+    { id: 'e2e', label: 'E2E journeys', subtitle: 'Playwright', icon: 'gateway', category: 'edge', rank: 3, order: 0 },
   ]}
   edges={[
-    { from: 'unit', to: 'integ', kind: 'request', label: 'ms feedback' },
-    { from: 'integ', to: 'e2e', kind: 'request', label: 'Built site' },
+    { from: 'unit', to: 'integ', kind: 'request', label: 'seconds' },
+    { from: 'integ', to: 'contract', kind: 'request', label: 'per API' },
+    { from: 'contract', to: 'e2e', kind: 'request', label: 'few only' },
   ]}
 />
+
+## Code: unit test, fake and mock
+These blocks compile together with JDK 25, JUnit 6, Mockito 5 and Spring Boot 4.2.0 (compiled, not run).
+
+```java title="TransferRules.java"
+import java.math.BigDecimal;
+
+public final class TransferRules {
+    public static final BigDecimal DAILY_LIMIT = new BigDecimal("5000.00");
+
+    private TransferRules() {}
+
+    public static boolean allowed(BigDecimal amount, BigDecimal sentToday) {
+        return amount.signum() > 0 && sentToday.add(amount).compareTo(DAILY_LIMIT) <= 0;
+    }
+}
+```
+
+A parameterized unit test pins the boundary, where off-by-one bugs live:
+
+```java title="TransferRulesTest.java"
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.math.BigDecimal;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+class TransferRulesTest {
+    @ParameterizedTest(name = "{0} after {1} today -> {2}")
+    @CsvSource({
+        "100.00, 0.00, true",
+        "0.01, 4999.99, true",
+        "0.02, 4999.99, false",
+        "0.00, 0.00, false",
+        "-5.00, 0.00, false"
+    })
+    void dailyLimit(BigDecimal amount, BigDecimal sentToday, boolean expected) {
+        assertThat(TransferRules.allowed(amount, sentToday)).isEqualTo(expected);
+    }
+}
+```
+
+The service talks to two ports. Our own `Accounts` port gets a **fake**; the partner bank gets a **mock**, because calling it twice would send money twice.
+
+```java title="Accounts.java"
+import java.math.BigDecimal;
+
+public interface Accounts {
+    BigDecimal balance(String accountNo);
+
+    void debit(String accountNo, BigDecimal amount);
+}
+```
+
+```java title="PartnerBank.java"
+import java.math.BigDecimal;
+
+public interface PartnerBank {
+    /** Returns the partner's reference for the payment. */
+    String send(String toAccountNo, BigDecimal amount);
+}
+```
+
+```java title="InterbankTransfer.java"
+import java.math.BigDecimal;
+
+public class InterbankTransfer {
+    private final Accounts accounts;
+    private final PartnerBank partner;
+
+    public InterbankTransfer(Accounts accounts, PartnerBank partner) {
+        this.accounts = accounts;
+        this.partner = partner;
+    }
+
+    public String send(String fromAccountNo, String toAccountNo, BigDecimal amount) {
+        if (accounts.balance(fromAccountNo).compareTo(amount) < 0) {
+            throw new IllegalStateException("insufficient funds");
+        }
+        accounts.debit(fromAccountNo, amount);
+        return partner.send(toAccountNo, amount);
+    }
+}
+```
+
+```java title="InMemoryAccounts.java"
+import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.Map;
+
+public class InMemoryAccounts implements Accounts {
+    private final Map<String, BigDecimal> balances;
+
+    public InMemoryAccounts(Map<String, BigDecimal> opening) {
+        this.balances = new HashMap<>(opening);
+    }
+
+    @Override
+    public BigDecimal balance(String accountNo) {
+        return balances.getOrDefault(accountNo, BigDecimal.ZERO);
+    }
+
+    @Override
+    public void debit(String accountNo, BigDecimal amount) {
+        balances.put(accountNo, balance(accountNo).subtract(amount));
+    }
+}
+```
+
+```java title="InterbankTransferTest.java"
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import java.math.BigDecimal;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class InterbankTransferTest {
+    private final InMemoryAccounts accounts = new InMemoryAccounts(Map.of("A-1", new BigDecimal("100.00")));
+    private final PartnerBank partner = mock(PartnerBank.class);
+    private final InterbankTransfer transfer = new InterbankTransfer(accounts, partner);
+
+    @Test
+    void debitsOnceAndSendsOnce() {
+        when(partner.send("B-9", new BigDecimal("25.00"))).thenReturn("PB-123");
+
+        assertThat(transfer.send("A-1", "B-9", new BigDecimal("25.00"))).isEqualTo("PB-123");
+        assertThat(accounts.balance("A-1")).isEqualByComparingTo("75.00");
+        verify(partner, times(1)).send("B-9", new BigDecimal("25.00"));
+    }
+
+    @Test
+    void refusedTransferNeverReachesThePartner() {
+        assertThatThrownBy(() -> transfer.send("A-1", "B-9", new BigDecimal("500.00")))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(accounts.balance("A-1")).isEqualByComparingTo("100.00");
+        verifyNoInteractions(partner);
+    }
+}
+```
+
+Read the two kinds of assertion: the **fake** is checked by its **state** (the balance), the **mock** by its **calls**. Only check calls where the call is the risk.
+
+When you need Spring's wiring, Spring Boot 4 replaces a bean with `@MockitoBean` (the old `@MockBean` is gone in Boot 4):
+
+```java title="InterbankTransferSpringTest.java"
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
+
+import java.math.BigDecimal;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+@SpringBootTest(classes = InterbankTransferSpringTest.Config.class)
+class InterbankTransferSpringTest {
+
+    @Configuration(proxyBeanMethods = false)
+    static class Config {
+        @Bean
+        Accounts accounts() {
+            return new InMemoryAccounts(Map.of("A-1", new BigDecimal("100.00")));
+        }
+
+        @Bean
+        InterbankTransfer interbankTransfer(Accounts accounts, PartnerBank partner) {
+            return new InterbankTransfer(accounts, partner);
+        }
+    }
+
+    @MockitoBean
+    PartnerBank partner;
+
+    @Autowired
+    InterbankTransfer transfer;
+
+    @Test
+    void springWiresTheServiceWithTheMockedPartner() {
+        when(partner.send(eq("B-9"), any())).thenReturn("PB-7");
+
+        assertThat(transfer.send("A-1", "B-9", new BigDecimal("10.00"))).isEqualTo("PB-7");
+    }
+}
+```
+
+The concurrency and idempotency checks need a real PostgreSQL: see [integration tests with Testcontainers](/docs/spring/testing-with-testcontainers). JUnit and Mockito basics are in [unit testing with JUnit](/docs/java/unit-testing-junit).
 
 ## Core concepts
 
 ### 1. Test pyramid vs testing trophy
-- **Test pyramid:** Many fast unit tests at the base, fewer integration tests in the middle, and a handful of end-to-end (E2E) browser tests at the top. Works well for algorithm-heavy backends and domain cores.
-- **Testing trophy:** Static analysis (TypeScript + ESLint) at the base, a thick middle of **integration tests** (e.g., React Testing Library + real HTTP/DB boundaries), and small unit and E2E layers. Works well for CRUD web apps where bugs live in glue code.
+- **Pyramid:** many unit tests, fewer integration tests, a handful of E2E tests. It fits rule-heavy backends such as a ledger or fee engine.
+- **Trophy:** static analysis (types, linters) at the base and a thick middle of integration tests. It fits CRUD and UI apps, where bugs live in glue code.
+- Both agree on the point that matters: **few E2E tests**, and every test should catch a real class of bug.
 
-### 2. What to test where (and contract tests)
+### 2. What to test where
+
 | Layer | What belongs here | What to avoid |
 |---|---|---|
-| **Unit** | Pure functions, state machines, layout math, schema validators | Mocking 6 dependencies just to test a 5-line wrapper |
-| **Integration** | Component trees, DB queries against a real/test DB, port + fake adapters | Testing every CSS pixel in JSDOM |
-| **Contract** | OpenAPI / schema compatibility between API producer and consumer | Duplicating full business logic tests in contract specs |
-| **E2E & QA** | Critical user journeys, rendered layout, accessibility (`axe`), performance | Testing every validation permutation through a browser |
+| **Unit** | Rules, state machines, money maths, validators | Mocking six dependencies to test a 5-line wrapper |
+| **Integration** | SQL, locks, constraints, transactions, Spring wiring | Replacing PostgreSQL with H2 for money tests |
+| **Contract** | JSON shape between consumer and provider | Re-testing business logic in contract files |
+| **E2E** | One or two critical journeys | Every validation case through a browser |
 
-### 3. Testing with fakes (not mock soup)
-As shown in [Dependency Injection](/docs/design/dependency-injection), swap external I/O ports for **in-memory fakes** rather than fragile `vi.fn()` call-order assertions. In this repo's `labs/arch-order-service/`, `InMemoryOrderRepo` and `InMemoryOrderGateway` let tests run in milliseconds with zero Postgres setup while still exercising real business rules.
+### 3. Fakes, not mock soup
+Use **fakes** for ports you own (repositories, clocks). Use **mocks** only when the interaction is the behaviour: "the partner bank is called exactly once", "no SMS on a refused transfer". Asserting every internal call couples the test to the code's shape, so every refactor breaks it.
 
-### 4. This repo's real setup
-- **Vitest (`pnpm test`):** Runs `lib/security-headers.test.ts`, `components/flow/Flow.test.tsx`, and `components/diagram/invariants.test.ts` (over 500 automated layout/overlap/label checks across every `<Flow>` and `<Diagram>` in `content/docs/`).
-- **Lab tests (`labs/`):** Node's built-in `node:test` runner verifies `labs/bridge-pattern-ts` and `labs/arch-order-service` (`layered`, `hexagonal`, `clean`).
-- **Browser QA:** Playwright scripts (`scripts/qa-shots.mjs`, `scripts/qa-diagrams.mjs`, `scripts/qa-axe.mjs` with `@axe-core/playwright`) and `@lhci/cli` check real rendered widths (`360px`, `1280px`), light/dark themes, accessibility violations, and Core Web Vitals against the production build.
+### 4. Flaky tests and coverage
+- **Flaky tests destroy trust.** If a test fails 1 run in 20 with no code change, people stop reading red builds. Fix the cause (shared rows, real clock, `Thread.sleep`, unawaited async) or delete the test. See [flake-free E2E](/docs/process/e2e-playwright-cypress).
+- **Coverage is a signal.** Use the report to find untested branches in money, auth and error handling. A fixed 95% gate invites tests with no assertions.
 
-### 5. Flaky tests and coverage
-- **Flaky tests destroy trust:** If a test fails 1 in 20 runs without code changes, developers stop reading CI failures. Fix non-determinism (shared DB rows, `setTimeout`, real clock `Date.now()`, unawaited promises) or remove the test. See [Flake-Free E2E Testing](/docs/process/e2e-playwright-cypress) and [Contract Testing](/docs/process/contract-testing).
-- **Coverage is a signal, not a goal:** Use coverage reports to find **untested critical branches** (auth, money, error handling)—never enforce an arbitrary 95% gate that incentivizes assertion-free smoke tests.
+### 5. Testing as audit evidence (regulated systems)
+- **Synthetic data only in UAT.** A "masked" production copy that keeps birth dates or histories is still personal data. Build test data with factories.
+- **Keep evidence.** Put ticket IDs in test names, and archive JUnit and scan reports by build digest. CI logs expire; audit questions come later.
+- **Test the controls.** Write negative tests: another customer's transfer returns `404`, and a maker cannot approve their own change.
 
-### 6. Testing as audit evidence (regulated systems)
-- **Use synthetic data, never production PII in UAT:** Even "masked" production copies with names removed remain pseudonymized personal data if birth dates, postcodes, or histories remain. Generate versioned synthetic datasets via domain factories.
-- **Generate traceability from test metadata:** Put ticket IDs in test names/annotations and archive machine-readable JUnit/scan/contract reports keyed by artifact digest in immutable storage (WORM) rather than relying on 90-day CI log retention.
-- **Test security & compliance controls explicitly:** Write negative tests proving cross-tenant isolation (`403`/`404`) and data-retention purges actually delete expired records.
+### 6. This site's own setup (a TypeScript example)
+This site runs Vitest for layout invariants and Playwright with axe and Lighthouse CI for rendered pages. Lighthouse measures **lab** performance metrics; it cannot measure field data such as INP. The pipeline is described in [this site's pipeline](/docs/ci-cd/this-site-pipeline).
 
 ## When you DON'T need this
-- **Throwaway spikes or one-off scripts:** A 2-hour prototype you plan to delete doesn't need a Playwright suite.
-- **Static prose-only pages:** You don't write unit tests for markdown paragraphs—instead, this repo tests the *build invariants* (frontmatter schema, static route export, diagram overlap math, and accessibility).
-- **Cost / complexity trade-off:** More test layers mean more CI minutes and test maintenance when requirements change. Invest heavily where bugs are expensive (money, auth, data integrity, layout invariants) and lightly where they are cheap.
+- **Throwaway spikes:** a 2-hour prototype you will delete needs no E2E suite.
+- **Cheap, reversible code:** invest heavily where bugs cost money (transfers, auth, data integrity) and lightly where they are cheap.
 
 ## Gotchas
-- **Testing implementation details:** Asserting that `repo.save` was called with exact internal arguments breaks every refactor; assert the resulting state or returned output instead.
-- **Mocking the database for SQL tests:** In-memory mocks can't catch Postgres syntax errors, index misses, or constraint violations—run SQL queries against a real Postgres instance in CI.
-- **Ignoring `prefers-reduced-motion` in E2E:** Unsettled CSS transitions cause random click/screenshot flakes unless Playwright emulates reduced motion or waits on stable locators.
+- **Testing implementation details:** `verify(repo).save(...)` with exact arguments breaks every refactor. Assert the resulting state.
+- **Mocking the database for SQL:** a mock cannot catch PostgreSQL syntax errors, lock waits or constraint violations.
+- **Comparing money with `equals`:** `new BigDecimal("75.0")` is not `equals` to `75.00`. Use `isEqualByComparingTo`.
 
 ## Production checklist
-- [ ] `pnpm lint`, `pnpm typecheck`, and `pnpm test` run on every pull request in CI.
-- [ ] Business logic is decoupled behind ports so unit/integration tests use fast in-memory fakes.
-- [ ] E2E tests cover only critical flows, use condition-based waits (no `sleep`), and run in isolation.
-- [ ] Accessibility (`axe`) and responsive screenshots (`360px` / `1280px`) are verified on UI changes.
+- [ ] Domain rules have fast unit tests, including the boundaries.
+- [ ] Database behaviour (locks, constraints, idempotency) is tested against the real engine.
+- [ ] Contracts guard every API that another team consumes.
+- [ ] E2E covers only critical journeys and has no fixed sleeps.
+- [ ] Test reports are kept as release evidence.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"My testing strategy puts each check at the lowest layer that can still catch its bug. That keeps feedback fast and the suite trustworthy. In MiniBank, the daily limit is a parameterized JUnit test, the partner bank is a Mockito mock so we prove it is called exactly once, accounts are an in-memory fake, and parallel transfers run against real PostgreSQL in Testcontainers. The trade-off is that integration tests are slower and need Docker, so I keep few E2E tests and never use mocks for what the database decides."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I write unit tests for everything and mock all dependencies." | "Fakes for my own ports, mocks only where the call is the risk, real PostgreSQL for locks and constraints." |
+| "We aim for 90% coverage." | "Coverage finds blind spots. I read the branches in money and auth code, not the percentage." |
+| "Mock and stub are the same thing." | "A stub answers; a mock verifies calls. Fakes work, spies record, dummies fill parameters." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Pyramid or trophy? | Pyramid for rule-heavy backends, trophy for glue-heavy apps. Both say: few E2E tests. |
+| Why not H2 for repository tests? | It locks, rounds and fails differently from PostgreSQL, and money bugs hide there. |
+| What do you do with a flaky test? | Quarantine it today, find the shared state or timing cause, fix or delete it. Never just add retries. |
+| `@MockBean` in Spring Boot 4? | Use `@MockitoBean` from Spring Framework's test support. |
+
+## Practice: solve it, then explain it
+
+**Problem.** For the interbank transfer, the team wrote 40 Playwright tests that each log in through the UI and send money through a real partner sandbox. CI takes 50 minutes and fails about once a day. The CAB asks for "proof the limit and the no-double-send rule work". Redesign the test plan.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Move rules down.** The daily limit and amount checks become a parameterized JUnit test (milliseconds, boundaries such as 4999.99 + 0.01).
+2. **Prove no double send with a mock.** A unit test verifies `partner.send` runs exactly once, and never on a refused transfer.
+3. **Real database for concurrency.** One Testcontainers test fires parallel transfers and checks the balance never goes negative; another sends the same idempotency key twice.
+4. **Contract for the API shape** with the mobile app, instead of E2E checks of every field.
+5. **Keep one or two E2E journeys**, logged in once with saved storage state, partner bank stubbed.
+6. **Archive the reports** as CAB evidence.
+
+**Say it:** "Most of those 40 browser tests checked rules that belong in unit tests. I moved the limit to a parameterized test, proved the single partner call with a mock, tested concurrency on real PostgreSQL, and kept two stable journeys. CI got faster and the CAB got clearer evidence."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
-    question: "Why are in-memory fakes generally preferred over heavy mocking in application tests?",
+    question: "You need to prove the partner bank is never called when a transfer is refused. Which double fits best?",
     options: [
-      { label: "Fakes implement the interface's real behavior, so tests don't break when you refactor internal calls", description: "You test observable outcomes rather than coupling tests to private method call counts.", correct: true },
-      { label: "Fakes automatically test your production PostgreSQL indexes", description: "Only a real database can validate SQL queries and index plans." },
-      { label: "Fakes eliminate the need for any integration or E2E tests", description: "Fakes speed up unit/domain tests, while integration/E2E tests still verify real wiring." }
+      { label: "A mock, with verifyNoInteractions(partner)", description: "Here the call itself is the risk, so verifying interactions is the point.", correct: true },
+      { label: "A dummy", description: "A dummy is never used, so it cannot tell you whether a call happened." },
+      { label: "A fake partner bank that always succeeds", description: "It would make the test pass even if the code called it by mistake." }
     ]
   },
   {
-    question: "A team enforces 95% line coverage in CI, and developers start writing tests that call functions without meaningful assertions. What principle did they miss?",
+    question: "A team enforces 95% line coverage, and tests start calling methods with no assertions. What did they miss?",
     options: [
-      { label: "Coverage is a diagnostic signal to find blind spots, not a quality goal on its own", description: "Line execution without strong assertions gives false confidence.", correct: true },
-      { label: "Coverage should be raised to 100% to prevent weak assertions", description: "Raising the percentage threshold only increases gaming." },
-      { label: "Unit tests should be replaced entirely with Playwright E2E tests", description: "E2E tests are too slow and coarse-grained to replace unit and integration tests." }
+      { label: "Coverage is a signal to find blind spots, not a quality goal", description: "Lines that run without strong assertions give false confidence.", correct: true },
+      { label: "The gate should be 100%", description: "A higher number only increases gaming." },
+      { label: "Unit tests should be replaced with E2E tests", description: "E2E tests are too slow and coarse to replace them." }
+    ]
+  },
+  {
+    question: "Two requests with the same Idempotency-Key arrive at the same moment. Which test can prove only one transfer is booked?",
+    options: [
+      { label: "An integration test against real PostgreSQL with a unique constraint", description: "Only the real database enforces the constraint under concurrency (see banking/idempotency-keys).", correct: true },
+      { label: "A unit test with an in-memory fake repository", description: "A HashMap fake does not reproduce database locking or constraints." },
+      { label: "A Playwright test that double-clicks the Send button", description: "It is slow and timing-dependent; it cannot reliably create the race." }
+    ]
+  },
+  {
+    question: "Which statement about the test pyramid and the testing trophy is correct?",
+    options: [
+      { label: "Both keep E2E tests few; they differ on whether unit or integration tests carry most weight", description: "The pyramid favours unit tests, the trophy favours integration tests.", correct: true },
+      { label: "The trophy says to drop unit tests", description: "The trophy keeps unit tests, just a smaller share." },
+      { label: "The pyramid says most tests should be E2E", description: "The pyramid puts E2E at the narrow top." }
     ]
   }
 ]} />
 
 ## Sources
-- [Martin Fowler: The Practical Test Pyramid](https://martinfowler.com/articles/practical-test-pyramid.html)
-- [Vitest Documentation](https://vitest.dev/guide/)
+- [Martin Fowler: Test Pyramid](https://martinfowler.com/bliki/TestPyramid.html)
+- [Ham Vocke: The Practical Test Pyramid (martinfowler.com)](https://martinfowler.com/articles/practical-test-pyramid.html)
+- [Martin Fowler: Mocks Aren't Stubs](https://martinfowler.com/articles/mocksArentStubs.html)
+- [Kent C. Dodds: The Testing Trophy and Testing Classifications](https://kentcdodds.com/blog/the-testing-trophy-and-testing-classifications)
+- [JUnit User Guide](https://docs.junit.org/current/user-guide/)
+- [Spring Framework: @MockitoBean](https://docs.spring.io/spring-framework/reference/testing/annotations/integration-spring/annotation-mockitobean.html)
 - [Playwright Documentation](https://playwright.dev/docs/intro)
 - [software-engineering: Testing in Regulated Systems (author's notes)](https://github.com/limme-learning/software-engineering/blob/main/08-testing-strategies/05-testing-in-regulated-enterprise-systems.md)

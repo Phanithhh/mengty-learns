@@ -1,31 +1,32 @@
 ---
 title: "Idea to Production Lifecycle"
-description: Trace how software moves from discovery and PRD through design, threat modeling, build, CI/CD, release, monitoring, and retro—sized for small teams.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: How a change moves from idea and PRD through design, build, review, approval and release to monitoring, with a bank transfer example and the 5 DORA metrics.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: concept
 type: explanation
 level: beginner
-tags: [process, sdlc, lifecycle, delivery, small-teams]
-tested_with:
-  next: "16.4.6"
-  pnpm: "11.6.0"
+tags: [process, sdlc, lifecycle, delivery, dora, banking, interview]
 cards:
-  - q: "Why does the idea-to-production flow end with an edge from Monitor & Retro back to Discovery?"
-    a: "Software delivery is a closed loop: production metrics, incidents, and retrospectives reveal real user problems that feed the next discovery cycle."
-  - q: "Which stages can a 1–3 person team safely skip or keep ultra-light for routine features?"
-    a: "Formal multi-persona journeys, heavy estimation poker, and separate QA handoff gates—provided automated tests and a 5-minute risk check are in place."
-  - q: "Why run a 30-minute threat model and ADR before writing code?"
-    a: "Trust-boundary flaws and architectural mistakes are cheap to fix on paper before implementation, and expensive to unwind after launch."
+  - q: "What are the five DORA software delivery metrics?"
+    a: "Change lead time, deployment frequency, failed deployment recovery time, change fail rate and deployment rework rate."
+  - q: "Which DORA metric replaced MTTR?"
+    a: "Failed deployment recovery time: how long it takes to recover from a failed deployment that needs immediate action."
+  - q: "Why does the lifecycle loop from Monitor back to Discover?"
+    a: "Production metrics, incidents and retros show the real problems, and those feed the next idea."
   - q: "What is the difference between Release and Verify?"
-    a: "Release puts the artifact into production; Verify confirms via smoke checks, logs, or synthetic probes that it actually works for real users."
+    a: "Release puts the change into production; Verify proves it works there with smoke checks, logs or synthetic probes."
+  - q: "Is a change approval board always overkill?"
+    a: "No. In a startup with fast rollback it often is. In a bank, approved change control is a regulator expectation, so you make it fast instead of skipping it."
 related:
   - process/scrum-kanban-waterfall
+  - process/prd-and-user-stories
+  - process/dor-dod-quality-gates
+  - banking/change-and-release
   - security/threat-modeling
-  - ci-cd/this-site-pipeline
 sources:
-  - title: "DORA: Software Delivery and Operational Performance"
-    url: https://dora.dev/research/
+  - title: "DORA: DORA's software delivery metrics"
+    url: https://dora.dev/guides/dora-metrics/
   - title: "Google SRE Book: Release Engineering"
     url: https://sre.google/sre-book/release-engineering/
   - title: "OWASP Threat Modeling Cheat Sheet"
@@ -34,21 +35,31 @@ sources:
     url: https://github.com/limme-learning/key-learning/blob/main/technical-management-playbook/02-end-to-end-delivery-flow.md
 ---
 
-<Intent>
-Shipping reliable software is a **closed loop**, not a one-way conveyor belt: **Discover** → **Plan & Design** → **Build & Review** → **CI/CD & Release** → **Monitor & Retro** → back to **Discover**. Small teams keep every phase lightweight so nothing stalls between idea and production.
-</Intent>
+## TL;DR
+Delivery is a **closed loop**: Discover, Plan and Design, Build and Review, Release and Verify, Monitor and Retro, then back to Discover.
+Keep each stage as light as the risk allows. Measure the loop with the **5 DORA metrics**.
 
-## Problem
-Without a shared map of the lifecycle, teams either **skip critical checks** (no problem validation, no threat model, no rollback verification) and ship incidents, or **copy enterprise bureaucracy** (15 mandatory sign-offs for a 20-line change) and stop shipping altogether.
+## Key terms
 
-## Solution
-Treat the 15 stages of delivery as **5 macro-phases** with a feedback loop. Every stage has a job, and for a 1–3 person team (or a solo developer working with AI agents), each stage is explicitly marked **Necessary**, **Optional**, or **Skip** depending on risk.
+| Term | Meaning | Source |
+|---|---|---|
+| **Software delivery lifecycle** | A sequence of stages that takes a change from idea to running software, so that nothing important is skipped | Common industry term |
+| **Change lead time** | A throughput metric that measures the time from commit to running in production, so that you see how fast changes flow | dora.dev |
+| **Change fail rate** | An instability metric that measures the share of deployments needing an urgent fix such as a rollback or hotfix, so that you see how often releases hurt | dora.dev |
+| **Change approval board (CAB)** | A group that reviews and approves production changes, so that risky changes are checked before release | [Change and release in a bank](/docs/banking/change-and-release) |
+| **Verify** | A post-release check that proves the change works in production, so that silent failures are found fast | Google SRE, Release Engineering |
 
-<Analogy>
-Think of cooking a new dish for a small café: you taste the ingredient idea first (**discovery**), jot down the recipe (**PRD/ADR**), check for allergens (**threat model**), cook and taste (**build/review/test**), plate and serve (**CI/CD/release/verify**), and watch whether diners finish the plate (**monitor/retro**) before tweaking tomorrow's menu.
-</Analogy>
+## Example first: "transfer to another bank" at MiniBank
 
-## ▶ Flow: watch it work
+1. **Discover.** Support logs show customers asking to send money to other banks. The product owner confirms demand.
+2. **PRD.** One page: problem, goals, non-goals (no FX in phase 1), success metric. See [lean PRD and user stories](/docs/process/prd-and-user-stories).
+3. **Design.** An ADR for "call the interbank switch async, with an outbox". A 30-minute threat model on the new partner connection.
+4. **Build and review.** Small PRs, each with tests and a peer review.
+5. **Approve.** The release goes to the **CAB** with test evidence, a rollback plan and a deployment window. See [change and release in a bank](/docs/banking/change-and-release).
+6. **Release and verify.** Deploy, then send a small test transfer and check the logs and reconciliation.
+7. **Monitor and retro.** Watch failure rates. The retro finds that partner timeouts were not tested, which becomes the next story.
+
+## The loop
 
 <Flow
   id="idea-to-production"
@@ -57,107 +68,146 @@ Think of cooking a new dish for a small café: you taste the ingredient idea fir
     { id: 'discover', label: 'Discover', subtitle: 'Validate & PRD', icon: 'user', category: 'client', rank: 0, order: 0 },
     { id: 'plan', label: 'Plan & Design', subtitle: 'Stories, ADR, STRIDE', icon: 'interface', category: 'abstraction', rank: 1, order: 0 },
     { id: 'build', label: 'Build & Review', subtitle: 'Code, Review, Test', icon: 'service', category: 'service', rank: 2, order: 0 },
-    { id: 'ship', label: 'CI/CD & Release', subtitle: 'Gates, Deploy, Verify', icon: 'ci', category: 'network', rank: 3, order: 0 },
+    { id: 'ship', label: 'Approve & Release', subtitle: 'Gates, Deploy, Verify', icon: 'ci', category: 'network', rank: 3, order: 0 },
     { id: 'operate', label: 'Monitor & Retro', subtitle: 'Metrics, Learnings', icon: 'db', category: 'data', rank: 4, order: 0 },
   ]}
   steps={[
-    { edge: 'discover->plan', title: 'Validate problem and write PRD', text: 'Discovery, problem validation, and a lean PRD confirm the problem is worth solving.' },
-    { edge: 'plan->build', title: 'Design, model threats, slice', text: 'Break into stories, write an ADR for big choices, and run a 30-min threat model.' },
-    { edge: 'build->ship', title: 'Build, review, and test', text: 'Implement in small PRs, self-review, peer-review, and pass unit/integration tests.' },
-    { edge: 'ship->operate', title: 'Run CI/CD, release, verify', text: 'Automated gates pass, deploy to production, and run post-deploy smoke checks.' },
-    { edge: 'operate->discover', title: 'Feed learnings to discovery', text: 'Monitoring alerts, usage metrics, and retros feed new insights back into discovery.', kind: 'response' },
+    { edge: 'discover->plan', title: 'Validate problem and write PRD', text: 'Discovery and a lean PRD confirm the problem is worth solving.' },
+    { edge: 'plan->build', title: 'Design, model threats, slice', text: 'Split into stories, write an ADR for big choices, and run a short threat model.' },
+    { edge: 'build->ship', title: 'Build, review, and test', text: 'Small PRs, peer review, and passing automated tests.' },
+    { edge: 'ship->operate', title: 'Approve, release, verify', text: 'Automated gates and change approval pass, then deploy and run smoke checks.' },
+    { edge: 'operate->discover', title: 'Feed learnings back', text: 'Alerts, usage and retros feed the next discovery.', kind: 'response' },
   ]}
 />
 
-## Structure: all 15 stages for a small team
+## All 15 stages
 
-| # | Stage | What happens | Small team (1–3) |
-|---|---|---|---|
-| 1 | **Discovery** | Spot user pain, support tickets, or tech debt worth solving | **Necessary** (keep it to 15–30 min notes) |
-| 2 | **Problem validation** | Confirm real users have the problem before writing code | **Necessary** for new features; **Skip** for obvious bugs |
-| 3 | **PRD** | 1-page problem, goals/non-goals, requirements, success metric | **Necessary** for multi-day work; **Skip** for tiny fixes |
-| 4 | **Stories & AC** | Small vertical slices with testable Given/When/Then criteria | **Necessary** (even 3 bullet points in an issue) |
-| 5 | **Design / ADR** | Record irreversible or cross-cutting architecture choices | **Optional** (only when a choice is hard to reverse) |
-| 6 | **Threat model** | 30-minute STRIDE check on any new trust boundary | **Necessary** for auth, uploads, APIs, external data; **Skip** for static copy |
-| 7 | **Breakdown / estimation** | Split into ≤ 1-day tasks; T-shirt size or no estimates | **Optional** (slice small; skip story-point poker) |
-| 8 | **Build** | Write code + tests in a focused branch or worktree | **Necessary** |
-| 9 | **Review** | Self-review + peer/lead review for correctness & security | **Necessary** (even solo: self-review your own diff) |
-| 10 | **Test** | Automated unit, integration, and a11y/lint checks | **Necessary** (automated in CI) |
-| 11 | **CI/CD** | Deterministic build, lint, typecheck, test, security scan | **Necessary** |
-| 12 | **Release** | Merge to `main` and deploy artifact or static bundle | **Necessary** |
-| 13 | **Verify** | Post-deploy smoke test, headers check, or canary check | **Necessary** (30 seconds saves hours of silent outage) |
-| 14 | **Monitor** | Logs, error rates, uptime, or Lighthouse/perf checks | **Necessary** |
-| 15 | **Retro** | Short pause to turn friction into 1–2 concrete fixes | **Necessary** (biweekly or after every incident) |
+| # | Stage | What happens | Small startup | Bank |
+|---|---|---|---|---|
+| 1 | **Discovery** | Spot user pain or a risk worth fixing | Short notes | Same, plus compliance input |
+| 2 | **Problem validation** | Confirm real users have the problem | Skip for obvious bugs | Same |
+| 3 | **PRD** | One page: problem, non-goals, metric | Skip for tiny fixes | Needed for any money flow |
+| 4 | **Stories and AC** | Small slices with Given/When/Then | A few bullets | Same, traced to tests |
+| 5 | **Design / ADR** | Record hard-to-reverse choices | Only when hard to reverse | Same |
+| 6 | **Threat model** | STRIDE check on a new trust boundary | For auth, uploads, APIs | Always for payments |
+| 7 | **Breakdown** | Split into tasks of a day or less | Optional | Optional |
+| 8 | **Build** | Code and tests on a branch | Needed | Needed |
+| 9 | **Review** | Peer review for correctness and security | Self-review at least | Second person required (four eyes) |
+| 10 | **Test** | Automated unit, integration, E2E | In CI | In CI, evidence kept |
+| 11 | **CI/CD** | Build, lint, test, scan | Needed | Needed |
+| 12 | **Approve and release** | Merge and deploy | Merge = deploy | CAB or pre-approved standard change |
+| 13 | **Verify** | Smoke test in production | Needed | Needed, with a named checker |
+| 14 | **Monitor** | Logs, errors, latency | Needed | Needed, plus reconciliation |
+| 15 | **Retro** | Turn friction into 1–3 fixes | Needed | Needed |
 
-## Minimum viable version (1–3 person team + AI agents)
-For a small feature on a 1–3 person team:
-1. Write a **half-page issue** (problem + non-goals + 3 Given/When/Then acceptance criteria).
-2. Spend **10 minutes** asking: "Does this touch auth, user data, or an irreversible schema?" (if yes, write a short ADR + STRIDE check, or run a **time-boxed 1–2 day risk spike** if a third-party dependency is unknown).
-3. Build in a **1-day PR**, run `lint && typecheck && test && build`, self-review the diff, confirm rollback/migration readiness before release, verify the live URL, and jot down one retro note on Friday.
+## Measure the loop: the 5 DORA metrics
+
+| Metric | Group | What it measures |
+|---|---|---|
+| **Change lead time** | Throughput | Time from commit to running in production |
+| **Deployment frequency** | Throughput | How often you deploy |
+| **Failed deployment recovery time** | Throughput | Time to recover from a failed deployment that needs immediate action (replaced MTTR) |
+| **Change fail rate** | Instability | Share of deployments that need an urgent fix, such as a rollback or hotfix |
+| **Deployment rework rate** | Instability | Share of deployments that are unplanned and caused by a production incident |
+
+Source: [dora.dev, DORA's software delivery metrics](https://dora.dev/guides/dora-metrics/). A slow CAB shows up as long change lead time. Small, well-tested changes usually lower change fail rate as well.
 
 ## When it's overkill
-- Writing a full PRD, ADR, and STRIDE matrix for a **typo fix or CSS tweak**.
-- Requiring a separate **QA sign-off phase** and **Change Advisory Board** meeting when you have automated CI tests and instant rollback.
-
-## When to use / when to avoid
-
-<Checklist
-  use={[
-    "Onboarding a new developer or AI agent so everyone knows what 'ready' and 'done' mean.",
-    "Diagnosing why work stalls (e.g., great code sitting in review, or features built without problem validation).",
-    "Deciding which lightweight gates to automate in CI/CD."
-  ]}
-  avoid={[
-    "Treating every stage as a mandatory paperwork gate for trivial 10-line changes.",
-    "Following the stages as a strict one-pass Waterfall without looping back from Monitor & Retro."
-  ]}
-/>
+- A full PRD, ADR and STRIDE matrix for a **typo fix**.
+- A weekly **CAB meeting** for a startup with automated tests and instant rollback. In a bank, change approval is a regulator expectation, so don't remove it: make it fast with small changes, good evidence and pre-approved standard changes. See [change and release in a bank](/docs/banking/change-and-release).
 
 ## Pros / Cons
 
 <ProsCons
   pros={[
-    "Makes hidden work (verification, monitoring, threat modeling) explicit.",
-    "Scales down cleanly when Optional/Skip rules are agreed upfront.",
-    "Closed feedback loop prevents shipping features nobody uses."
+    "Makes hidden work (verify, monitor, threat model) visible.",
+    "Scales down when the team agrees which stages are optional.",
+    "The feedback loop stops you shipping features nobody uses."
   ]}
   cons={[
-    "Can feel bureaucratic if a team turns every stage into a separate meeting or doc.",
-    "Requires discipline to actually close the loop from Monitor/Retro back to Discovery."
+    "Feels bureaucratic if every stage becomes a meeting or a document.",
+    "Needs discipline to close the loop from Monitor back to Discover."
   ]}
 />
 
 ## Relations
 
 <Relations items={[
-  { name: "Scrum vs Kanban vs Waterfall", href: "/docs/process/scrum-kanban-waterfall", summary: "How you schedule and pull work across the Build and Ship stages." },
-  { name: "Threat Modeling with STRIDE", href: "/docs/security/threat-modeling", summary: "The 30-minute security check inside the Plan & Design stage." },
-  { name: "CI/CD for This Site", href: "/docs/ci-cd/this-site-pipeline", summary: "Real GitHub Actions gates implementing the CI/CD and Verify stages." }
+  { name: "Scrum vs Kanban vs Waterfall", href: "/docs/process/scrum-kanban-waterfall", summary: "How you schedule work across the Build and Release stages." },
+  { name: "Change and release in a bank", href: "/docs/banking/change-and-release", summary: "What the approval stage looks like under bank rules." },
+  { name: "Threat Modeling with STRIDE", href: "/docs/security/threat-modeling", summary: "The short security check inside Plan and Design." }
 ]} />
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"The lifecycle is a loop: discover, plan and design, build and review, approve and release, then monitor and feed what we learn back in. It exists so that nothing important, like a threat model or a post-release check, is silently skipped. For an interbank transfer at MiniBank, we wrote a one-page PRD, an ADR for the async switch call, shipped small reviewed PRs, took test evidence and a rollback plan to the CAB, then verified with a small live transfer. The trade-off is overhead, so I scale each stage to risk, and I watch DORA metrics like change lead time and change fail rate to see if the process is too heavy or too loose."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "We code, test and deploy." | "It's a loop with 5 phases; monitoring and retros feed the next discovery." |
+| "The CAB slows us down." | "The CAB is a control the regulator expects. I make it fast: small changes, automated evidence, standard changes." |
+| "We measure velocity." | "I use DORA: lead time, deploy frequency, recovery time, change fail rate and rework rate." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How many DORA metrics are there now? | Five; deployment rework rate was added, and failed deployment recovery time replaced MTTR. |
+| How do you speed up delivery in a bank? | Smaller changes, automated test evidence, and pre-approved standard changes for low-risk work. |
+| What do you verify after a release? | A smoke test of the key journey, error rates, logs, and for money flows, a reconciliation check. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A bank team releases once a month. Each release bundles about 40 changes and goes to a CAB meeting. Change fail rate is high, and when a release fails, nobody knows which change caused it. A manager proposes "skip the CAB for urgent fixes".
+
+1. What is the real problem?
+2. What would you change, while staying compliant?
+3. Which metrics show it worked?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Batch size.** Forty changes per release make each release risky and hard to diagnose. The CAB is not the root cause.
+2. **Smaller, more frequent releases.** Attach automated test evidence and a rollback plan to each change. Agree with risk and compliance on **standard changes**: pre-approved low-risk types that skip the full meeting. Keep an emergency change path with approval after the fact, as the bank's policy allows.
+3. **DORA.** Deployment frequency up, change lead time down, change fail rate down, failed deployment recovery time down.
+
+**Say it:** "The problem was batch size, not the CAB. I'd ship smaller changes with automated evidence and agree pre-approved standard changes with risk, so the CAB reviews only the risky ones. Then I'd track deployment frequency and change fail rate to prove it."
+
+</details>
 
 ## Check yourself
 
 <Quiz questions={[
   {
-    question: "Why does the Idea to Production flow connect Monitor & Retro back to Discover?",
+    question: "Why does the lifecycle connect Monitor and Retro back to Discover?",
     options: [
-      { label: "Production behavior and team learnings reveal what to fix or build next", description: "Delivery is a continuous feedback loop, not a one-shot pipeline.", correct: true },
-      { label: "Because every feature must be rewritten after monitoring", description: "Monitoring informs future discovery; it doesn't mean rewriting everything." },
-      { label: "To bypass CI/CD on the next release", description: "Every code change still goes through CI/CD." }
+      { label: "Production behaviour and team learnings show what to fix or build next", description: "Delivery is a feedback loop, not a one-shot pipeline.", correct: true },
+      { label: "Every feature must be rewritten after monitoring", description: "Monitoring informs the next idea; it doesn't mean a rewrite." },
+      { label: "To skip CI/CD on the next release", description: "Every change still goes through CI/CD." }
     ]
   },
   {
-    question: "Which stage is Necessary for a feature adding file uploads, yet can be Skipped for a static copy fix?",
+    question: "Which is a current DORA metric?",
     options: [
-      { label: "Threat modeling", description: "File uploads introduce a new trust boundary; static copy does not.", correct: true },
-      { label: "CI/CD build", description: "Every change to the repo should still pass CI build/lint." },
-      { label: "Release", description: "Copy fixes still need to be released to appear in production." }
+      { label: "Deployment rework rate", description: "It was added as the fifth metric: unplanned deployments caused by a production incident.", correct: true },
+      { label: "Velocity", description: "Velocity is a Scrum team habit, not a DORA metric, and it isn't comparable across teams." },
+      { label: "Lines of code per day", description: "Output volume says nothing about delivery performance." }
+    ]
+  },
+  {
+    question: "Mixed topic: which stage must never be skipped for an interbank transfer feature, but can be skipped for a typo fix?",
+    options: [
+      { label: "Threat modelling", description: "A new partner connection is a new trust boundary; a typo is not.", correct: true },
+      { label: "CI build", description: "Every change, even a typo, still passes CI." },
+      { label: "Release", description: "A typo fix still has to be released to reach users." }
     ]
   }
 ]} />
 
 ## Sources
-- [DORA: Software Delivery and Operational Performance](https://dora.dev/research/)
+- [DORA: DORA's software delivery metrics](https://dora.dev/guides/dora-metrics/)
 - [Google SRE Book: Release Engineering](https://sre.google/sre-book/release-engineering/)
 - [OWASP Threat Modeling Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Threat_Modeling_Cheat_Sheet.html)
 - [key-learning: End-to-End Delivery Flow (author's notes)](https://github.com/limme-learning/key-learning/blob/main/technical-management-playbook/02-end-to-end-delivery-flow.md)

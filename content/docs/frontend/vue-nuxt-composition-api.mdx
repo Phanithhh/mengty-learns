@@ -1,110 +1,175 @@
 ---
-title: "Vue & Nuxt Composition API: Script Setup and Reactive State"
-description: Build scalable Vue 3 and Nuxt 3 applications using the Composition API, `<script setup>`, and auto-imported composables for logic reuse.
-updated: "2026-11-27"
-verified: "2026-11-27"
+title: "Vue and Nuxt: the Composition API for React developers"
+description: Vue 3.5 refs, computed and composables, and Nuxt 4 data fetching and auto-imports, compared with React, using the MiniBank balance card.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: explanation
 level: intermediate
-tags: [vue, nuxt, composition-api, reactvity, script-setup]
-tested_with:
-  vue: "3.5.13"
-  nuxt: "3.15.0"
+tags: [vue, nuxt, composition-api, reactivity, script-setup, interview]
 cards:
-  - q: "What is the primary advantage of the Composition API over the Options API in Vue 3?"
-    a: "Logic reuse through composables and better TypeScript integration, allowing related code to be grouped together rather than split by option type."
-  - q: "What does the `<script setup>` syntax provide in Vue components?"
-    a: "A more concise and ergonomic way to use the Composition API, automatically exposing variables and functions to the template."
-  - q: "How does Nuxt 3 handle composable imports?"
-    a: "It provides auto-imports for composables located in the `composables/` directory, eliminating the need for manual import statements."
+  - q: "How is Vue's setup different from a React function component?"
+    a: "Vue's setup runs once per component; refs track changes and update only what depends on them. A React function runs again on every render."
+  - q: "How do you read a ref in script and in the template?"
+    a: "In script with .value; the template unwraps top-level refs automatically."
+  - q: "What is a composable?"
+    a: "A function that uses Vue's Composition API to hold and reuse stateful logic, like a custom hook in React."
+  - q: "Where do auto-imported composables live in Nuxt 4?"
+    a: "In app/composables/. Nuxt 4 uses app/ as the default source directory."
+  - q: "Why use Nuxt's useFetch instead of fetch in setup?"
+    a: "It fetches once on the server, sends the result to the client in the payload, and avoids fetching again during hydration."
 related:
   - frontend/react-component-architecture
+  - frontend/data-fetching-tanstack-query
   - frontend/nextjs-rendering-strategies
 sources:
-  - title: "Vue.js docs: Composition API FAQ"
+  - title: "Vue docs: Composition API FAQ"
     url: https://vuejs.org/guide/extras/composition-api-faq.html
-  - title: "Nuxt docs: Composables"
-    url: https://nuxt.com/docs/guide/directory-structure/composables
-  - title: "software-engineering: Vue/Nuxt and Composition API (author's notes)"
-    url: https://github.com/limme-learning/software-engineering/blob/main/07-frontend-best-practices/03-vue-nuxt-composition-api.md
+  - title: "Vue docs: Reactivity Fundamentals"
+    url: https://vuejs.org/guide/essentials/reactivity-fundamentals.html
+  - title: "Vue docs: Composables"
+    url: https://vuejs.org/guide/reusability/composables.html
+  - title: "Nuxt docs: Data fetching"
+    url: https://nuxt.com/docs/getting-started/data-fetching
+  - title: "Nuxt docs: composables directory"
+    url: https://nuxt.com/docs/guide/directory-structure/app/composables
+  - title: "Nuxt docs: Upgrade guide (Nuxt 4)"
+    url: https://nuxt.com/docs/getting-started/upgrade
 ---
 
 ## TL;DR
-Vue 3's Composition API and `<script setup>` allow grouping logic by feature rather than lifecycle option. Nuxt 3 extends this with auto-imports and server-side rendering (SSR) by default.
+Vue 3's **Composition API** groups logic by feature with `ref`, `computed` and **composables** (Vue's version of hooks). `<script setup>` runs **once**, not on every render.
+Nuxt 4 adds server rendering, file routing, auto-imports and `useFetch`. On npm in December 2026: Vue 3.5, Nuxt 4.7.
 
-## Why it exists
-The traditional Options API (`data`, `methods`, `computed`) forced related logic to be scattered across different parts of a component file. As components grew, maintenance became difficult. The Composition API solves this by allowing logic to be extracted into reusable functions (composables) and grouped naturally by feature.
+## Key terms
 
-## Mental model
-**Reactivity as a primitive.** Variables are wrapped in `ref()` or `reactive()` to become observable. Changes to these variables automatically trigger DOM updates.
-
-| Feature | Options API | Composition API (`<script setup>`) |
+| Term | Standard meaning, in plain words | Source |
 |---|---|---|
-| **Logic Reuse** | Mixins (prone to name collisions) | Composables (clean, typed functions) |
-| **Organization** | Grouped by option type | Grouped by feature |
-| **TypeScript** | Difficult to type correctly | First-class, deep TS support |
-| **Boilerplate** | High (export default, etc.) | Low (top-level declarations) |
+| **ref** | A reactive wrapper object with a `.value`, so that Vue tracks reads and updates dependants when it changes | Vue docs, Reactivity |
+| **computed** | A cached value derived from reactive state, so that it re-calculates only when its inputs change | Vue docs |
+| **Composable** | A function that uses Composition API features to hold and reuse stateful logic | Vue docs, Composables |
+| **`<script setup>`** | Compile-time syntax for the Composition API in single-file components, so that top-level bindings are usable in the template | Vue docs |
+| **useFetch** | A Nuxt composable that fetches during server rendering and passes the result to the client, so that hydration doesn't fetch twice | Nuxt docs |
 
-## Do it
-### Basic Component with `<script setup>`
-```vue
+Not the same as: **React hooks**. Hooks run on every render and must keep call order. Vue's setup runs once; reactivity tracks what changed.
+
+## Example first: the MiniBank balance card in Vue
+
+```vue title="app/components/BalanceCard.vue (excerpt, Vue 3.5 + Nuxt 4)"
 <script setup lang="ts">
-import { ref, computed } from 'vue'
-
-const count = ref(0)
-const doubleCount = computed(() => count.value * 2)
-
-function increment() {
-  count.value++
-}
+const props = defineProps<{ accountId: string }>()
+const { data: balance, status, refresh } = await useFetch(() => `/api/accounts/${props.accountId}/balance`)
+const label = computed(() =>
+  balance.value ? `${balance.value.amount} ${balance.value.currency}` : '',
+)
 </script>
 
 <template>
-  <button @click="increment">Count is {{ count }} (Double: {{ doubleCount }})</button>
+  <section aria-labelledby="bal-title">
+    <h2 id="bal-title">Available balance</h2>
+    <p v-if="status === 'pending'">Loading balance</p>
+    <p v-else-if="status === 'error'">Can't load your balance. <button @click="refresh()">Try again</button></p>
+    <p v-else>{{ label }}</p>
+  </section>
 </template>
 ```
 
-### Nuxt 3 Composable (`composables/useCounter.ts`)
-```ts
-export const useCounter = () => {
-  const count = useState('count', () => 0)
-  const increment = () => count.value++
-  return { count, increment }
+`useFetch` and `computed` are not imported: Nuxt auto-imports them. The URL is a function, so a new `accountId` fetches again.
+
+## The idea: React to Vue
+
+| React | Vue / Nuxt |
+|---|---|
+| `useState` | `ref()` (read `.value` in script) |
+| `useMemo` | `computed()` |
+| `useEffect` on a value | `watch()` / `watchEffect()` |
+| Custom hook | Composable |
+| Context | `provide` / `inject`, or Pinia for app state |
+| Next.js `fetch` in a Server Component | Nuxt `useFetch` / `useAsyncData` |
+| Next.js App Router | Nuxt file routing in `app/pages/` |
+
+A composable for logic shared by the balance card and the transfer form:
+
+```ts title="app/composables/useBalance.ts (excerpt, Nuxt 4)"
+export function useBalance(accountId: MaybeRefOrGetter<string>) {
+  const { data, status, refresh } = useFetch(() => `/api/accounts/${toValue(accountId)}/balance`)
+  const isLow = computed(() => Number(data.value?.amount ?? 0) < 10)
+  return { balance: data, status, refresh, isLow }
 }
 ```
 
 ## Gotchas
-- **Ref unwarpping**: Remember that `ref` values must be accessed via `.value` in JavaScript, but are automatically unwrapped in templates.
-- **Reactive vs Ref**: Use `ref()` for primitive values and `reactive()` for objects/arrays that don't need re-assignment.
-- **Nuxt Auto-imports**: While convenient, auto-imports can sometimes make it harder to trace where a function is defined; use IDE extensions (like Volar) for navigation.
+- **Destructuring a `reactive()` object** loses reactivity. Use `toRefs`, or prefer `ref`. (Vue 3.5 makes destructured `defineProps` reactive in `<script setup>`.)
+- **Forgetting `.value`** in script is the most common bug; the template unwraps for you.
+- **Plain `fetch` in setup** runs on the server and again on the client. Use `useFetch` or `useAsyncData`.
+- **Nuxt `useState` is shared across the request**, not per component. Never put one user's data in module-level state on the server.
+- **Auto-imports** hide where things come from; keep the IDE extension (Vue - Official) for navigation.
 
-## Production checklist
-- [ ] Components use `<script setup>` for concise, performant Composition API usage.
-- [ ] Logic shared across components is extracted into typed composables.
-- [ ] Nuxt 3 auto-imports are used for standard composables and components.
-- [ ] Reactive state is used sparingly and kept close to where it is consumed.
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Vue's Composition API lets me group logic by feature with refs, computed values and composables, the Vue version of hooks. It fixed the Options API problem of one feature spread over data, methods and watchers. In a Nuxt version of MiniBank, a `useBalance` composable wraps `useFetch`, so the balance renders on the server and is shared by the card and the transfer form. Coming from React, the big difference is that setup runs once and reactivity tracks changes, so there are no dependency arrays; the trade-off is remembering `.value` and keeping reactivity when destructuring."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Vue is like React with templates." | "Setup runs once and fine-grained reactivity updates dependants; React re-runs the function." |
+| "I use `reactive()` for everything." | "`ref` by default; `reactive` loses reactivity when destructured." |
+| "I fetch in `onMounted`." | "In Nuxt, `useFetch` so the server renders it and the client doesn't fetch twice." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Composition API or Options API? | Composition for new code and shared logic; Options API is still supported. |
+| What changed in Nuxt 4? | The default source folder is `app/`, plus data-fetching and typing changes; see the upgrade guide. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A Nuxt MiniBank page has `const { amount } = reactive({ amount: 0 })` and a `watch` that never fires. It also calls `fetch('/api/balance')` inside `<script setup>`, and the network tab shows two requests per page load. Explain and fix both.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Lost reactivity.** Destructuring a `reactive` object copies the plain value. Use `const amount = ref(0)`, or `const { amount } = toRefs(state)`. Then `watch(amount, …)` fires.
+2. **Double fetch.** Setup runs on the server for SSR and again on the client when it hydrates. Use `useFetch('/api/balance')`: the server result goes in the payload and the client reuses it.
+
+**Say it:** "Destructuring `reactive` breaks tracking, so I used `ref`. And I replaced raw `fetch` with `useFetch`, so the balance is fetched once on the server."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
-    question: "How do you access the value of a `ref` variable in a Vue component's `<script setup>` block?",
+    question: "How do you read a ref in <script setup>?",
     options: [
-      { label: "Using the `.value` property", description: "Refs are reactive wrappers that require .value for JS access.", correct: true },
-      { label: "Directly by variable name", description: "This only works in the <template> block.", correct: false },
-      { label: "Using `this.variableName`", description: "The Composition API does not use `this` context.", correct: false }
+      { label: "With .value", description: "Refs are wrapper objects; the template unwraps them for you.", correct: true },
+      { label: "By its name, like a plain variable", description: "That works only in the template." },
+      { label: "With this.name", description: "The Composition API doesn't use this." }
     ]
   },
   {
-    question: "What is a 'composable' in Vue 3?",
+    question: "What is a composable?",
     options: [
-      { label: "A function that leverages Vue's Composition API to encapsulate and reuse stateful logic", description: "Composables are the standard way to share reactive logic.", correct: true },
-      { label: "A special type of CSS file", description: "Composables are TypeScript/JavaScript functions.", correct: false },
-      { label: "A Nuxt-specific database connector", description: "Composables are core Vue features.", correct: false }
+      { label: "A function that uses the Composition API to reuse stateful logic", description: "Vue's version of a custom hook.", correct: true },
+      { label: "A CSS file", description: "Composables are TypeScript or JavaScript functions." },
+      { label: "A Nuxt database connector", description: "Composables are a core Vue idea." }
+    ]
+  },
+  {
+    question: "Interleaving: in Next.js you'd render the balance in a Server Component. What is the closest Nuxt tool?",
+    options: [
+      { label: "useFetch or useAsyncData", description: "Fetch during SSR and pass the result to the client.", correct: true },
+      { label: "onMounted + fetch", description: "Runs only in the browser, after the first paint." },
+      { label: "A global reactive store filled on the server", description: "Shared server state can leak between users." }
     ]
   }
 ]} />
 
 ## Sources
-- [Vue.js docs: Composition API FAQ](https://vuejs.org/guide/extras/composition-api-faq.html)
-- [Nuxt docs: Composables](https://nuxt.com/docs/guide/directory-structure/composables)
-- [software-engineering: Vue/Nuxt and Composition API (author's notes)](https://github.com/limme-learning/software-engineering/blob/main/07-frontend-best-practices/03-vue-nuxt-composition-api.md)
+- [Vue docs: Composition API FAQ](https://vuejs.org/guide/extras/composition-api-faq.html)
+- [Vue docs: Reactivity Fundamentals](https://vuejs.org/guide/essentials/reactivity-fundamentals.html)
+- [Vue docs: Composables](https://vuejs.org/guide/reusability/composables.html)
+- [Nuxt docs: Data fetching](https://nuxt.com/docs/getting-started/data-fetching)
+- [Nuxt docs: composables directory](https://nuxt.com/docs/guide/directory-structure/app/composables)
+- [Nuxt docs: Upgrade guide](https://nuxt.com/docs/getting-started/upgrade)

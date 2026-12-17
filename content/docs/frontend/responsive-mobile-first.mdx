@@ -1,99 +1,179 @@
 ---
-title: "Responsive & Mobile-First: Fluid Layouts and Touch Targets"
-description: Build fluid, accessible layouts starting from 360px up to 4K displays with Tailwind CSS media queries and 44px minimum tap targets.
-updated: "2026-11-27"
-verified: "2026-11-27"
+title: "Responsive and mobile first: layouts, reflow and touch targets"
+description: Style the phone first, add breakpoints and container queries for larger screens, meet WCAG reflow and 24px target size, with MiniBank's transactions list.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: intermediate
-tags: [react, tailwind, responsive, mobile-first, design-systems]
-tested_with:
-  tailwindcss: "4.3.5"
-  next: "16.4.6"
+tags: [responsive, mobile-first, tailwindcss, accessibility, css]
 cards:
-  - q: "Why design mobile-first rather than desktop-first?"
-    a: "Adding complexity as screen size increases is easier than stripping down a crowded desktop layout to fit 360px screens."
-  - q: "What is the minimum recommended tap target size for touchscreens?"
-    a: "44px by 44px to ensure reliable interaction without mis-taps."
-  - q: "How do Tailwind min-width breakpoints operate?"
-    a: "Mobile styles are default, and breakpoints like `md:` apply styles from that screen width upwards."
+  - q: "What does mobile first mean in CSS?"
+    a: "Base styles are for the smallest screen; min-width breakpoints (md:, lg:) add layout for larger ones."
+  - q: "What is the WCAG 2.2 AA minimum target size?"
+    a: "24 by 24 CSS px (2.5.8), or enough space around a smaller target. 44 by 44 is AAA (2.5.5) and common platform advice."
+  - q: "What does WCAG 1.4.10 Reflow require?"
+    a: "Content works at 320 CSS px wide (400% zoom of 1280 px) without scrolling in two directions, except things like data tables and maps."
+  - q: "Media query or container query?"
+    a: "Media queries react to the viewport; container queries react to the component's own box, so a card adapts wherever it is placed."
 related:
   - frontend/tailwind-and-design-tokens
   - frontend/accessibility-wcag-basics
+  - frontend/engineer-designer-handoff
 sources:
-  - title: "Tailwind CSS docs: Responsive Design"
+  - title: "Tailwind CSS: Responsive design"
     url: https://tailwindcss.com/docs/responsive-design
-  - title: "W3C WCAG 2.2: Target Size (Minimum)"
+  - title: "W3C: Understanding 2.5.8 Target Size (Minimum)"
     url: https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html
-  - title: "software-engineering: Responsive and mobile-first design (author's notes)"
-    url: https://github.com/limme-learning/software-engineering/blob/main/09-accessibility/03-responsive-mobile-first.md
+  - title: "W3C: Understanding 2.5.5 Target Size (Enhanced)"
+    url: https://www.w3.org/WAI/WCAG22/Understanding/target-size-enhanced.html
+  - title: "W3C: Understanding 1.4.10 Reflow"
+    url: https://www.w3.org/WAI/WCAG22/Understanding/reflow.html
+  - title: "MDN: CSS container queries"
+    url: https://developer.mozilla.org/en-US/docs/Web/CSS/CSS_containment/Container_queries
 ---
 
 ## TL;DR
-Start styling at 360px mobile width, then layer on larger screens (`md:`, `lg:`). Enforce 44px minimum tap targets, fluid typography, and container queries so components adapt to their container rather than the viewport.
+Write the phone layout first, then add `md:` and `lg:` for larger screens. Use container queries for components that live in many places.
+WCAG 2.2 AA asks for **24 x 24 CSS px** targets (2.5.8) and **reflow at 320 px** (1.4.10). 44 px is the AAA level and a good house rule.
 
-## Why it exists
-Designing desktop-first results in cramped mobile layouts, hidden sidebars, and tiny touch targets that frustrate mobile users. A mobile-first approach forces prioritization: what matters most fits on a 360px phone screen; larger screens gain breathing room and multi-column grids.
+## Key terms
 
-## Mental model
-**Min-width stack.** Unprefixed classes apply everywhere. `md:` applies from 768px upwards.
-
-| Breakpoint | Width | Typical device |
+| Term | Standard meaning, in plain words | Source |
 |---|---|---|
-| Default | 360px+ | Mobile phone |
-| `sm` | 640px | Large phone / small tablet |
-| `md` | 768px | Tablet / iPad |
-| `lg` | 1024px | Laptop |
-| `xl` | 1280px+ | Desktop / 4K monitor |
+| **Mobile first** | A styling order where base CSS targets small screens and `min-width` rules add to it, so that the phone is never an afterthought | Tailwind docs |
+| **Breakpoint** | A viewport width at which a layout rule starts to apply, so that one page fits many screens | Tailwind docs |
+| **Container query** | A CSS rule that depends on the size of a parent container, not the viewport, so that a component adapts where it is placed | MDN |
+| **Reflow** | Showing content in one column at narrow widths without two-way scrolling, so that zoomed users can read it | WCAG 2.2, 1.4.10 |
+| **Target size** | The clickable area of a control in CSS pixels, so that people can hit it without errors | WCAG 2.2, 2.5.8 |
 
-## Do it
-### Mobile-First Layout Pattern
-```tsx
-export function ResponsiveNav() {
+Not the same as: **responsive** (one layout that adapts) vs **adaptive** (different layouts served per device).
+
+## Example first: the MiniBank transactions list
+
+On a laptop it's a table: date, description, category, amount. On a 360 px phone the same table scrolls sideways, the amount is cut off, and the "Details" link is 16 px tall.
+
+Mobile first fixes it in this order:
+
+| Width | Layout |
+|---|---|
+| Phone (base styles) | A list of cards: description and amount on one line, date below |
+| `md` (48rem, 768 px) | Two-line rows with category |
+| `lg` (64rem, 1024 px) | Full table with all columns |
+
+Every row is one link at least 44 px tall, above the 24 px AA minimum.
+
+## The idea
+
+Tailwind 4 default breakpoints are `min-width` rules:
+
+| Prefix | Starts at |
+|---|---|
+| (none) | 0 |
+| `sm` | 40rem (640 px) |
+| `md` | 48rem (768 px) |
+| `lg` | 64rem (1024 px) |
+| `xl` | 80rem (1280 px) |
+| `2xl` | 96rem (1536 px) |
+
+| Rule | WCAG 2.2 |
+|---|---|
+| Works at 320 CSS px width, no sideways scroll for text | 1.4.10 Reflow (AA) |
+| Text can be zoomed to 200% | 1.4.4 Resize Text (AA) |
+| Targets 24 x 24 px or spaced apart | 2.5.8 Target Size (Minimum) (AA) |
+| Targets 44 x 44 px | 2.5.5 Target Size (Enhanced) (AAA) |
+| Works in portrait and landscape | 1.3.4 Orientation (AA) |
+
+## Code
+
+```tsx title="TxnRow.tsx (excerpt, Tailwind 4)"
+export function TxnRow({ t }: { t: Txn }) {
   return (
-    <nav className="flex flex-col space-y-2 p-4 md:flex-row md:items-center md:justify-between md:space-y-0">
-      <span className="text-body font-semibold">Mengty Learns</span>
-      <div className="flex flex-col space-y-2 md:flex-row md:space-x-4 md:space-y-0">
-        <a href="/docs" className="min-h-tap flex items-center px-3 py-2">Docs</a>
-        <a href="/review" className="min-h-tap flex items-center px-3 py-2">Review</a>
-      </div>
-    </nav>
+    <li className="@container">
+      <a href={`/transactions/${t.id}`} className="flex min-h-11 flex-col gap-1 px-4 py-3 @md:flex-row @md:items-center">
+        <span className="flex-1 truncate">{t.description}</span>
+        <span className="text-muted-foreground @md:w-32">{t.date}</span>
+        <span className="font-semibold tabular-nums @md:w-32 @md:text-right">{t.amount}</span>
+      </a>
+    </li>
   )
 }
 ```
 
-## Gotchas
-- **Fixed width containers** (`w-[1200px]`) overflow on mobile devices; use `max-w-7xl w-full mx-auto px-4`.
-- **Tiny tap targets** (`p-1` on an icon button) cause mis-taps on touchscreens; enforce `--tap-target: 44px`.
-- **Viewport units (`100vh`)** on mobile browsers include the address bar, causing vertical scrolling bugs. Use `100dvh` (dynamic viewport height).
+`@container` marks the parent; `@md:` applies when **the row's container** is at least the `@md` container size (28rem in Tailwind 4; container sizes differ from viewport breakpoints). `min-h-11` is 2.75rem (44 px at the default 16 px root size).
 
-## Production checklist
-- [ ] Layouts tested at 360px width without horizontal scrolling or clipping.
-- [ ] Tap targets meet the 44px minimum requirement (`min-h-tap`).
-- [ ] Tailwind breakpoints use min-width (`md:`, `lg:`), stacking up from mobile base styles.
-- [ ] Text wraps cleanly and does not overflow narrow viewports.
+## Gotchas
+- **Fixed widths** (`w-[1200px]`) break reflow. Use `w-full max-w-…`.
+- **`100vh` on phones** may include the browser bars. Use `100dvh` for full-height layouts.
+- **Hiding content on mobile** (`hidden md:block`) can hide what phone users need. Reorder, don't remove.
+- **Hover-only actions** don't exist on touch. Every action needs a visible control.
+- **Testing only in a resized desktop browser** misses real touch and zoom. Check a real phone too.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Mobile first means my base CSS is for the phone and `min-width` breakpoints add layout for bigger screens, with container queries for components used in many places. Some customers bank only on a phone, so the small screen must work best. In MiniBank the transactions table is a list of cards on phones and a full table from `lg`, every row is a 44 px link, and the page works at 320 px. The cost is more layout variants to test, so we check 360 and 1280 px in each review."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I design for desktop, then shrink it." | "Phone first; larger screens add columns." |
+| "Tap targets must be 44 px by WCAG." | "AA is 24 px (2.5.8); 44 px is AAA and our house rule." |
+| "I use media queries for everything." | "Media queries for page layout; container queries for reusable components." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| What is the 320 px rule? | 1.4.10 Reflow: content must work at 320 CSS px wide without two-way scrolling. |
+| How do you show a wide statement table on a phone? | Turn rows into cards, or keep a table in its own scroll area (data tables are an exception to reflow). |
+
+## Practice: solve it, then explain it
+
+**Problem.** MiniBank's transfer screen on a phone: the "Send" button sits in a fixed footer that covers the focused amount field when the keyboard opens. Icons for "edit recipient" are 18 x 18 px with 2 px between them. At 400% zoom the page scrolls in both directions. Which WCAG 2.2 criteria are at risk, and what do you change?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Footer covers the focused field: 2.4.11 Focus Not Obscured (Minimum), AA.** Make the footer part of the flow, or scroll the focused field into view above it.
+2. **Small icons: 2.5.8 Target Size (Minimum), AA.** Make them at least 24 x 24 px, or space them so a 24 px circle around each doesn't touch another target. Better: 44 px.
+3. **Two-way scroll at 400%: 1.4.10 Reflow, AA.** Remove fixed widths; stack the layout into one column at narrow widths.
+
+**Say it:** "Three AA risks: obscured focus, small targets and no reflow. I fixed the footer, made targets at least 24 px, and removed fixed widths."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
-    question: "What is the primary benefit of the mobile-first approach?",
+    question: "What is the WCAG 2.2 Level AA target size?",
     options: [
-      { label: "It forces prioritization of core content and scales up gracefully to larger screens", description: "Designing for constraints first ensures clean, focused layouts.", correct: true },
-      { label: "It eliminates the need for CSS media queries", description: "Media queries are still used via Tailwind breakpoint prefixes.", correct: false },
-      { label: "It makes desktop monitors run faster", description: "Screen size has no impact on GPU/CPU performance.", correct: false }
+      { label: "24 x 24 CSS px, or enough spacing (2.5.8)", description: "The AA minimum added in WCAG 2.2.", correct: true },
+      { label: "44 x 44 CSS px", description: "That is 2.5.5, Level AAA." },
+      { label: "No size rule exists", description: "2.5.8 and 2.5.5 set target sizes." }
     ]
   },
   {
-    question: "Why should you use `100dvh` instead of `100vh` on mobile web apps?",
+    question: "In Tailwind, what does md:flex-row mean?",
     options: [
-      { label: "100vh includes the mobile browser address bar height, causing vertical clipping", description: "Dynamic viewport height (`dvh`) adjusts when mobile browser bars appear and hide.", correct: true },
-      { label: "100vh is deprecated in CSS", description: "It is valid, but buggy on mobile browsers.", correct: false },
-      { label: "100dvh loads faster", description: "Performance is identical.", correct: false }
+      { label: "flex-row from 48rem viewport width and up", description: "Breakpoints are min-width; base styles apply below.", correct: true },
+      { label: "flex-row only on medium screens", description: "It applies from md upward, not only at md." },
+      { label: "flex-row below 768 px", description: "That would be max-width, which is not the default." }
+    ]
+  },
+  {
+    question: "A balance card is used in a sidebar and in the main area. How should it adapt?",
+    options: [
+      { label: "A container query on its own box", description: "It responds to its space, wherever it is.", correct: true },
+      { label: "A viewport media query", description: "The viewport is the same in both places, but the space isn't." },
+      { label: "Two separate components", description: "Duplicates code that a container query handles." }
     ]
   }
 ]} />
 
 ## Sources
-- [Tailwind CSS docs: Responsive Design](https://tailwindcss.com/docs/responsive-design)
-- [W3C WCAG 2.2: Target Size (Minimum)](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html)
-- [software-engineering: Responsive and mobile-first design (author's notes)](https://github.com/limme-learning/software-engineering/blob/main/09-accessibility/03-responsive-mobile-first.md)
+- [Tailwind CSS: Responsive design](https://tailwindcss.com/docs/responsive-design)
+- [W3C: Understanding 2.5.8 Target Size (Minimum)](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html)
+- [W3C: Understanding 2.5.5 Target Size (Enhanced)](https://www.w3.org/WAI/WCAG22/Understanding/target-size-enhanced.html)
+- [W3C: Understanding 1.4.10 Reflow](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html)
+- [MDN: CSS container queries](https://developer.mozilla.org/en-US/docs/Web/CSS/CSS_containment/Container_queries)

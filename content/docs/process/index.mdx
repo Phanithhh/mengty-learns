@@ -1,12 +1,39 @@
 ---
 title: Process
-description: Idea to production, ADRs, quality gates, and retros for small teams.
+description: "How a bank team takes a feature from idea to production: Scrum and Kanban, stories, ADRs, quality gates, testing, review, incidents and retros."
 type: explanation
 level: beginner
 status: stable
-updated: 2026-11-27
+updated: "2026-12-17"
 ---
 
-Idea to production, ADRs, quality gates, and retros for small teams.
+## TL;DR
+These pages follow one MiniBank feature, "send money to another bank", from idea through stories, design, tests, review and a change approval board to production and back.
+Each page ends with an interview answer and a practice task.
+
+## Suggested order
+
+| Step | Page | Why now |
+|---|---|---|
+| 1 | [Scrum vs Kanban vs Waterfall](/docs/process/scrum-kanban-waterfall) | How the team plans and pulls work |
+| 2 | [Project kickoff checklist](/docs/process/project-kickoff-checklist) | Foundations before feature code |
+| 3 | [Idea to production](/docs/process/idea-to-production) | The whole lifecycle and DORA metrics |
+| 4 | [Lean PRD and user stories](/docs/process/prd-and-user-stories) | What to build, and how to know it works |
+| 5 | [RACI](/docs/process/raci) | Who does, who decides, who is told |
+| 6 | [Architecture decision records](/docs/process/adr) | Writing down hard-to-reverse choices |
+| 7 | [DoR, DoD and quality gates](/docs/process/dor-dod-quality-gates) | When work may start and when it is done |
+| 8 | [Code review](/docs/process/code-review) | What reviewers check, and how fast |
+| 9 | [Testing strategy](/docs/process/testing-strategy) | Which test at which layer |
+| 10 | [Flake-free E2E testing](/docs/process/e2e-playwright-cypress) | A few stable browser journeys |
+| 11 | [Contract testing](/docs/process/contract-testing) | APIs that don't break other teams |
+| 12 | [Incident management](/docs/process/incident-management) | Mitigate first, then a blameless postmortem |
+| 13 | [Retrospectives](/docs/process/retrospectives) | Turning lessons into owned actions |
+| 14 | [Estimation and prioritization](/docs/process/estimation-and-prioritization) | Sizing, ordering and WIP limits |
+| 15 | [Tech debt tracking](/docs/process/tech-debt-tracking) | Making debt a business case |
+
+## Read these with it
+- [Change and release in a bank](/docs/banking/change-and-release): approvals, environments and rollback plans.
+- [Maker-checker](/docs/banking/maker-checker): the four-eyes rule behind bank code review.
+- [Unit testing with JUnit](/docs/java/unit-testing-junit) and [Testcontainers](/docs/spring/testing-with-testcontainers): the Java side of the testing pages.
 
 <LearningMap section="process" />

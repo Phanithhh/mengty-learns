@@ -1,93 +1,170 @@
 ---
-title: "Engineer-Designer Handoff: Tokens, Grids, and Components"
-description: Bridge the gap between design tools and code using design tokens, component libraries, and shared documentation to reduce friction and rework.
-updated: "2026-11-27"
-verified: "2026-11-27"
+title: "Engineer-designer handoff: tokens, states and specs"
+description: Turn a design into code without guessing. Shared tokens, every UI state, responsive rules and accessibility notes, shown with the MiniBank balance card.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: explanation
 level: intermediate
-tags: [design, development, handoff, tokens, ux]
-tested_with:
-  figma: "2026.x"
-  tailwindcss: "4.3.5"
+tags: [design, handoff, tokens, ux, collaboration, interview]
 cards:
-  - q: "What is the primary goal of using design tokens in the handoff process?"
-    a: "To create a shared language between design and engineering, where names like '--primary' replace hex codes and raw values."
-  - q: "Why should engineers be involved during the design phase?"
-    a: "To provide technical feasibility feedback early, preventing designs that are impossible or too expensive to implement."
-  - q: "What does a 'handoff' document typically include?"
-    a: "Component specs (spacing, typography), interaction states (hover, active), responsive behavior, and accessibility notes."
+  - q: "What does a design token replace in a handoff?"
+    a: "Raw values like #1E7A5F or 17px. Both sides use one name for one decision, such as color-primary or space-4."
+  - q: "Which states must a designer hand off for a data card?"
+    a: "Loading, error, empty and success, plus hover, focus, active and disabled for its controls."
+  - q: "When should an engineer first see a design?"
+    a: "While it is still a sketch, so cost and API limits shape it before it is final."
+  - q: "What edge cases break layouts most often?"
+    a: "Long text (names, translations), large numbers, narrow screens and 200% zoom."
 related:
   - frontend/tailwind-and-design-tokens
+  - frontend/loading-error-empty-states
   - frontend/accessibility-wcag-basics
+  - frontend/responsive-mobile-first
 sources:
-  - title: "Figma docs: Handoff"
-    url: https://help.figma.com/hc/en-us/sections/360006509934-Handoff
-  - title: "software-engineering: Engineer-designer handoff (author's notes)"
-    url: https://github.com/limme-learning/software-engineering/blob/main/09-accessibility/05-engineer-designer-handoff.md
+  - title: "Figma Help: Guide to Dev Mode"
+    url: https://help.figma.com/hc/en-us/articles/15023124644247-Guide-to-Dev-Mode
+  - title: "Figma Help: Guide to variables"
+    url: https://help.figma.com/hc/en-us/articles/15339657135383-Guide-to-variables-in-Figma
+  - title: "Design Tokens Community Group (W3C community group)"
+    url: https://www.designtokens.org/
+  - title: "W3C WAI: Designing for Web Accessibility"
+    url: https://www.w3.org/WAI/tips/designing/
 ---
 
 ## TL;DR
-Handoff is a conversation, not a document. Use design tokens for colors and spacing, define shared component names, and document interaction states (hover, active, loading) before code begins.
+Handoff is a conversation that starts early, not a file thrown over a wall.
+Agree on **tokens** (named design decisions), every **state** (loading, error, empty, focus), **responsive rules** and **accessibility notes** before code.
 
-## Why it exists
-Without a structured handoff, engineers guess at spacing, ignore edge cases like loading states, and hard-code hex values that drift from the design system. This leads to high rework, inconsistent UI, and frustration between disciplines. A shared system of tokens and components ensures what is designed is what is built.
+## Key terms
 
-## Mental model
-**Shared Language.** Designers and engineers use the same names for the same things.
-
-| Concept | Design Tool (Figma) | Implementation (Tailwind) |
+| Term | Standard meaning, in plain words | Source |
 |---|---|---|
-| **Color** | Primary / 600 | `--color-primary` |
-| **Spacing** | 16px (Step 4) | `p-4` / `1rem` |
-| **Component** | Card / Default | `<Card />` |
-| **State** | Pressed | `:active` |
+| **Design token** | A named design decision (colour, space, radius) stored as data, so that design tools and code share one value | Design Tokens Community Group |
+| **Component spec** | A document of a component's parts, sizes, states and behaviour, so that engineers build it without guessing | Figma Dev Mode guide |
+| **Interaction state** | A visual variant shown when a user acts (hover, focus, pressed, disabled), so that the UI gives feedback | WCAG 2.4.7; design practice |
+| **Acceptance criteria** | Testable conditions a story must meet to be done, so that design intent becomes a check | Scrum practice |
 
-## Do it
-### 1. Design Tokens First
-Agree on a naming convention for colors, typography, and spacing. Use these tokens in Figma variables and map them directly to Tailwind `theme` variables.
+Not the same as: **a design system** is the whole set (tokens, components, rules, docs). Tokens are only its smallest part.
 
-### 2. Interaction Audit
-Don't just hand off "the screen". Hand off:
-- **Hover/Active/Focused** states for every button and link.
-- **Loading/Empty/Error** states for data-driven regions.
-- **Responsive behavior**: how the layout changes from mobile to desktop.
+## Example first: the MiniBank balance card
 
-### 3. Shared Component Library
-Document common UI patterns (buttons, inputs, cards) in a shared library. Reference the same component names in design and code.
+The design shows a green card with "$1,250.00". The engineer builds it and finds questions nobody answered:
+
+| Question | Who answers | Answer in the spec |
+|---|---|---|
+| What shows while the balance loads? | Designer | Skeleton of the same size |
+| What if the API fails? | Designer + engineer | "Can't load balance" + Retry button |
+| Balance of $1,234,567,890.12 on a 360 px phone? | Designer | Smaller type, never cut digits |
+| Khmer riel, no decimals? | Engineer (API) | Format by currency from the API |
+| Is the green 4.5:1 on white? | Both | Measured: token `primary` passes |
+| Focus ring colour? | Designer | Token `ring`, 3:1 against the card |
+
+Every row is cheap to answer before code and expensive after.
+
+## The idea
+
+| Hand off | Not just |
+|---|---|
+| Tokens: `color-primary`, `space-4`, `radius-card` | Hex values and pixel numbers |
+| All states: loading, error, empty, success | The happy screen |
+| Hover, focus, pressed, disabled | Only the default look |
+| Breakpoints and long-text behaviour | One desktop frame |
+| Accessibility: labels, focus order, contrast | "Make it accessible" |
+
+**Engineer's duties:** join early, say what the API can and can't return (a balance may be stale, a list may be paged), and show work-in-progress in a preview build.
+
+## ▶ Flow: a handoff loop
+
+<Flow
+  id="designer-handoff-loop"
+  title="From sketch to shipped card"
+  nodes={[
+    { id: 'sketch', label: 'Sketch', subtitle: 'Designer + engineer', icon: 'user', category: 'client', rank: 0, order: 0 },
+    { id: 'spec', label: 'Spec with tokens', subtitle: 'States + rules', icon: 'interface', category: 'abstraction', rank: 1, order: 0 },
+    { id: 'build', label: 'Build', subtitle: 'Components', icon: 'service', category: 'service', rank: 2, order: 0 },
+    { id: 'review', label: 'Design review', subtitle: 'Preview build', icon: 'class', category: 'data', rank: 3, order: 0 },
+  ]}
+  steps={[
+    { edge: 'sketch->spec', title: 'Agree early', text: 'The engineer checks API limits and cost while it is still a sketch.' },
+    { edge: 'spec->build', title: 'Build from tokens', text: 'Code uses token names and builds every listed state.' },
+    { edge: 'build->review', title: 'Review in a preview', text: 'The designer checks real data, 360 px and dark mode.' },
+    { edge: 'review->spec', title: 'Fix the spec', text: 'Gaps go back into the spec, not only into the code.', kind: 'response' },
+  ]}
+/>
 
 ## Gotchas
-- **Hard-coded hex values** in Figma are "design debt"; they must be replaced with tokens before handoff.
-- **Missing edge cases** (e.g. long text in a narrow column) cause broken layouts during development.
-- **One-way handoff** (designers "tossing it over the wall") always leads to rework.
+- **Hex values in the design file** become hard-coded colours in code. Use variables in Figma and tokens in CSS.
+- **Only the happy path designed.** Ask for the four data states on every API-driven region.
+- **Fake data that is too neat.** Design with real lengths: long names, large balances, empty lists.
+- **"Pixel perfect" fights** waste time. Agree on the token scale; one step off the scale is the bug.
 
-## Production checklist
-- [ ] Design tokens (colors, type, spacing) are synchronized between Figma and CSS.
-- [ ] Every component has defined hover, focus, and active states.
-- [ ] Edge cases (loading, empty, error, long text) are documented.
-- [ ] Responsive breakpoints and container behavior are clearly defined.
-- [ ] Engineers have reviewed the designs for technical feasibility before they are finalized.
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A good handoff gives engineers named decisions, not pixels: design tokens for colour and space, every state of a component, responsive rules and accessibility notes. It exists because guessing causes rework and drift. For MiniBank's balance card we agreed the loading skeleton, the error with retry, how a very large balance wraps on a 360 px phone, and the focus ring token. The cost is meetings early on, so I keep them short and put the answers in the spec and in acceptance criteria."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I build what's in Figma." | "I join at sketch stage and ask about states, data limits and edge cases before it's final." |
+| "I copy the hex code." | "I use the token, and if a value isn't a token I ask whether it should be." |
+| "Design review is the designer's job." | "I share a preview build with real data so we review the real thing." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do you handle a disagreement with a designer? | Show the cost or the user impact with data, offer an option, and let the owner decide. |
+| What if the API can't support the design? | Say so early, propose an API change or a design change, and record the decision. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A designer hands you a "Recent transactions" list with five neat rows. What questions do you ask before you build it? Name at least five, grouped by type.
+
+<details>
+<summary>Show a model answer</summary>
+
+- **States:** What shows while loading? With zero transactions? When the API fails? When only part fails?
+- **Data:** How many rows per page, and is it paged or infinite? What about a 60-character merchant name? A pending transaction?
+- **Format:** Negative amounts: minus sign, colour, or both (never colour alone)? Riel without decimals? Dates in which time zone?
+- **Responsive:** How does a row look at 360 px? Does the amount wrap or shrink?
+- **Accessibility:** What does a screen reader say for one row? Is the whole row a link, or only the name?
+
+**Say it:** "I ask about states, real data, formats, small screens and accessibility before I build. Each answer goes into the spec, so the next engineer doesn't ask again."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
-    question: "What is the most effective way to prevent CSS 'magic numbers' like `margin: 17px`?",
+    question: "What is the best way to stop 'magic numbers' like margin 17px?",
     options: [
-      { label: "Enforce a shared spacing token system (e.g. 4px grid)", description: "Tokens ensure designers and engineers use a consistent scale.", correct: true },
-      { label: "Manually measure every pixel in Figma", description: "Manual measurement is error-prone and leads to inconsistencies.", correct: false },
-      { label: "Use automatic CSS generators", description: "Generators often produce messy, unmaintainable code.", correct: false }
+      { label: "A shared spacing token scale used in design and code", description: "Both sides pick from the same named steps.", correct: true },
+      { label: "Measure every pixel in Figma", description: "Slow and still drifts." },
+      { label: "Generate CSS from screenshots", description: "Gives unmaintainable values, not decisions." }
     ]
   },
   {
-    question: "Which of these should be documented during a designer-engineer handoff?",
+    question: "Which must be in a handoff for an API-driven card?",
     options: [
-      { label: "Hover states, loading skeletons, and responsive breakpoints", description: "Comprehensive handoff includes interaction and edge cases.", correct: true },
-      { label: "The designer's favorite font", description: "Designers should specify tokens, not personal preferences.", correct: false },
-      { label: "Individual hex codes for every element", description: "Tokens should be used instead of hex codes.", correct: false }
+      { label: "Loading, error, empty and success states", description: "Every API region has all four.", correct: true },
+      { label: "Only the success screen", description: "The other states are then guessed in code." },
+      { label: "The hex code of every element", description: "Tokens, not raw values." }
+    ]
+  },
+  {
+    question: "Interleaving: the design shows negative amounts in red only. Which WCAG criterion does that risk?",
+    options: [
+      { label: "1.4.1 Use of Color", description: "Colour must not be the only way to show meaning; add a minus sign.", correct: true },
+      { label: "2.5.8 Target Size", description: "That is about tap target size." },
+      { label: "2.2.1 Timing Adjustable", description: "That is about time limits." }
     ]
   }
 ]} />
 
 ## Sources
-- [Figma docs: Handoff](https://help.figma.com/hc/en-us/sections/360006509934-Handoff)
-- [software-engineering: Engineer-designer handoff (author's notes)](https://github.com/limme-learning/software-engineering/blob/main/09-accessibility/05-engineer-designer-handoff.md)
+- [Figma Help: Guide to Dev Mode](https://help.figma.com/hc/en-us/articles/15023124644247-Guide-to-Dev-Mode)
+- [Figma Help: Guide to variables](https://help.figma.com/hc/en-us/articles/15339657135383-Guide-to-variables-in-Figma)
+- [Design Tokens Community Group](https://www.designtokens.org/) (a W3C community group, not a W3C standard)
+- [W3C WAI: Designing for Web Accessibility](https://www.w3.org/WAI/tips/designing/)

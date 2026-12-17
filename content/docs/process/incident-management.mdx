@@ -1,27 +1,28 @@
 ---
 title: "Incident Management and Blameless Postmortems"
-description: Severity levels, incident roles (IC and comms), mitigation-first timelines, a blameless postmortem template with actions, and a training scenario.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Severity levels, incident roles (command, operations, comms, planning), mitigation first, and a blameless postmortem, with a MiniBank transfer incident.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: intermediate
-tags: [process, incidents, postmortem, sre, reliability]
-tested_with:
-  sre_book: "Google SRE (Managing Incidents & Postmortem Culture)"
+tags: [process, incidents, postmortem, sre, reliability, banking, interview]
 cards:
   - q: "What is the number-one priority during an active SEV1 or SEV2 incident?"
-    a: "Mitigate user impact first (rollback, failover, feature flag)—save deep root-cause debugging for after service is restored."
-  - q: "What does the Incident Commander (IC) do during an incident?"
-    a: "Coordinates the response, delegates investigation and communications, tracks time/decisions, and avoids getting pulled into hands-on debugging."
+    a: "Mitigate user impact first (rollback, failover, feature flag). Save deep root-cause work for after service is restored."
+  - q: "What are the four incident roles in the Google SRE book?"
+    a: "Incident Commander, Operations (ops work), Communication, and Planning."
   - q: "Why must postmortems be blameless?"
-    a: "Blaming individuals causes people to hide mistakes; assuming good intent uncovers the systemic gaps (missing alerts, unsafe deploys, unclear runbooks) that let the failure happen."
+    a: "Blame makes people hide mistakes. Assuming good intent uncovers the system gaps (missing alerts, unsafe deploys, unclear runbooks) that let the failure happen."
   - q: "What makes a postmortem action item actually get done?"
-    a: "A single named owner, a concrete deliverable, a due date, and a tracked issue link—never a vague 'be more careful next time'."
+    a: "One named owner, a concrete deliverable, a due date and a tracked ticket. Never 'be more careful next time'."
+  - q: "In a bank incident with failed transfers, what must you check besides 'is the service up'?"
+    a: "Money state: which transfers are pending, failed or unknown, so you can reconcile them and never refund or retry twice."
 related:
-  - process/dor-dod-quality-gates
+  - banking/change-and-release
+  - banking/reconciliation
+  - leadership/incident-leadership
   - process/retrospectives
-  - ci-cd/this-site-pipeline
 sources:
   - title: "Google SRE Book: Managing Incidents"
     url: https://sre.google/sre-book/managing-incidents/
@@ -34,31 +35,61 @@ sources:
 ---
 
 ## TL;DR
-During an outage, **mitigate first, debug later** (rollback beats root-cause hunting). Assign an **Incident Commander (IC)** and **Comms** role, keep a timestamped timeline, and follow every SEV1/SEV2 with a **blameless postmortem** whose action items have one owner and a tracked issue.
+During an outage, **mitigate first, debug later**: a rollback beats a root-cause hunt.
+Give out clear roles (**Incident Commander**, Operations, Communication, Planning) and keep a timestamped timeline.
+After every SEV1/SEV2, write a **blameless postmortem** whose actions each have one owner and a ticket.
+
+## Key terms
+
+| Term | Meaning (ISO form) | Source |
+|---|---|---|
+| **Incident** | An unplanned event that harms or threatens a service for its users, so that the team must respond now, not in the normal queue | Google SRE book, Managing Incidents |
+| **Incident Commander (IC)** | A role that holds the overall picture, assigns work and makes decisions during an incident, so that responders do not duplicate or block each other | Google SRE book |
+| **Mitigation** | An action that reduces user impact (rollback, flag off, failover) without fixing the root cause, so that service returns quickly | Google SRE book |
+| **Severity level** | A label on an incident that ranks its impact, so that the response speed and postmortem rule match the harm | Common practice (PagerDuty) |
+| **Blameless postmortem** | A written review after an incident that looks for causes in systems and processes, not in people, so that people report honestly and fixes prevent repeats | Google SRE book, Postmortem Culture |
+
+Not the same as: a **retrospective**. A retro reviews a time period; a postmortem reviews one incident.
+
+## Example first: MiniBank transfers to a partner bank fail
+
+On a Thursday evening, MiniBank releases version 2.4 of the transfer service. The change approval board approved it (see [change and release in a bank](/docs/banking/change-and-release)). Ten minutes later, an alert fires: transfers to one partner bank fail.
+
+1. **Declare.** The on-call engineer declares SEV2 and becomes Incident Commander. One channel is opened.
+2. **Assign roles.** One developer takes Operations. A team lead takes Communication and updates the service desk every 30 minutes.
+3. **Mitigate.** The release changed the date format in partner messages. Operations rolls back to 2.3. New transfers succeed again.
+4. **Money check.** Planning lists every transfer sent during those minutes: rejected, pending, or unknown. Unknown ones are **not** retried blindly. They wait for the partner's status and [reconciliation](/docs/banking/reconciliation).
+5. **Postmortem.** Within days, a blameless postmortem finds the gap: no contract test against the partner's message format.
+
+The order matters: impact first, money safety second, root cause last.
 
 ## 1. Severity levels
 
 | Level | User impact | Response | Postmortem? |
 |---|---|---|---|
-| **SEV1 (Critical)** | Complete outage, data loss, or active security breach | All-hands immediate response; status update every 30 min | **Mandatory** |
-| **SEV2 (High)** | Major feature broken or severe degradation for many users | Immediate triage during work hours; update every 60 min | **Mandatory** |
+| **SEV1 (Critical)** | Complete outage, data loss, money at risk, or active security breach | All-hands immediate response; status update every 30 min | **Mandatory** |
+| **SEV2 (High)** | Major feature broken or severe degradation for many users | Immediate triage; update every 60 min | **Mandatory** |
 | **SEV3 (Medium)** | Minor feature broken with a workaround; small subset affected | Fix in normal queue / next business day | Optional (if repeat) |
 | **SEV4 (Low)** | Cosmetic or non-urgent edge case | Backlog ticket | No |
 
-## 2. Roles (and how 1–3 person teams share them)
-- **Incident Commander (IC):** Holds the big picture, calls the severity, delegates tasks, and prevents duplicate work. Does **not** SSH in to tail logs if someone else is available.
-- **Comms Lead:** Posts external status updates and internal summaries at fixed intervals so responders aren't interrupted by "is it fixed yet?" pings. Always state **impact, confirmed facts only, active mitigation, owner, and next update time** (see [Incident Leadership](/docs/leadership/incident-leadership)).
-- **Operations / Responder:** Runs the rollback, checks dashboards, and executes mitigation steps.
-- **Scribe (optional on larger incidents):** Records timestamps, decisions, and metrics live so the postmortem timeline is accurate.
+These levels are a common example, not a standard. Each organization defines its own.
 
-On a **2-person team**, Person A is **IC + Comms** and Person B is **Operations**. As a **solo developer**, set a 15-minute repeating timer: spend 1 minute updating a status note/issue, then 14 minutes mitigating.
+## 2. Roles (and how 1–3 person teams share them)
+The Google SRE book names four roles:
+- **Incident Commander (IC):** holds the big picture, calls the severity, delegates tasks, and prevents duplicate work. Does **not** tail logs if someone else can.
+- **Operations:** the only people who change the system during the incident: rollback, flags, failover.
+- **Communication:** posts updates at fixed intervals, so responders are not interrupted by "is it fixed yet?". State **impact, confirmed facts only, active mitigation, owner, and next update time** (see [Incident Leadership](/docs/leadership/incident-leadership)).
+- **Planning:** supports Operations with longer-term work: tracks follow-ups, files bugs, arranges handoffs, and records what was changed so it can be undone.
+- **Scribe (optional):** records timestamps and decisions live, so the postmortem timeline is accurate.
+
+On a **2-person team**, Person A is **IC + Communication** and Person B is **Operations**. As a **solo developer**, set a 15-minute repeating timer: 1 minute updating a status note, then 14 minutes mitigating.
 
 ## 3. Mitigation-first timeline
-1. **Detect & Acknowledge:** Alert fires or user reports issue.
-2. **Triage & Declare:** Assign severity + IC + Comms; open a single incident channel/thread.
-3. **Mitigate first:** Roll back the last deploy (Instant Rollback in Vercel, `kubectl rollout undo`, or `git revert`), disable a feature flag, or fail over. **Do not** spend 45 minutes live-debugging a bad deploy when a 60-second rollback restores users.
-4. **Verify & Resolve:** Confirm error rates and key user journeys are green for 10–15 minutes before declaring resolved.
-5. **Postmortem (within 48 hours):** Write while memories and logs are fresh.
+1. **Detect & acknowledge:** an alert fires or a user reports the issue.
+2. **Triage & declare:** set severity, IC and Communication; open one incident channel.
+3. **Mitigate first:** roll back the last deploy (Instant Rollback in Vercel, `kubectl rollout undo`, or `git revert`), turn off a feature flag, or fail over. **Do not** spend 45 minutes debugging a bad deploy when a 60-second rollback restores users.
+4. **Verify & resolve:** confirm error rates and key journeys stay green for 10–15 minutes before declaring resolved.
+5. **Postmortem (within 48 hours):** write it while memories and logs are fresh.
 
 ## 4. Blameless postmortem template (`kind: postmortem`)
 
@@ -91,36 +122,71 @@ Technical explanation of the trigger and the underlying systemic gap.
 | Document rollback command in `RUNBOOK.md` | Mitigate | @owner | 2026-12-02 | #105 |
 ```
 
-## 5. Worked example *(Fictional Training Scenario)*
+## 5. Second example *(fictional training scenario)*
 
-> **Note:** The incident below is a **fictional training scenario** for practicing the template—it is not a real outage.
+> **Note:** this incident is a **fictional training scenario** for practicing the template. It is not a real outage.
 
 - **Scenario:** `[Training] SEV2 — Static search index returns 404 after build script refactor`
-- **What happened:** A fictional refactor renamed the generated search index path without updating the client fetch URL. `next build` succeeded, so the bug reached production.
-- **Mitigation:** At `T+9 min`, the on-call responder used **Instant Rollback** in the Vercel dashboard to put the last good production deployment back while investigating.
-- **Root cause (systemic, not "dev forgot"):** CI verified `next build` exited `0`, but had no post-build check asserting that the search endpoint returned `200` and non-empty JSON.
+- **What happened:** a refactor renamed the generated search index path without updating the client fetch URL. `next build` succeeded, so the bug reached production.
+- **Mitigation:** at `T+9 min`, the on-call responder used **Instant Rollback** in the Vercel dashboard to put the last good production deployment back while investigating.
+- **Root cause (systemic, not "dev forgot"):** CI checked that `next build` exited `0`, but no post-build check asserted that search returned `200` and non-empty JSON.
 - **Owned action items:**
   1. Add a Playwright/fetch assertion in `quality.yml` checking search returns results (`Owner: Lead`, `Due: +5 days`).
   2. Pin the search path in one shared constant (`Owner: Worker`, `Due: +5 days`).
 
 ## Minimum viable version (1–3 person team + AI agents)
-- Keep a **1-page `RUNBOOK.md`** with: (1) how to check health/logs, (2) the exact 1-line rollback command, and (3) where to post status.
-- Write a **15-minute blameless postmortem** in `docs/postmortems/YYYY-MM-DD-slug.md` for every user-visible outage, ending with **1–3 owned GitHub issues**.
+- Keep a **1-page `RUNBOOK.md`** with: (1) how to check health and logs, (2) the exact rollback command, and (3) where to post status.
+- Write a **15-minute blameless postmortem** in `docs/postmortems/YYYY-MM-DD-slug.md` for every user-visible outage, ending with **1–3 owned issues**.
 
 ## When it's overkill
-- Holding a 60-minute postmortem meeting for a **SEV4 typo** or a broken local dev environment that never touched production.
-- Spinning up 5 separate Slack channels and formal pager rotations for a static site with 1 maintainer.
+- Holding a 60-minute postmortem meeting for a **SEV4 typo** or a broken local dev setup that never touched production.
+- Spinning up 5 Slack channels and formal pager rotations for a static site with 1 maintainer.
 
 ## Gotchas
-- **Debugging before rolling back:** Pride ("I can fix this forward in 2 minutes") turns a 3-minute outage into a 40-minute outage. Roll back first, investigate on staging.
-- **"Be more careful" action items:** Human vigilance is not a control. Turn every lesson into an automated test, CI gate, alert, or runbook step.
-- **Blame disguised as "human error":** Saying "Alice ran the wrong command" stops the investigation too early. Ask *why* the system allowed a single command to cause an outage without a confirmation or safeguard.
+- **Debugging before rolling back:** "I can fix this forward in 2 minutes" turns a 3-minute outage into a 40-minute one. Roll back first, investigate on staging.
+- **Retrying money blindly:** in a bank, a "failed" transfer may have reached the partner. Check its final status before any retry or refund.
+- **"Be more careful" action items:** human care is not a control. Turn each lesson into a test, CI gate, alert, or runbook step.
+- **Blame disguised as "human error":** "Alice ran the wrong command" stops the investigation too early. Ask *why* one command could cause an outage with no safeguard.
 
-## Production checklist
-- [ ] Every production service has a tested, 1-command rollback documented in `RUNBOOK.md`.
-- [ ] Severity levels (SEV1–SEV4) and IC/Comms responsibilities are agreed before an outage happens.
-- [ ] Postmortems are blameless and focus on systemic safeguards.
-- [ ] Every postmortem action item has **one owner**, a **due date**, and a **tracked ticket**.
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Incident management is a fixed way to respond to a production failure: declare it, give out roles, mitigate first, then learn in a blameless postmortem. It matters because unclear roles and debugging-first make outages long. When a MiniBank release broke transfers to a partner bank, the IC called SEV2, operations rolled back, and planning listed unknown transfers for reconciliation instead of retrying them. The trade-off is ceremony: for a SEV4 typo I skip the process and just fix it."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I'd find the bug and fix it fast." | "I'd roll back or flag off first, then find the root cause on staging." |
+| "The postmortem finds who made the mistake." | "It finds the system gap that let a normal mistake reach production, and assigns owned fixes." |
+| "Service is back, so we're done." | "In a bank I also confirm money state: no stuck, double or lost transfers, checked by reconciliation." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| What does the Incident Commander not do? | Hands-on debugging, when someone else can; the IC coordinates. |
+| When is a postmortem required? | By your org's rule, usually SEV1/SEV2, data loss, or money impact. |
+| What makes a postmortem blameless? | It assumes good intent and asks what in the system allowed the error. |
+| Why not fix forward? | A fix under pressure is untested; a rollback returns to a known-good state. |
+
+## Practice: solve it, then explain it
+
+**Problem.** After a MiniBank release, 3% of transfers time out calling the partner bank. A developer wants to (a) retry all timed-out transfers now, and (b) push a hotfix that raises the timeout, without the change approval board.
+
+1. What is the risk in (a)?
+2. What should happen instead of (b)?
+3. Write one good postmortem action item.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. A timeout does not mean the transfer failed. The partner may have processed it, so a retry can **pay twice**. First query each transfer's final status, or wait for reconciliation; retry only with the same idempotency key.
+2. Roll back to the last good release first; that is the mitigation and usually allowed under the bank's emergency change rules. Any new fix goes through the emergency change path, with approval recorded, not around the CAB.
+3. "Add a contract test for the partner message format to the PR gate. Owner: transfer team lead. Due: next sprint. Ticket: TRF-…" (one owner, one deliverable, one date).
+
+**Say it:** "A timeout is an unknown state, not a failure, so I would never retry blindly; I'd check the final status or reconcile. I'd roll back first, send any new fix through the emergency change path, and leave with an owned action like a contract test for the partner format."
+
+</details>
 
 ## Check yourself
 
@@ -129,16 +195,32 @@ Technical explanation of the trigger and the underlying systemic gap.
     question: "A deploy just caused 50% of API requests to return 500 errors. What should the responder do first?",
     options: [
       { label: "Roll back to the previous known-good release to restore service, then investigate the bug offline", description: "Mitigation comes before root-cause analysis during an active SEV1/SEV2.", correct: true },
-      { label: "SSH into production and read stack traces for 30 minutes before deciding", description: "Leaving users broken while debugging extends outage duration unnecessarily." },
+      { label: "SSH into production and read stack traces for 30 minutes before deciding", description: "Leaving users broken while debugging extends the outage." },
       { label: "Start writing the postmortem while the site is still down", description: "Postmortems happen after service is restored." }
     ]
   },
   {
     question: "Which postmortem action item follows blameless SRE practice?",
     options: [
-      { label: "Add a CI smoke check verifying /api/search returns 200 before deploy (Owner: @mengty, Due: 2026-12-04)", description: "It fixes the systemic gap and has a clear owner, deliverable, and due date.", correct: true },
-      { label: "Remind developers to double-check search routes before merging", description: "Reminders are not reliable engineering controls and have no owner or verification." },
-      { label: "Ban the author of the PR from deploying on Fridays", description: "Punitive rules blame individuals instead of fixing missing automated checks." }
+      { label: "Add a CI smoke check verifying /api/search returns 200 before deploy (Owner: @mengty, Due: 2026-12-04)", description: "It fixes the system gap and has a clear owner, deliverable, and due date.", correct: true },
+      { label: "Remind developers to double-check search routes before merging", description: "Reminders are not reliable controls and have no owner or verification." },
+      { label: "Ban the author of the PR from deploying on Fridays", description: "Punitive rules blame people instead of fixing missing checks." }
+    ]
+  },
+  {
+    question: "During a MiniBank incident, 40 transfers to a partner timed out. What is the safe next step?",
+    options: [
+      { label: "Mark them unknown, check each final status with the partner or reconciliation, and only then retry or refund", description: "A timeout may hide a success; blind retries or refunds can move money twice.", correct: true },
+      { label: "Retry all 40 now with new idempotency keys", description: "New keys make the partner treat them as new transfers, so successful ones are paid twice." },
+      { label: "Refund all 40 customers immediately", description: "If the partner already credited some, the bank loses that money." }
+    ]
+  },
+  {
+    question: "Which role in the SRE model tracks follow-ups and handoffs, and records what was changed during the incident?",
+    options: [
+      { label: "Planning", description: "Planning supports Operations with longer-term tasks and keeps track of changes and handoffs.", correct: true },
+      { label: "Communication", description: "Communication sends status updates to stakeholders." },
+      { label: "Incident Commander", description: "The IC coordinates and delegates; Planning does the tracking work." }
     ]
   }
 ]} />
@@ -147,3 +229,4 @@ Technical explanation of the trigger and the underlying systemic gap.
 - [Google SRE Book: Managing Incidents](https://sre.google/sre-book/managing-incidents/)
 - [Google SRE Book: Postmortem Culture](https://sre.google/sre-book/postmortem-culture/)
 - [PagerDuty Incident Response Documentation](https://response.pagerduty.com/)
+- [key-learning: Incident Management and Postmortems (author's notes)](https://github.com/limme-learning/key-learning/blob/main/technical-management-playbook/11-incident-management-and-postmortems.md)

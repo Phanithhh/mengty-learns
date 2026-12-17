@@ -1,21 +1,22 @@
 ---
 title: Firewall Basics (UFW, nftables & Security Groups)
 description: How stateful firewalls work, default-deny inbound rules, ufw vs nftables, cloud security groups, and why database ports must never be public.
-updated: "2026-11-27"
-verified: "2026-11-27"
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: explanation
 level: beginner
-tags: [foundations, firewall, ufw, nftables, networking, security]
+tags: [foundations, firewall, ufw, nftables, networking, security, interview]
 tested_with:
-  ubuntu: "24.04 LTS (docs)"
-  ufw: "0.36.2 (docs)"
-  nftables: "1.0.9 (docs)"
+  ubuntu: "24.04.5 LTS (container with NET_ADMIN)"
+  ufw: "0.36.2"
+  nftables: "1.0.9"
+  iptables: "1.8.10 (nf_tables)"
 cards:
   - q: "What makes a firewall 'stateful'?"
     a: "It tracks active connections in a state table (conntrack), so return packets for an allowed inbound or outbound connection are permitted automatically without opening ephemeral ports."
   - q: "What is the relationship between ufw and nftables on Ubuntu 24.04?"
-    a: "ufw is a user-friendly CLI wrapper that writes rules into the Linux kernel's packet filter (using the nftables backend on modern Ubuntu), while nftables is the underlying native framework."
+    a: "ufw is a simple front end that writes iptables rules; on Ubuntu 24.04 iptables is iptables-nft, so the rules end up in nftables (table ip filter), the kernel framework underneath."
   - q: "Why should a database port (5432, 3306, 6379) never be opened to 0.0.0.0/0 in a firewall?"
     a: "Exposing the port lets automated scanners probe for weak passwords, unpatched CVEs, and credential-stuffing attacks; bind it to 127.0.0.1 or a private VPC/VPN subnet instead."
   - q: "Why should you use cloud security groups even if ufw is enabled on the VM?"
@@ -29,16 +30,35 @@ sources:
     url: https://documentation.ubuntu.com/server/how-to/security/firewalls/
   - title: "nftables Wiki: Quick Reference"
     url: https://wiki.nftables.org/wiki-nftables/index.php/Quick_reference-nftables_in_10_minutes
+  - title: "Docker Docs: Packet filtering and firewalls"
+    url: https://docs.docker.com/engine/network/packet-filtering-firewalls/
 ---
 
 ## TL;DR
-A **stateful firewall** tracks active connections and enforces **default-deny inbound**, allowing only explicit ports (`22`, `80`, `443`). Use **`ufw`** for simple single-host rules or **`nftables`** directly for complex routing, pair host rules with **cloud security groups**, and never expose **database ports** to the public internet.
+Deny all inbound traffic by default and allow only the ports you need (`22`, `443`).
+A **stateful** firewall lets replies to your own outbound calls back in, so you never open "return" ports.
+Use a cloud security group *and* a host firewall, and never put a database port on the internet.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Stateful firewall** | A packet filter that remembers open connections (conntrack), so that replies are allowed without extra rules | nftables wiki |
+| **Default deny** | A policy that drops every packet no rule allows, so that a forgotten service is not reachable | Ubuntu Server docs, firewalls |
+| **nftables** | The Linux kernel packet-filter framework (and its `nft` tool), so that all filter rules live in one place | nftables wiki |
+| **ufw** | A simple command-line front end that writes Linux firewall rules, so that common host rules are one line each | Ubuntu Server docs |
+| **Security group** | A cloud provider's stateful filter in front of a VM's network card, so that traffic is stopped before it reaches the OS | Cloud provider docs (AWS, GCP) |
+
+Not the same as: **`DROP` vs `REJECT`**. `DROP` sends nothing back; `REJECT` tells the sender "no" at once.
+
+## Example first: MiniBank's database on the internet
+A developer runs MiniBank's Postgres with `docker run -p 5432:5432 postgres`. The VM has `ufw` on, and `5432` is not allowed. A week later the logs show thousands of failed logins for user `postgres` from foreign IPs. Two lessons: `ufw` was not the only rule path (Docker publishes ports *around* it), and there was no security group behind it. A bank database must be reachable only from the app's private network.
 
 ## Why it exists
-Any service listening on `0.0.0.0` (an admin dashboard, Redis, Postgres, or a debug port) is immediately reachable from the public internet unless a firewall drops unsolicited packets first.
+Any service listening on `0.0.0.0` (an admin page, Redis, Postgres, a debug port) is reachable from the internet unless a firewall drops the packets first.
 
 ## Mental model
-Think of a stateful firewall as a building receptionist with a visitor log: strangers are turned away by default (`default deny incoming`), invited guests on the allowlist (`443/tcp`) are signed in (`conntrack`), and anyone you call from inside (`default allow outgoing`) is allowed to reply back on that same call.
+A stateful firewall is a receptionist with a visitor log. Strangers are turned away by default (`default deny incoming`). Guests on the list (`443/tcp`) are signed in (`conntrack`). If you call someone from inside (`default allow outgoing`), their reply on that same call is let in.
 
 ## ▶ Flow: watch it work
 <Flow
@@ -81,7 +101,7 @@ Think of a stateful firewall as a building receptionist with a visitor log: stra
 Always allow SSH **before** enabling `ufw` so you don't lock yourself out:
 
 ```bash
-# Set default policies and allow SSH + HTTP/HTTPS (not run)
+# Tested in an Ubuntu 24.04.5 container (ufw 0.36.2); allow SSH before enabling
 sudo ufw default deny incoming
 sudo ufw default allow outgoing
 sudo ufw limit 22/tcp
@@ -97,8 +117,10 @@ sudo ufw status verbose
 | Layer | Where it runs | Best for |
 |---|---|---|
 | **Cloud Security Group** | Hypervisor / VPC outside your VM | Primary perimeter—blocks traffic before it ever reaches your VM or Docker NAT |
-| **`ufw`** | Guest OS (front-end to `nftables`) | Simple port allowlists on a single Ubuntu/Debian server |
+| **`ufw`** | Guest OS (writes `iptables` rules; on Ubuntu 24.04 that is `iptables-nft`, so they land in nftables) | Simple port allowlists on a single Ubuntu/Debian server |
 | **`nftables`** | Linux kernel netfilter hook | Custom NAT, multi-interface routers, or advanced rate-limiting sets |
+
+We checked this: after `ufw enable`, `nft list tables` shows `table ip filter` "managed by iptables-nft", with the `ct state related,established accept` rule that makes it stateful.
 
 ### 3. Never make the database port public
 Even with a strong password, Postgres (`5432`), MySQL (`3306`), and Redis (`6379`) should **never** be open to `0.0.0.0/0`. Bind them to `127.0.0.1` when running on the same host, or restrict them to your private VPC subnet / WireGuard interface (`ufw allow in on wg0 to any port 5432`).
@@ -119,8 +141,59 @@ Even with a strong password, Postgres (`5432`), MySQL (`3306`), and Redis (`6379
 - [ ] Database and cache ports (`5432`, `6379`) are bound to `127.0.0.1` or private interfaces only.
 - [ ] External port scan (`nmap` or cloud check) confirms no unintended ports are reachable.
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A firewall drops traffic no rule allows. I use default-deny inbound and allow only what the service needs, and because it's stateful, replies to my outbound calls come back without extra rules. For MiniBank only 443 is public, SSH comes from the VPN, and Postgres accepts connections only from the app subnet. I layer a cloud security group in front of the host firewall, because Docker can publish ports around `ufw`. The trade-off is effort: every new port is a rule change, and a too-tight rule can block a release, so the rules live in code and get reviewed."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I enabled `ufw`, so we're safe." | "Host firewall plus security group; Docker-published ports can skip `ufw`, so I bind them to `127.0.0.1` and scan from outside." |
+| "Open the ephemeral ports for replies." | "Not needed: conntrack allows `established,related` replies." |
+| "Use a strong DB password." | "And keep `5432` off the internet entirely; only the app subnet reaches it." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| ufw or nftables? | ufw for a simple host; nftables for NAT, sets or many interfaces. On Ubuntu 24.04 both end in nf_tables. |
+| How do you prove nothing else is open? | `ss -tulpn` on the host, and an external `nmap` scan of the public IP. |
+| What about egress? | Default-allow outbound is common; a bank may restrict it to stop data leaks and malware calling home. |
+
+## Practice: solve it, then explain it
+
+**Problem.** Write the rule set for MiniBank's single VM: public HTTPS for customers, SSH only from the office VPN `10.8.0.0/24`, Postgres in Docker for the app on the same host, nothing else. Then say how you'd prove it.
+
+<details>
+<summary>Show a model answer</summary>
+
+```bash
+# not run
+sudo ufw default deny incoming
+sudo ufw default allow outgoing
+sudo ufw allow from 10.8.0.0/24 to any port 22 proto tcp
+sudo ufw allow 443/tcp
+sudo ufw enable
+# Postgres: publish on loopback only (compose: "127.0.0.1:5432:5432") or not at all
+```
+
+Security group: inbound `443` from anywhere, `22` from the VPN range only. Prove it with `sudo ufw status verbose`, `ss -tulpn`, and an `nmap` scan from outside showing only `443` (and `22` only from the VPN).
+
+**Say it:** "Default deny, two allow rules, the database on loopback, and the same rules again in the security group. Then I proved it with a scan from outside, because Docker can bypass ufw."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
+  {
+    question: "MiniBank's VM runs ufw (default deny) and a cloud security group. Which layer still protects you if someone runs docker run -p 6379:6379 redis?",
+    options: [
+      { label: "The security group, because it filters before traffic reaches the VM", description: "Docker's published-port rules can route around ufw's INPUT rules; the security group is outside the guest OS.", correct: true },
+      { label: "ufw, because default deny covers all ports", description: "Docker inserts its own forwarding rules, which ufw's INPUT chain does not see." },
+      { label: "Redis itself, because it refuses remote clients", description: "Relying on app defaults is not a network control; check protected-mode and bind settings, but keep the port closed." }
+    ]
+  },
   {
     question: "You set UFW to default-deny incoming and allow only ports 22, 80, and 443. Your app makes an outbound HTTPS request to an external API. Why does the API's reply packet get through?",
     options: [
@@ -142,3 +215,4 @@ Even with a strong password, Postgres (`5432`), MySQL (`3306`), and Redis (`6379
 ## Sources
 - [Ubuntu Server Docs: Firewalls](https://documentation.ubuntu.com/server/how-to/security/firewalls/)
 - [nftables Wiki: Quick Reference](https://wiki.nftables.org/wiki-nftables/index.php/Quick_reference-nftables_in_10_minutes)
+- [Docker Docs: Packet filtering and firewalls](https://docs.docker.com/engine/network/packet-filtering-firewalls/)

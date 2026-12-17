@@ -1,32 +1,28 @@
 ---
 title: "DoR, DoD, and Quality Gates"
-description: Definition of Ready, Definition of Done, and measurable quality gates from PR to production—using Mengty Learns' CI, labs, and Lighthouse/axe gates.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Definition of Ready, Definition of Done and quality gates from PR to production, with a MiniBank transfer example and this site's own CI gates.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: cheatsheet
 type: reference
 level: beginner
-tags: [process, dor, dod, quality-gates, ci-cd, testing]
-tested_with:
-  node: "22.22.3"
-  pnpm: "11.6.0"
-  next: "16.4.6"
-  vitest: "5.1.1"
+tags: [process, dor, dod, quality-gates, ci-cd, testing, banking, interview]
 cards:
   - q: "What is the difference between Definition of Ready (DoR) and Definition of Done (DoD)?"
-    a: "DoR is the entry checklist before starting work (clear scope, sources, acceptance criteria); DoD is the exit checklist before shipping (tests, build, review, docs)."
-  - q: "What four commands form the mandatory local/CI gate in Mengty Learns before every commit?"
-    a: "pnpm lint && pnpm typecheck && pnpm test && pnpm build."
-  - q: "Why check test coverage on 'changed lines' instead of demanding 100% repo-wide coverage?"
-    a: "Repo-wide 100% targets encourage trivial tests on boilerplate, whereas changed-line checks ensure new logic and bug fixes are actually tested."
-  - q: "What automated accessibility and performance gates run in this repo's .github/workflows/quality.yml?"
-    a: "Lighthouse CI (lhci autorun) and Playwright + @axe-core/playwright failing on any serious or critical accessibility violations."
+    a: "DoR is a team's entry checklist before work starts. DoD is the exit standard an Increment must meet before it counts as done."
+  - q: "Is the Definition of Ready part of the Scrum Guide?"
+    a: "No. The 2020 Scrum Guide defines the Definition of Done as the Increment's commitment. DoR is a team practice, not a Scrum rule."
+  - q: "What is a quality gate?"
+    a: "An automated or human check at a fixed point (PR, merge, release, deploy) that work must pass before it moves on."
+  - q: "Why check coverage on changed lines instead of demanding 100% repo-wide coverage?"
+    a: "Repo-wide targets reward trivial tests on old boilerplate; changed-line checks make sure new logic and bug fixes are tested."
 related:
-  - ci-cd/this-site-pipeline
+  - banking/change-and-release
   - process/code-review
   - process/raci
+  - ci-cd/this-site-pipeline
 sources:
-  - title: "The 2020 Scrum Guide: Definition of Done"
+  - title: "The 2020 Scrum Guide: Increment and Definition of Done"
     url: https://scrumguides.org/scrum-guide.html
   - title: "Playwright: Accessibility Testing with axe-core"
     url: https://playwright.dev/docs/accessibility-testing
@@ -37,23 +33,51 @@ sources:
 ---
 
 ## TL;DR
-**Definition of Ready (DoR)** stops half-baked tickets from entering `In Progress`. **Definition of Done (DoD)** stops half-tested code from being called "finished." Enforce repeatable checks as **automated quality gates** at PR, merge, release, and deploy—like this repo's `ci.yml`, `labs.yml`, and `quality.yml`.
+**Definition of Ready (DoR)** keeps unclear work out of `In Progress`. **Definition of Done (DoD)** keeps half-tested work from being called finished.
+Turn repeatable checks into **quality gates** at PR, merge, release and deploy, so they run every time.
+
+## Key terms
+
+| Term | Meaning (ISO form) | Source |
+|---|---|---|
+| **Definition of Done (DoD)** | A formal description of the state an Increment must reach to meet the product's quality measures, so that everyone shares one meaning of "done" | Scrum Guide 2020 |
+| **Increment** | A usable step toward the Product Goal that meets the DoD, so that the team can inspect real working product | Scrum Guide 2020 |
+| **Commitment** | A part of each Scrum artifact (Product Goal, Sprint Goal, DoD) that gives it a measurable focus, so that progress can be checked | Scrum Guide 2020 |
+| **Definition of Ready (DoR)** | A team checklist that work must meet before it is pulled into a Sprint or `In Progress`, so that developers do not start unclear work | Team practice; not in the Scrum Guide |
+| **Quality gate** | A check at a fixed point in the delivery pipeline that blocks work that fails it, so that problems stop early | Common CI/CD practice |
+
+Not the same as: **acceptance criteria**. They belong to one story; the DoD applies to every Increment.
+
+## Example first: is the MiniBank transfer "done"?
+
+A MiniBank developer says "the new scheduled-transfer feature is done". The code is merged and unit tests pass. The team's DoD says otherwise:
+
+- [ ] Unit and integration tests pass, including a test that a refused transfer moves no money.
+- [ ] A **maker-checker** rule is enforced for limit changes (see [maker-checker](/docs/banking/maker-checker)).
+- [ ] Every transfer writes an **audit** record, also when refused.
+- [ ] A **reconciliation** test proves ledger totals match after a batch of transfers.
+- [ ] A **rollback plan** is written and tested on staging (feature flag off, database migration is backward-compatible).
+- [ ] The **change approval board (CAB)** has approved the release window (see [change and release in a bank](/docs/banking/change-and-release)).
+
+Only the first item was true. So the work is not done; it is "merged". The DoD made the gap visible before a customer found it.
 
 ## 1. Definition of Ready (DoR)
-Before a developer or AI agent picks up a task:
-- [ ] **Clear outcome:** Problem and non-goals fit in 3–5 lines.
-- [ ] **Acceptance criteria:** At least 2 testable Given/When/Then checks (or a concrete spec).
-- [ ] **Dependencies unblocked:** Required secrets, APIs, or upstream PRs are available.
-- [ ] **Right-sized:** Fits in 1–2 days (if larger, split first).
+The Scrum Guide does not define a DoR. Many teams still use one as a light entry check. Before a developer or AI agent picks up a task:
+- [ ] **Clear outcome:** problem and non-goals fit in 3–5 lines.
+- [ ] **Acceptance criteria:** at least 2 testable Given/When/Then checks (or a concrete spec).
+- [ ] **Dependencies unblocked:** required secrets, APIs, or upstream PRs are available.
+- [ ] **Right-sized:** fits in 1–2 days (if larger, split first).
 - [ ] *(For docs on this site)* Official source URL identified (`CONTENT-PLAN.md` §1).
 
 ## 2. Definition of Done (DoD)
-Before a task moves to `Done`:
+In the 2020 Scrum Guide, the DoD is the **commitment** of the Increment. If an organization has a DoD, every team must meet it at least. Work that does not meet the DoD cannot be released or shown at the Sprint Review; it goes back to the Product Backlog.
+
+A typical DoD:
 - [ ] Code + unit/component tests written and passing.
 - [ ] Self-reviewed diff; no dead code, debug logs, or hardcoded secrets.
-- [ ] Local/CI verification green (`pnpm lint && pnpm typecheck && pnpm test && pnpm build`).
-- [ ] UI/diagram changes visually checked at `360px` and `1280px` in light & dark themes.
-- [ ] Docs/ADRs/cards updated if behavior or architecture changed.
+- [ ] Local/CI verification green.
+- [ ] UI changes visually checked on small and large screens, light and dark.
+- [ ] Docs, ADRs and runbooks updated if behavior or architecture changed.
 
 ## 3. Measurable quality gates (worked example: Mengty Learns)
 
@@ -66,32 +90,67 @@ Before a task moves to `Done`:
 | **Release / Quality** | Accessibility & performance | `0` serious/critical `@axe-core/playwright` violations; Lighthouse CI (`lhci autorun`) ≥ 95 | `.github/workflows/quality.yml` |
 | **Production deploy** | Live verification | Preview/prod smoke check (`200` on key routes, headers present, 0 console errors) | Post-deploy check / `RUNBOOK.md` |
 
+How this site deploys is described in [this site's pipeline](/docs/ci-cd/this-site-pipeline).
+
 ### Three-checkpoint release gate
-Organize checks into three clear moments so nothing slips through between merge and production:
-- **Before merge:** Build, lint, unit/integration tests, peer code review, and secret/dependency scans pass.
-- **Before release:** Acceptance criteria verified on staging, critical E2E/regression flows green, known defects assessed, and database migration, backup, and rollback steps reviewed.
-- **After release:** Critical-path smoke test passes, error rates/latency/logs look normal, alerts are watched during the soak window, and stakeholders receive the release result.
+Group checks into three moments so nothing slips between merge and production:
+- **Before merge:** build, lint, unit/integration tests, peer review, and secret/dependency scans pass.
+- **Before release:** acceptance criteria verified on staging, critical regression flows green, known defects assessed, migration, backup and rollback steps reviewed. In a bank, the CAB approval sits here.
+- **After release:** critical-path smoke test passes, error rates and latency look normal, alerts are watched during the soak window, and stakeholders get the result.
 
 ## Minimum viable version (1–3 person team + AI agents)
 If you are starting a new repo today, set up just **three gates**:
 1. **One CI command** on every PR: `lint && typecheck && test && build`.
-2. **Dependency/secret scan** (GitHub Dependabot/Renovate + secret scanning).
+2. **Dependency/secret scan** (Dependabot/Renovate + secret scanning).
 3. **30-second post-deploy smoke check** on the live URL.
 
 ## When it's overkill
 - Blocking a 1-person prototype with 40-minute E2E suites before you even have users.
-- Turning **DoR** into a rigid gatekeeper where nobody can fix a broken test without a "grooming meeting." DoR is a **guideline**, not a weapon.
+- Turning **DoR** into a rigid gate where nobody can fix a broken test without a "grooming meeting". DoR is a guideline, not a weapon.
 
 ## Gotchas
-- **Flaky gates train people to ignore CI:** If a Lighthouse or Playwright check fails randomly, fix the flakiness immediately or move it to non-blocking until stable—never leave a broken red gate.
-- **Unenforced DoD:** A DoD written in a wiki that isn't checked in CI or PR templates is quickly forgotten under deadline pressure.
-- **Ignoring changed-line quality:** Legacy files might have low test coverage, so gate **new/changed lines** rather than blocking every PR on historical debt.
+- **Flaky gates train people to ignore CI:** fix flakiness at once, or make the check non-blocking until stable. Never leave a red gate that everyone ignores.
+- **Unenforced DoD:** a DoD in a wiki that no PR template or CI job checks is forgotten under deadline pressure.
+- **Ignoring changed-line quality:** legacy files may have low coverage, so gate **new and changed lines**, not historical debt.
 
-## Production checklist
-- [ ] `ci.yml` runs `lint`, `typecheck`, `test`, and `build` on every PR.
-- [ ] `quality.yml` checks accessibility (`axe-core`) and performance (`lhci`) on rendered output.
-- [ ] Workflows declare minimal `permissions: contents: read`.
-- [ ] Every team member and AI agent knows the exact DoD command before committing.
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"The Definition of Done is the shared quality bar an Increment must meet before we call it done; in the 2020 Scrum Guide it is the Increment's commitment. The Definition of Ready is not in the Scrum Guide; it is a team habit to avoid starting unclear work. It matters because 'done' otherwise means 'merged on my laptop'. For a MiniBank transfer feature, done included audit records, a reconciliation test, a tested rollback plan and CAB approval, and most checks ran as CI gates. The trade-off is speed: a heavy DoR becomes a gatekeeper, so I keep it short and automate the DoD."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Done means my code is merged." | "Done means the Increment meets the DoD: tested, reviewed, releasable, with rollback and monitoring." |
+| "DoR and DoD are both in Scrum." | "Only the DoD is in the Scrum Guide. DoR is optional and must not block urgent fixes." |
+| "We check the DoD in the review meeting." | "Most DoD items are CI gates; humans review what tools cannot judge, like business rules." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| What happens to work that fails the DoD at Sprint end? | It is not released or shown; it goes back to the Product Backlog. |
+| DoD vs acceptance criteria? | Acceptance criteria are per story; the DoD applies to every Increment. |
+| Who owns the DoD? | The Scrum Team creates it, or follows the organization's DoD at minimum. |
+
+## Practice: solve it, then explain it
+
+**Problem.** MiniBank's DoD says "all tests pass". A release passes CI, and the CAB approves it. After deploy, the nightly reconciliation shows ledger totals off by one transfer. The cause: a refused transfer still wrote one ledger row. No test checked ledger rows for refused transfers.
+
+1. Which DoD item was missing?
+2. Which gate should catch it next time, and when?
+3. Why did CAB approval not prevent it?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. A business invariant: "a refused transfer writes no ledger rows, and ledger totals balance". "All tests pass" is too weak if no test checks the rule.
+2. An integration test in the PR gate, against a real database, that runs a refused transfer and checks that the ledger is unchanged. Add a reconciliation check to the before-release gate on staging.
+3. The CAB checks risk, timing and the rollback plan. It cannot read every line of code. It relies on the DoD and the gates being strong.
+
+**Say it:** "Our DoD said 'tests pass', but no test covered the ledger invariant, so a bad change passed every gate. I added the invariant to the DoD, an integration test to the PR gate and a reconciliation check before release. The CAB depends on those gates; it is not a code review."
+
+</details>
 
 ## Check yourself
 
@@ -111,11 +170,27 @@ If you are starting a new repo today, set up just **three gates**:
       { label: ".github/workflows/labs.yml", description: "labs.yml validates Dockerfiles, OpenTofu, Kubernetes manifests, and GitHub Actions workflows." },
       { label: ".github/workflows/inbox.yml", description: "inbox.yml fetches RSS feeds into a private GitHub Issue." }
     ]
+  },
+  {
+    question: "An interviewer asks: 'Where is the Definition of Ready defined in Scrum?' What is the accurate answer?",
+    options: [
+      { label: "It is not in the 2020 Scrum Guide; it is an optional team practice", description: "The Scrum Guide defines the DoD as the Increment's commitment, but has no DoR.", correct: true },
+      { label: "It is the commitment of the Sprint Backlog", description: "The Sprint Backlog's commitment is the Sprint Goal." },
+      { label: "It is the commitment of the Product Backlog", description: "The Product Backlog's commitment is the Product Goal." }
+    ]
+  },
+  {
+    question: "A MiniBank story meets all its acceptance criteria, but there is no rollback plan, and the DoD requires one. Is it done?",
+    options: [
+      { label: "No: the DoD applies to every Increment, on top of the story's criteria", description: "Acceptance criteria are per story; the DoD is the shared minimum for all work.", correct: true },
+      { label: "Yes: acceptance criteria replace the DoD", description: "They add to the DoD; they do not replace it." },
+      { label: "Yes, if the CAB approves anyway", description: "A CAB approval does not change the team's DoD; the CAB expects it to be met." }
+    ]
   }
 ]} />
 
 ## Sources
-- [The 2020 Scrum Guide: Definition of Done](https://scrumguides.org/scrum-guide.html)
+- [The 2020 Scrum Guide: Increment and Definition of Done](https://scrumguides.org/scrum-guide.html)
 - [Playwright: Accessibility Testing](https://playwright.dev/docs/accessibility-testing)
 - [Lighthouse CI (GitHub)](https://github.com/GoogleChrome/lighthouse-ci)
 - [key-learning: Testing Strategy and Quality Gates (author's notes)](https://github.com/limme-learning/key-learning/blob/main/technical-management-playbook/08-testing-strategy-and-quality-gates.md)

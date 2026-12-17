@@ -1,55 +1,57 @@
 ---
 title: "Pairing and Mob Programming"
-description: Use pair and mob programming deliberately for tricky designs, onboarding, and high-risk changes—with clear driver/navigator roles and timeboxes.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Use pairing and mobbing on purpose, for tricky design, onboarding and risky changes, with clear driver and navigator roles, ping-pong TDD and breaks.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: intermediate
-tags: [craft, pairing, mob-programming, collaboration]
+tags: [craft, pairing, mob-programming, collaboration, tdd, java]
 tested_with:
-  workflow: "Driver / Navigator"
+  java: "25 (javac, compile only)"
+  junit: "Jupiter, from spring-boot-starter-test 4.2.0 (compile only)"
 cards:
   - q: "What are the two roles in pair programming?"
-    a: "The Driver writes the code at the keyboard while the Navigator thinks ahead about design, edge cases, and the next step."
-  - q: "When does pairing pay off most compared to solo coding?"
-    a: "On unfamiliar domains, complex debugging, risky migrations, and onboarding new teammates."
-  - q: "How often should the Driver and Navigator swap roles?"
-    a: "Every 15–25 minutes (or after each failing/passing test in ping-pong pairing) so both stay engaged."
-  - q: "What is the Navigator's #1 rule to avoid frustrating the Driver?"
-    a: "State intent and direction first rather than dictating every keystroke or syntax detail."
+    a: "The driver is at the keyboard and writes the code; the navigator watches the bigger picture, bugs and next steps."
+  - q: "What is ping-pong pairing?"
+    a: "Developer A writes a failing test, developer B makes it pass and writes the next failing test, then they swap again."
+  - q: "When does pairing pay off most?"
+    a: "On unfamiliar domains, hard bugs, risky changes such as money movement, and onboarding."
+  - q: "What is the navigator's first rule?"
+    a: "Say the intent (\"let's add a guard for a frozen account\"), not the keystrokes."
 related:
   - craft/reviewing-a-pr
   - craft/debugging-method
+  - java/unit-testing-junit
   - communication/running-effective-meetings
 sources:
-  - title: "Martin Fowler: On Pair Programming"
+  - title: "Birgitta Böckeler and Nina Siessegger: On Pair Programming (martinfowler.com, 2020)"
     url: https://martinfowler.com/articles/on-pair-programming.html
-  - title: "DORA: Continuous Delivery and Team Collaboration"
-    url: https://dora.dev/
 ---
 
 ## TL;DR
 
-Pair on high-uncertainty work—onboarding, tricky bugs, and core architecture—not routine CRUD. Use clear **Driver / Navigator** roles, swap every 15–25 minutes, and keep sessions timeboxed.
+Pair on high-uncertainty work: onboarding, hard bugs, money-moving code. Not on routine changes.
+Make the roles clear (**driver** types, **navigator** thinks ahead) and swap the keyboard often.
+Timebox sessions and take breaks; pairing is tiring.
 
 <YouWillLearn
   items={[
-    "Run effective Driver / Navigator and ping-pong pairing sessions",
-    "Know when pairing or mobbing beats solo coding (and when it does not)",
-    "Avoid common pairing traps like backseat typing and fatigue",
+    "Run driver/navigator and ping-pong pairing sessions",
+    "Know when pairing or mobbing beats solo work, and when it doesn't",
+    "Avoid traps like backseat typing and fatigue",
   ]}
 />
 
 <OnePicture
   id="pairing-roles-loop"
   title="Driver and Navigator loop"
-  caption="The Driver focuses on the current edit; the Navigator watches edge cases and swaps every 20 minutes."
+  caption="The driver focuses on the current edit; the navigator watches the bigger picture, and they swap often."
   nodes={[
     { id: "nav", label: "Navigator", subtitle: "Design & next step", category: "abstraction" },
     { id: "drv", label: "Driver", subtitle: "Types current step", category: "service" },
     { id: "test", label: "Test / Review", subtitle: "Continuous check", category: "data" },
-    { id: "swap", label: "Swap roles", subtitle: "Every 15-25 min", category: "concrete" },
+    { id: "swap", label: "Swap roles", subtitle: "Per test or timer", category: "concrete" },
   ]}
   edges={[
     { from: "nav", to: "drv", kind: "request", label: "intent" },
@@ -59,66 +61,126 @@ Pair on high-uncertainty work—onboarding, tricky bugs, and core architecture�
   ]}
 />
 
-## Why it matters
+## Before and after: a pairing session
 
-Asynchronous PR reviews catch bugs *after* you spent two days heading down the wrong design path. Pairing gives you continuous design review in real time and spreads system knowledge so no single engineer becomes a bottleneck.
+- **Before (chaotic):** one person codes for 90 minutes while the other reads chat and sometimes says "missing semicolon on line 42".
+- **After (ping-pong, 25-minute blocks):**
+  1. **Agree the goal:** "A frozen MiniBank account can't send money."
+  2. **Ping:** A writes a failing test.
+  3. **Pong:** B writes the smallest code that passes, then writes the next failing test.
+  4. **Refactor together** while green, then swap.
+  5. **Break** after each block; a longer one after three or four.
 
-## Before and after: chaotic screen-share vs structured pairing
+A writes the failing tests (ping):
 
-- **Before (chaotic):** One person codes for 90 minutes while the other checks Slack silently, occasionally saying `"you missed a semicolon on line 42"`.
-- **After (structured ping-pong):**
-  1. **Agree on the goal** for the next 45 minutes (e.g., `"Finish idempotency check in webhook handler"`).
-  2. **Person A** writes a failing test for duplicate webhook delivery.
-  3. **Person B** takes the keyboard, makes the test pass, and writes the next failing test.
-  4. **Take a 5-minute break** at the 45-minute mark.
+```java
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-```typescript
-// Driver writes the failing test first
-type LineItem = { priceCents: number };
+import java.math.BigDecimal;
+import org.junit.jupiter.api.Test;
 
-it('applies the bulk discount above ten items', () => {
-  const items = Array.from({ length: 11 }, (): LineItem => ({ priceCents: 100 }));
-  expect(totalCents(items)).toBe(990);
-});
-```
+class SendRulesTest {
+    @Test
+    void activeAccountCanSendUpToItsBalance() {
+        SendRules rules = new SendRules();
+        assertThat(rules.canSend(false, new BigDecimal("100.00"), new BigDecimal("100.00"))).isTrue();
+    }
 
-```typescript
-// Navigator takes over and writes the smallest implementation that passes
-type LineItem = { priceCents: number };
-
-export function totalCents(items: LineItem[]): number {
-  const subtotal = items.reduce((sum, item) => sum + item.priceCents, 0);
-  return items.length > 10 ? Math.round(subtotal * 0.9) : subtotal;
+    @Test
+    void frozenAccountCannotSend() {
+        SendRules rules = new SendRules();
+        assertThatThrownBy(() -> rules.canSend(true, new BigDecimal("100.00"), new BigDecimal("1.00")))
+                .isInstanceOf(AccountFrozenException.class);
+    }
 }
 ```
+
+B makes them pass with the smallest code (pong), then writes the next test, for example "amount must be positive":
+
+```java
+import java.math.BigDecimal;
+
+class AccountFrozenException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+
+    AccountFrozenException() {
+        super("Account is frozen");
+    }
+}
+
+class SendRules {
+    boolean canSend(boolean isFrozen, BigDecimal balance, BigDecimal amount) {
+        if (isFrozen) {
+            throw new AccountFrozenException();
+        }
+        return amount.compareTo(balance) <= 0;
+    }
+}
+```
+
+## Why it matters
+
+A pull request review finds a wrong design *after* two days of work. Pairing reviews the design while you write it, and spreads knowledge, so no one person is the only one who understands the transfer code.
 
 ## When to pair, mob, or work solo
 
 | Mode | Best for | Avoid for |
 |---|---|---|
-| **Solo + PR review** | Well-understood tasks, boilerplate, clear tickets | High-risk migrations or unfamiliar critical paths |
-| **Pairing (2 people)** | Complex bugs, onboarding, tricky API design | Routine copy/CSS tweaks |
-| **Mob / Ensemble (3–5 people)** | Cross-team architecture, incident response, shared tooling setup | Multi-day routine feature work |
+| **Solo + PR review** | Well-understood tasks, clear tickets | Risky migrations, unfamiliar critical paths |
+| **Pair (2 people)** | Hard bugs, onboarding, tricky API design, money movement | Routine copy or config tweaks |
+| **Mob / ensemble (3+ people, one keyboard)** | Shared design decisions, incident follow-up, new tooling | Multi-day routine features |
 
 ## Gotchas
 
-- **Backseat driving:** Saying *"Type c-o-n-s-t, space..."* turns the Driver into a human keyboard. Describe the goal (*"Let's extract the validation into a guard clause"*) and give the Driver a few seconds to type.
-- **Never swapping:** If the senior engineer always drives, the junior engineer disengages. Put the less familiar person in the Driver seat more often.
-- **All-day pairing without breaks:** Pairing is intense. Cap focused sessions at 2–3 hours per day with explicit breaks.
+- **Backseat driving.** "Type p-r-i-v-a-t-e…" turns the driver into a keyboard. Say the goal: "let's put the frozen check first as a guard."
+- **Never swapping.** If the senior always drives, the junior stops paying attention. Let the less familiar person drive more.
+- **No breaks.** The Fowler article calls pairing exhausting, suggests Pomodoro-style blocks (traditionally 25 minutes plus short breaks), and warns that pairing all day isn't sustainable.
+- **Pairing as surveillance.** It's collaboration, not checking up on someone. Agree the goal and the roles first.
 
-## Production checklist
+## Say it in an interview
 
-- [ ] Session starts with a clear goal and a 45–60 minute timebox.
-- [ ] Driver and Navigator roles are explicit and rotate every 15–25 minutes.
-- [ ] Both participants agree on breaks and solo follow-up tasks.
-- [ ] Commit messages credit co-authors if your team tracks pairing.
+Pairing usually comes up as a behaviour question ("Tell me about working with others"). Answer with a real situation, in STAR form, and say "I", not "we".
+
+<Callout title="Say it in an interview (30 seconds)">
+"Pair programming is two people at one machine: a driver writing code and a navigator watching the design and next steps. I use it for risky or unfamiliar work, because it reviews the design while we write it and spreads knowledge. For a money-movement rule in MiniBank, I would use ping-pong TDD: I write a failing test for frozen accounts, my partner makes it pass and writes the next. The trade-off: it costs two people's time and is tiring, so I timebox it and skip it for routine changes."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Pairing is when someone helps you code." | "Two clear roles, swapped often, used on purpose for high-uncertainty work." |
+| "The senior should drive." | "The less familiar person drives more; the senior navigates by intent." |
+| "We pair all day." | "Timeboxed blocks with breaks; all-day pairing burns people out." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Isn't pairing twice the cost? | For routine work, often yes. For risky work it trades typing time for fewer defects and less rework; measure on your team. |
+| How do you disagree while pairing? | Name both options, timebox a quick spike or test for each, and let the result decide. |
+| Remote pairing? | Shared IDE session or screen share, both cameras on, and the same swap and break rules. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A new teammate joins the payments team. Their first ticket changes how MiniBank locks two accounts during a transfer. Your lead suggests "just send a PR and we'll review it". What do you propose, and how would you run it?
+
+<details>
+<summary>Show a model answer</summary>
+
+- **Propose pairing:** locking order is a hidden constraint (deadlocks) in money-moving code, and the person is new. A PR review would find a wrong design too late.
+- **Run it:** 25-minute blocks; the new teammate drives; you navigate by intent. Start with ping-pong tests: two transfers in opposite directions at the same time must both finish.
+- **After:** they open the PR; a third person reviews it, so knowledge spreads further.
+
+**Say it:** "New person plus risky code is exactly where pairing pays. I'd navigate, let them drive, and start from a concurrency test."
+
+</details>
 
 <KeyTakeaways
   items={[
-    "Use pairing for high-uncertainty work, debugging, and onboarding—not routine boilerplate.",
-    "Keep Driver (current code) and Navigator (bigger picture) roles distinct and rotate often.",
-    "Navigate by intent rather than dictating keystrokes.",
-    "Timebox sessions and take regular breaks to prevent burnout.",
+    "Pair on high-uncertainty work, not routine changes.",
+    "Driver types the current step; navigator thinks ahead; swap often.",
+    "Navigate by intent, not keystrokes.",
+    "Timebox sessions and take breaks.",
   ]}
 />
 
@@ -126,19 +188,35 @@ export function totalCents(items: LineItem[]): number {
 
 <Quiz questions={[
   {
-    question: "In pair programming, what is the Navigator's primary job?",
+    question: "What is the navigator's main job?",
     options: [
-      { label: "Think ahead about design, edge cases, and the next step while the Driver writes code", description: "Separating tactical typing from strategic thinking catches bugs early.", correct: true },
-      { label: "Dictate every character and typo as the Driver types", description: "Micro-managing keystrokes frustrates the Driver." },
-      { label: "Stay silent until the PR is opened", description: "Active collaboration is the whole point of pairing." }
+      { label: "Think ahead about design, edge cases and the next step while the driver types", description: "Separating typing from thinking catches problems early.", correct: true },
+      { label: "Dictate every character", description: "Micro-managing keystrokes frustrates the driver." },
+      { label: "Stay silent until the PR", description: "Then it isn't pairing." }
     ]
   },
   {
-    question: "How can you keep both people engaged during a 1-hour pairing session?",
+    question: "In ping-pong pairing, what happens after B makes A's failing test pass?",
     options: [
-      { label: "Swap Driver and Navigator roles every 15–25 minutes (or per test)", description: "Regular rotation prevents passive watching.", correct: true },
-      { label: "Have the most senior engineer drive the entire time", description: "Passive observers quickly tune out." },
-      { label: "Skip breaks and run for 4 hours straight", description: "Fatigue drops code quality fast." }
+      { label: "B writes the next failing test and hands over", description: "Roles swap at each test, so both stay engaged.", correct: true },
+      { label: "A writes all the remaining tests", description: "That turns B into a passive implementer." },
+      { label: "They open a PR immediately", description: "They usually refactor together and continue first." }
+    ]
+  },
+  {
+    question: "Which task benefits least from pairing?",
+    options: [
+      { label: "Renaming a config key across files with the IDE", description: "Routine, low risk; solo plus review is enough.", correct: true },
+      { label: "Changing how transfers lock two accounts", description: "Hidden constraints and high risk: a good fit." },
+      { label: "Onboarding a new teammate to the ledger", description: "Pairing spreads knowledge fastest here." }
+    ]
+  },
+  {
+    question: "The failing test is for a frozen account. What should the first passing code look like? (refactoring safely)",
+    options: [
+      { label: "The smallest change that passes, then refactor while green", description: "Red, green, refactor keeps every step safe.", correct: true },
+      { label: "A complete rules engine for every future case", description: "That's speculative code no test asked for." },
+      { label: "Comment out the test until later", description: "Then nothing drives or checks the code." }
     ]
   }
 ]} />

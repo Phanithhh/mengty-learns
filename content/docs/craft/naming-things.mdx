@@ -1,45 +1,48 @@
 ---
 title: "Naming Things"
-description: How clear variable, function, and module names reduce mental load and make bugs obvious at a glance.
-updated: "2026-11-27"
+description: How clear class, method and variable names reduce mental load and make bugs obvious, with MiniBank Java examples.
+updated: "2026-12-17"
 verified: "2026-11-27"
 kind: note
 type: explanation
 level: beginner
-tags: [craft, naming, readability, typescript]
+tags: [craft, naming, readability, java]
 tested_with:
-  typescript: "5.x"
+  java: "25 (javac, compile only)"
 cards:
   - q: "What is the main goal of a good identifier name?"
-    a: "To state what the value or function represents in the problem domain so the reader does not have to inspect its implementation."
-  - q: "How should boolean variables and functions be named?"
-    a: "Prefix them with is, has, can, or should so they read as true/false questions and avoid double negatives like isNotDisabled."
-  - q: "When is a single-letter variable name acceptable?"
-    a: "Only in tiny, conventional scopes such as loop counters (i, j) or short array callbacks where the type is obvious from context."
-  - q: "Why should a function name include its units when handling time or size?"
-    a: "Including units such as timeoutMs or maxBytes prevents silent unit-mismatch bugs between seconds, milliseconds, and bytes."
+    a: "To say what the value or method means in the business domain, so the reader does not have to open its body."
+  - q: "How should boolean variables and methods be named?"
+    a: "As positive questions with is, has, can or should (isFrozen), so you never write a double negative like !isNotVerified."
+  - q: "How do you stop a seconds-vs-milliseconds bug in Java?"
+    a: "Use a type that carries the unit, such as java.time.Duration or a Money type. If you must use a primitive, put the unit in the name (timeoutMs)."
+  - q: "A method is hard to name. What does that usually tell you?"
+    a: "It probably does two jobs. Split it first, then name each part."
 related:
   - craft/functions-and-modules
   - craft/comments-that-earn-their-place
+  - java/money-with-bigdecimal
   - design/yagni-kiss-dry
 sources:
+  - title: "Java Language Specification SE 25, §6.1: Declarations (naming conventions)"
+    url: https://docs.oracle.com/javase/specs/jls/se25/html/jls-6.html#jls-6.1
+  - title: "Google Java Style Guide, §5: Naming"
+    url: https://google.github.io/styleguide/javaguide.html#s5-naming
   - title: "A Philosophy of Software Design (John Ousterhout, Ch. 14: Choosing Names)"
     url: https://web.stanford.edu/~ouster/cgi-bin/book.php
-  - title: "Google Technical Writing One: Words and Terminology"
-    url: https://developers.google.com/tech-writing/one
-  - title: "TypeScript Handbook: Everyday Types"
-    url: https://www.typescriptlang.org/docs/handbook/2/everyday-types.html
 ---
 
 ## TL;DR
 
-Good names remove guesswork. Name variables for what they hold, functions for what they do, and booleans as positive questions, with units attached whenever numbers represent time, size, or currency.
+Name things for what they mean in the business, not for their type.
+Booleans are positive questions (`isFrozen`). Numbers carry their unit, best as a type (`Duration`, `Money`).
+If you can't name a method, it probably does two jobs.
 
 <YouWillLearn
   items={[
-    "Choose precise domain names instead of generic placeholders like data or item",
-    "Avoid boolean negations and hidden unit-mismatch bugs",
-    "Match name length to the size of the variable's scope",
+    "Choose precise domain names instead of placeholders like data or info",
+    "Avoid negative booleans and hidden unit bugs",
+    "Match name length to the size of the scope",
   ]}
 />
 
@@ -48,9 +51,9 @@ Good names remove guesswork. Name variables for what they hold, functions for wh
   title="How a reader decodes an identifier"
   caption="Precise names carry domain meaning and units so readers skip reading the body."
   nodes={[
-    { id: "scope", label: "Scope size", subtitle: "Local vs module", category: "client" },
-    { id: "domain", label: "Domain noun/verb", subtitle: "Invoice, retryAt", category: "abstraction" },
-    { id: "units", label: "Explicit units", subtitle: "Ms, cents, bytes", category: "service" },
+    { id: "scope", label: "Scope size", subtitle: "Local vs field", category: "client" },
+    { id: "domain", label: "Domain noun/verb", subtitle: "Transfer, isFrozen", category: "abstraction" },
+    { id: "units", label: "Explicit units", subtitle: "Duration, Money", category: "service" },
     { id: "clarity", label: "Fast comprehension", subtitle: "Fewer bugs", category: "concrete" },
   ]}
   edges={[
@@ -60,75 +63,131 @@ Good names remove guesswork. Name variables for what they hold, functions for wh
   ]}
 />
 
+## Before and after: a MiniBank limit check
+
+A reviewer opens this method. What is `l`? Is `ttl` in seconds or milliseconds? What does `true` mean?
+
+```java
+// ❌ vague names, a hidden unit and a negative boolean
+import java.math.BigDecimal;
+import java.time.Instant;
+
+class Svc {
+    boolean chk(BigDecimal a, BigDecimal l, Instant ts, long ttl, boolean notVerified) {
+        if (notVerified) {
+            return false;
+        }
+        return a.compareTo(l) <= 0 && Instant.now().toEpochMilli() - ts.toEpochMilli() < ttl;
+    }
+}
+```
+
+The same logic with domain names. The unit now lives in the type (`Duration`), and the clock is a parameter, so a test can pass a fixed time.
+
+```java
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
+
+record TransferQuote(BigDecimal amountUsd, Instant createdAt) {}
+
+class TransferLimitPolicy {
+    private static final Duration QUOTE_MAX_AGE = Duration.ofMinutes(5);
+
+    boolean isAllowed(TransferQuote quote, BigDecimal dailyLimitUsd, boolean isCustomerVerified, Instant now) {
+        if (!isCustomerVerified) {
+            return false;
+        }
+        boolean isWithinLimit = quote.amountUsd().compareTo(dailyLimitUsd) <= 0;
+        boolean isQuoteFresh = Duration.between(quote.createdAt(), now).compareTo(QUOTE_MAX_AGE) < 0;
+        return isWithinLimit && isQuoteFresh;
+    }
+}
+```
+
 ## Why it matters
 
-Engineers spend far more time reading code than writing it. When a name is vague (`data`, `info`, `temp`, `process`), every reader has to open the function body to learn what it actually holds.
-
-As John Ousterhout notes in *A Philosophy of Software Design*, a good name creates an image in the reader's mind of what the thing is and is not.
-
-## Before and after: domain names and units
-
-The snippet below checks whether a session has expired. Notice how the "before" version hides the unit of `ttl` and forces the caller to guess what `check` returns.
-
-```typescript
-// Before: vague names, hidden units, unclear return meaning
-function check(d: { ts: number }, ttl: number): boolean {
-  const now = Date.now();
-  return now - d.ts > ttl;
-}
-```
-
-```typescript
-// After: domain terms, explicit millisecond units, positive boolean name
-interface Session {
-  createdAtMs: number;
-}
-
-function isSessionExpired(session: Session, maxAgeMs: number): boolean {
-  const elapsedMs = Date.now() - session.createdAtMs;
-  return elapsedMs > maxAgeMs;
-}
-```
+You read code far more often than you write it. A vague name (`data`, `info`, `temp`, `process`) makes every reader open the body to learn what it holds. Ousterhout's test: a good name creates a clear picture of what the thing is, and what it is not.
 
 ## Rules that pay off daily
 
 | Pattern | Avoid | Use | Why |
 |---|---|---|---|
-| Generic bags | `data`, `info`, `obj`, `res` | `order`, `userProfile`, `invoiceRes` | Names the actual shape |
-| Negative booleans | `isNotEnabled`, `disableRetry` | `isEnabled`, `shouldRetry` | Prevents `!isNotEnabled` double negatives |
-| Bare numbers | `timeout`, `size`, `price` | `timeoutMs`, `maxBytes`, `priceCents` | Stops second-vs-ms and float bugs |
-| Verb-less helpers | `email(user)`, `discount(cart)` | `sendReceipt(user)`, `calculateDiscount(cart)` | Separates actions from lookups |
-| Over-abbreviated | `usrMgr`, `cfgVal`, `btnClk` | `userStore`, `configValue`, `onButtonClick` | Easier to search and read aloud |
+| Generic bags | `data`, `info`, `obj`, `dto` | `transfer`, `customerProfile` | Names the real thing |
+| Negative booleans | `isNotActive`, `disableRetry` | `isActive`, `shouldRetry` | No `!isNotActive` |
+| Bare numbers | `long timeout`, `double fee` | `Duration timeout`, `BigDecimal feeUsd` | Stops unit and rounding bugs |
+| Verb-less methods | `fee(account)` | `calculateFee(account)` | Actions read as actions |
+| Mixed verbs | `getUser`, `fetchOrder`, `loadAccount` | One verb per layer, e.g. `findBy…` | Spring Data uses `findBy…`; follow it |
+| Abbreviations | `acctMgr`, `txnSvc` | `AccountService`, `TransferService` | Easy to search and say aloud |
+
+Java conventions (JLS §6.1, Google Java Style §5): classes are `UpperCamelCase` nouns, methods `lowerCamelCase` verbs, constants `UPPER_SNAKE_CASE`.
 
 ## Match length to scope
 
-Short names work fine when the declaration and all uses fit on two lines:
+A short name is fine when the declaration and every use fit on one screen line:
 
-```typescript
-const activeIds = users.filter((u) => u.isActive).map((u) => u.id);
+```java
+import java.util.List;
+
+record Account(String accountNo, boolean isActive) {}
+
+class ActiveAccounts {
+    List<String> numbers(List<Account> accounts) {
+        return accounts.stream().filter(a -> a.isActive()).map(a -> a.accountNo()).toList();
+    }
+}
 ```
 
-When a variable lives across an entire file or is exported from a module, give it a full, unambiguous name such as `maxRetryDelayMs` or `billingCustomerId`.
+A field or a public method lives longer and travels further, so it gets a full name: `maxRetryDelay`, `billingCustomerId`.
 
 ## Gotchas
 
-- **Renaming without fixing the concept:** If you cannot find a clean name for a function, the function is often doing two unrelated jobs. Split it first, then name each part.
-- **Inconsistent synonyms:** Picking `fetchUser`, `getOrder`, and `loadInvoice` for the same database lookup pattern forces teammates to search for all three verbs. Pick one verb per layer and stick to it.
-- **Shadowing outer names:** Reusing `item` or `result` inside nested callbacks hides the outer value and causes subtle reference bugs.
+- **Renaming without fixing the idea.** If no clean name fits, the method does two jobs. Split it, then name each part.
+- **Synonyms for one idea.** `client`, `customer` and `user` for the same person makes readers think there are three things. Use the words the bank uses.
+- **Shadowing.** A local `account` inside a lambda that hides a field `account` causes quiet bugs.
 
-## Production checklist
+## Say it in an interview
 
-- [ ] Every exported function starts with a clear verb (`create`, `parse`, `validate`, `send`).
-- [ ] All time, size, and money variables include their unit (`Ms`, `Seconds`, `Bytes`, `Cents`).
-- [ ] Booleans use positive phrasing (`is`, `has`, `can`, `should`).
-- [ ] One verb represents one concept across the module (`fetch` vs `get` vs `load`).
+<Callout title="Say it in an interview (30 seconds)">
+"A good name says what something means in the business, so the reader doesn't open the body. It matters because we read code much more than we write it. In MiniBank I renamed `chk(a, l, ts, ttl, notVerified)` to `isAllowed(quote, dailyLimitUsd, isCustomerVerified, now)` and moved the unit into a `Duration`, which removed a seconds-vs-milliseconds bug. The trade-off is length: I keep tiny lambda names short, and give long names only to things that live long."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Use long, descriptive names." | "Length follows scope. Short in a lambda, full for fields and public APIs." |
+| "Add `Ms` to the name." | "Put the unit in a type (`Duration`, `Money`); suffix only when it must be a primitive." |
+| "I rename when I have time." | "A name I can't find tells me the method does two jobs; I split it first." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| `get` vs `find`? | Pick one meaning per layer. In Spring Data, `findBy…` returns `Optional` or a list; `get` often means "must exist". |
+| How do you rename safely in a big codebase? | The IDE's rename refactoring, in its own commit, with tests green before and after. |
+| Hungarian notation (`strName`)? | No. The type system already knows the type; the name should say the meaning. |
+
+## Practice: solve it, then explain it
+
+**Problem.** Rename everything in this MiniBank method signature and say why: `BigDecimal process(Account a, BigDecimal x, int t, boolean flag)`. It charges a fee on a cash withdrawal; `t` is the ATM network timeout in seconds; `flag` skips the fee for staff.
+
+<details>
+<summary>Show a model answer</summary>
+
+- `process` → `chargeWithdrawalFee`: says the action and the business event.
+- `a` → `account`, `x` → `withdrawalAmount`.
+- `int t` → `Duration atmTimeout`: the unit is in the type, so nobody passes milliseconds.
+- `boolean flag` → remove it. Two methods (`chargeWithdrawalFee`, `waiveFeeForStaff`) or a `FeePolicy` parameter. A bare `true` at a call site says nothing.
+
+**Say it:** "I name for the domain, put units in types, and replace a boolean flag with two clear methods, because `process(a, x, 30, true)` can't be read without opening the code."
+
+</details>
 
 <KeyTakeaways
   items={[
-    "Name things for what they represent in the domain, not their type.",
-    "Attach units (Ms, Bytes, Cents) to numeric variables and parameters.",
-    "Use positive boolean names (isReady, hasAccess) to avoid double negatives.",
-    "If a function is hard to name, check whether it has more than one responsibility.",
+    "Name things for what they mean in the domain, not their type.",
+    "Put units in types (Duration, Money); suffix only primitives.",
+    "Use positive boolean names (isActive, hasAccess).",
+    "If a method is hard to name, it probably has more than one job.",
   ]}
 />
 
@@ -136,19 +195,27 @@ When a variable lives across an entire file or is exported from a module, give i
 
 <Quiz questions={[
   {
-    question: "Which parameter signature prevents a unit-mismatch bug?",
+    question: "Which parameter best prevents a unit bug in Java?",
     options: [
-      { label: "retryAfterMs: number", description: "Explicitly states milliseconds in the identifier.", correct: true },
-      { label: "retryAfter: number", description: "Callers must guess whether the value is seconds or milliseconds." },
-      { label: "num: number", description: "Conveys neither purpose nor unit." }
+      { label: "Duration retryAfter", description: "The type carries the unit; callers write Duration.ofSeconds(30).", correct: true },
+      { label: "long retryAfter", description: "Callers must guess seconds or milliseconds." },
+      { label: "int num", description: "Says neither purpose nor unit." }
     ]
   },
   {
-    question: "Why should you avoid boolean names like isNotVerified?",
+    question: "Why avoid a boolean named isNotVerified?",
     options: [
-      { label: "Negating them creates confusing double negatives like !isNotVerified", description: "Positive names (isVerified) read cleanly in both branches.", correct: true },
-      { label: "TypeScript rejects negative prefixes", description: "TypeScript allows any valid identifier." },
-      { label: "They use more memory at runtime", description: "Identifier length has no impact on runtime boolean size." }
+      { label: "Negating it gives a double negative like !isNotVerified", description: "isVerified reads cleanly in both branches.", correct: true },
+      { label: "The Java compiler rejects names starting with isNot", description: "Any valid identifier compiles; this is about readers." },
+      { label: "It uses more memory", description: "Name length has no runtime cost." }
+    ]
+  },
+  {
+    question: "You can't find a good name for validateAndSaveAndNotify(). What is the best next step?",
+    options: [
+      { label: "Split it into methods with one job each, then name them", description: "A hard name is a design signal (see functions and modules).", correct: true },
+      { label: "Call it handle()", description: "A vaguer name hides the problem." },
+      { label: "Add a long comment above it", description: "A comment can't fix a method that does three jobs." }
     ]
   }
 ]} />

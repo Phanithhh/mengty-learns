@@ -1,16 +1,19 @@
 ---
 title: Reverse Proxy & TLS Termination
 description: How a reverse proxy terminates TLS with ACME/Let's Encrypt, routes traffic, sets forwarding headers, and compares Nginx, Caddy, and managed edges.
-updated: "2026-11-26"
-verified: "2026-11-26"
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: concept
 type: explanation
 level: beginner
-tags: [reverse-proxy, tls, nginx, caddy, acme]
+tags: [reverse-proxy, tls, nginx, caddy, acme, interview]
 tested_with:
-  nginx: "1.30.8 (docs)"
+  nginx: "1.30.8 (nginx:1.30-alpine container)"
+  openssl: "3.5.10"
   caddy: "2.11.9 (docs)"
 cards:
+  - q: "What is the maximum lifetime of a public TLS certificate under CA/B Forum ballot SC-081?"
+    a: "200 days from 15 March 2026, 100 days from 15 March 2027, and 47 days from 15 March 2029. Renewal must be automated (ACME)."
   - q: "What does TLS termination at a reverse proxy mean?"
     a: "The proxy decrypts incoming HTTPS from clients using its TLS certificate and forwards plain HTTP (or re-encrypted traffic) to internal upstream apps."
   - q: "Which HTTP headers should a reverse proxy set so the upstream app knows the real client IP and protocol?"
@@ -32,10 +35,33 @@ sources:
     url: https://letsencrypt.org/how-it-works/
   - title: "RFC 8555: Automatic Certificate Management Environment (ACME)"
     url: https://datatracker.ietf.org/doc/html/rfc8555
+  - title: "RFC 9846: The Transport Layer Security (TLS) Protocol Version 1.3"
+    url: https://www.rfc-editor.org/info/rfc9846
+  - title: "Mozilla SSL Configuration Generator (guidelines v6.0)"
+    url: https://ssl-config.mozilla.org/
+  - title: "CA/Browser Forum: Ballot SC-081v3"
+    url: https://cabforum.org/2025/04/11/ballot-sc081v3-introduce-schedule-of-reducing-validity-and-data-reuse-periods/
 ---
 
 ## TL;DR
-A **reverse proxy** sits in front of your app servers to handle **TLS termination** (via **ACME / Let's Encrypt**), virtual-host routing, compression, and forwarding headers (`Host`, `X-Forwarded-For`, `X-Forwarded-Proto`). Pick **Caddy** for zero-config HTTPS on a single server, **Nginx** for high-throughput tuning, or a **managed edge** (Cloudflare) when you don't want to run a proxy VM at all.
+A **reverse proxy** in front of your app ends **TLS**, routes by host and path, and passes `X-Forwarded-*` headers so the app knows the real client.
+**ACME** renews certificates automatically, which you now need: public certificates drop to 200 days (2026), 100 (2027) and 47 (2029).
+Use TLS 1.2 + 1.3 (Mozilla "intermediate"), and keep the app port private.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Reverse proxy** | A server that receives client requests for one or more origin servers and forwards them, so that clients see one front door | Nginx docs, reverse proxy |
+| **TLS termination** | The point where a proxy decrypts TLS and forwards the request, so that apps behind it don't manage certificates | Nginx docs, SSL termination |
+| **ACME** | A protocol that lets a server prove it controls a domain and get a certificate automatically, so that renewal needs no human | RFC 8555 |
+| **`X-Forwarded-For` / `-Proto`** | Request headers a proxy adds with the client IP and original scheme, so that the app can log the client and build `https://` links | MDN; standard form `Forwarded` is RFC 7239 |
+| **HSTS** | A response header telling browsers to use only HTTPS for this host for a set time, so that a downgrade to HTTP is refused | RFC 6797 |
+
+Not the same as: **reverse vs forward proxy**. A reverse proxy acts for the *servers*; a forward proxy acts for the *clients* (for example, a company's outbound proxy).
+
+## Example first: MiniBank's front door
+MiniBank's Spring Boot app listens on port `8080` inside the Docker network. Nginx is the only thing on the public port. The lab config (`labs/minibank/deploy/nginx/minibank.conf`) already does the bank-specific jobs: rate limits `/api/` with `429`, caps the body at 16 KB, adds `X-Request-Id`, and sets `proxy_next_upstream off` so Nginx **never resends a payment request by itself**. In a real deployment the same `server` block also ends TLS on `443`; that is the tested config below.
 
 ## Intent
 <Intent>
@@ -43,7 +69,7 @@ Understand what a reverse proxy does at the edge of your backend, how ACME autom
 </Intent>
 
 ## Problem
-Application runtimes (Node.js, Go, Python) are built to run business logic, not to juggle TLS certificates, HTTP/2/HTTP/3 upgrades, gzip/Brotli compression, or host-based routing across multiple services on port `443`. Exposing app ports directly forces every service to manage certificates and leaves them open to slow-client attacks.
+App runtimes (a Spring Boot JVM, Node.js, Go) are built to run business logic, not to juggle certificates, HTTP/2 and HTTP/3, compression or host routing for many services on port `443`. Exposing app ports directly makes every service manage certificates and leaves it open to slow-client attacks.
 
 ## Solution
 Place a reverse proxy on ports `80`/`443` while keeping upstream apps bound to `127.0.0.1` or a private network:
@@ -80,41 +106,65 @@ A reverse proxy is like a building's **security reception desk**: visitors prese
   ]}
 />
 
-## Code
-Compare a minimal **Caddyfile** (automatic HTTPS included) with a minimal **Nginx** `server` block (paired with Certbot certificates):
+## Current TLS settings (checked 2026-12-17)
 
-<Tabs items={['Caddyfile', 'Nginx']}>
+| Topic | Current fact | Source |
+|---|---|---|
+| Protocol | TLS 1.3 is now RFC 9846 (July 2026), which replaces RFC 8446 | RFC Editor |
+| Versions | Mozilla "intermediate": TLS 1.2 + 1.3. "Modern": TLS 1.3 only | Mozilla guidelines v6.0 |
+| Key exchange | Mozilla lists `X25519MLKEM768` (hybrid post-quantum) first, then `X25519`, `prime256v1`, `secp384r1` | Mozilla guidelines v6.0 |
+| HSTS | `max-age=63072000` (2 years) | Mozilla guidelines v6.0 |
+| Certificate life | Max 200 days from 15 Mar 2026, 100 days from 15 Mar 2027, 47 days from 15 Mar 2029 | CA/B Forum ballot SC-081v3 |
+
+The lifetime cut is the big one: with 47-day certificates, renewing by hand is not an option. Automate with ACME and alert when a certificate has less than about a third of its life left.
+
+## Code
+Compare a minimal **Caddyfile** (automatic HTTPS included) with an **Nginx** `server` block (paired with Certbot certificates):
+
+<Tabs items={['Caddyfile', 'Nginx', 'Spring Boot']}>
   <Tab value="Caddyfile">
 ```text
 # /etc/caddy/Caddyfile (not run)
-app.example.com {
+api.minibank.example {
     encode zstd gzip
-    reverse_proxy 127.0.0.1:3000
+    reverse_proxy 127.0.0.1:8080
 }
 ```
   </Tab>
   <Tab value="Nginx">
 ```nginx
-# /etc/nginx/conf.d/app.conf (not run)
+# Tested on nginx 1.30.8 + OpenSSL 3.5.10 (self-signed cert, TLS 1.3 with X25519MLKEM768 negotiated)
 server {
     listen 443 ssl;
     http2 on;
-    server_name app.example.com;
+    server_name api.minibank.example;
 
-    ssl_certificate     /etc/letsencrypt/live/app.example.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/app.example.com/privkey.pem;
+    ssl_certificate     /etc/letsencrypt/live/api.minibank.example/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/api.minibank.example/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_ecdh_curve      X25519MLKEM768:X25519:prime256v1:secp384r1;
+    add_header Strict-Transport-Security "max-age=63072000" always;
 
     location / {
-        proxy_pass http://127.0.0.1:3000;
+        proxy_pass http://127.0.0.1:8080;
         proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 }
 ```
   </Tab>
+  <Tab value="Spring Boot">
+```yaml
+# application.yml: trust X-Forwarded-* only because the app port is private (not run)
+server:
+  forward-headers-strategy: native   # Tomcat reads X-Forwarded-For/-Proto from trusted proxies
+```
+Without this, the app thinks every request is plain HTTP: redirects go to `http://` and Spring Security doesn't send HSTS.
+  </Tab>
 </Tabs>
+
+`X25519MLKEM768` needs OpenSSL 3.5 or newer on the server. With older OpenSSL, drop it from the list.
 
 ## When you DON'T need this
 - **Static sites on a managed edge (like this site):** Platforms like Vercel (this site's host) or Cloudflare already terminate TLS, issue certificates, and compress assets—running Nginx in front would add a redundant hop and a VM to patch.
@@ -178,8 +228,51 @@ server {
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"A reverse proxy is the single front door for my backend: it ends TLS, routes by host and path, and passes `X-Forwarded-For` and `-Proto` so the app knows the real client. In MiniBank, Nginx owns port 443, rate-limits the API and never retries a payment by itself, while the Spring app listens only on the private network. Certificates renew through ACME, which matters now that public certificates shrink to 47 days by 2029. The trade-off: one more hop to run, patch and monitor, and the app must trust forwarded headers only from that proxy."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Nginx adds HTTPS." | "It ends TLS 1.2/1.3 with ACME-renewed certificates, sets HSTS, and the app port stays private." |
+| "Certificates last a year." | "Public ones are max 200 days now, 47 days from March 2029 (SC-081), so renewal must be automated and alerted." |
+| "The app reads the client IP from the header." | "Only from a trusted proxy; otherwise anyone can fake `X-Forwarded-For`." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| End TLS at the proxy or re-encrypt to the app? | End it for a private network; re-encrypt (or mTLS) when the inside network is shared or rules (PCI DSS) require it. |
+| Why `proxy_next_upstream off` for payments? | A `POST` that timed out may have run; resending it could charge twice. |
+| HTTP-01 or DNS-01? | HTTP-01 needs port 80 open; DNS-01 works for wildcards and private hosts but needs DNS API rights. |
+
+## Practice: solve it, then explain it
+
+**Problem.** After moving MiniBank behind Nginx, three things break: (a) login redirects send users to `http://`, (b) the audit log shows every customer IP as `172.18.0.5`, (c) a security scan finds port `8080` open on the public IP.
+
+<details>
+<summary>Show a model answer</summary>
+
+- (a) The app doesn't know the original scheme. Send `X-Forwarded-Proto $scheme` and set `server.forward-headers-strategy: native`.
+- (b) The app logs the proxy's IP. Send `X-Forwarded-For` and let the app read it only from the trusted proxy.
+- (c) The app is bound to `0.0.0.0:8080` and published. Bind it to the private Docker network or `127.0.0.1`, and close `8080` in the firewall and security group.
+
+**Say it:** "All three are the same mistake: the app didn't know it was behind a proxy. I passed the forwarding headers, told Spring to trust them, and made the proxy the only way in."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
+  {
+    question: "It is 2029 and public certificates last at most 47 days (SC-081). What is the right renewal setup for MiniBank?",
+    options: [
+      { label: "ACME renewal on a schedule, plus an alert when a certificate has about a third of its life left", description: "Short lifetimes only work with automation; the alert catches a broken renewal before customers do.", correct: true },
+      { label: "A calendar reminder for the ops team every 40 days", description: "Manual steps get missed, and 47 days leaves no room for holidays or mistakes." },
+      { label: "Buy a 2-year certificate to avoid renewals", description: "Public CAs can no longer issue certificates that long; the maximum is already 200 days since March 2026." }
+    ]
+  },
   {
     question: "Why should your upstream app bind to 127.0.0.1:3000 (or an internal network) when sitting behind Nginx or Caddy?",
     options: [
@@ -203,3 +296,7 @@ server {
 - [Caddy Docs: Automatic HTTPS](https://caddyserver.com/docs/automatic-https)
 - [Let's Encrypt: How It Works](https://letsencrypt.org/how-it-works/)
 - [RFC 8555: Automatic Certificate Management Environment (ACME)](https://datatracker.ietf.org/doc/html/rfc8555)
+- [RFC 9846: TLS 1.3 (July 2026, replaces RFC 8446)](https://www.rfc-editor.org/info/rfc9846)
+- [Mozilla SSL Configuration Generator and guidelines (v6.0)](https://ssl-config.mozilla.org/)
+- [CA/Browser Forum: Ballot SC-081v3, reducing validity and data reuse periods](https://cabforum.org/2025/04/11/ballot-sc081v3-introduce-schedule-of-reducing-validity-and-data-reuse-periods/)
+- [Spring Boot: Running behind a front-end proxy server](https://docs.spring.io/spring-boot/how-to/webserver.html#howto.webserver.use-behind-a-proxy-server)

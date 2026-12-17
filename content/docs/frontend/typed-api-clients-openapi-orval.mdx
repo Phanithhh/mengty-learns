@@ -1,116 +1,203 @@
 ---
-title: "Typed API Clients with OpenAPI and Orval: Contracts Without Drift"
-description: Generate fully typed React Query hooks and TypeScript client SDKs directly from an OpenAPI specification to eliminate manual API client maintenance.
-updated: "2026-11-27"
-verified: "2026-11-27"
+title: "Typed API clients with OpenAPI and Orval: one contract, no drift"
+description: Generate TypeScript types and TanStack Query hooks from the Spring API's OpenAPI document with Orval, so a renamed field breaks the build, not production.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: intermediate
-tags: [react, typescript, openapi, orval, tanstack-query, api]
+tags: [typescript, openapi, orval, tanstack-query, api, contract, interview]
 tested_with:
-  orval: "7.5.0"
-  "@tanstack/react-query": "5.108.4"
-  next: "16.4.6"
+  typescript: "7.0.2"
 cards:
-  - q: "What is the primary benefit of generating API clients with Orval from an OpenAPI spec?"
-    a: "Eliminates manual type definitions and client code, ensuring frontend code never drifts from backend API changes."
-  - q: "What data fetching library does Orval generate hooks for out-of-the-box?"
-    a: "TanStack Query (React Query), SWR, and vanilla fetch clients."
-  - q: "What happens in CI when a backend developer changes an OpenAPI endpoint without updating frontend usage?"
-    a: "TypeScript compilation fails immediately during build due to mismatched generated types."
+  - q: "What does Orval generate from an OpenAPI document?"
+    a: "TypeScript models and a client per operation, for example TanStack Query hooks, SWR hooks or plain fetch functions, chosen by the client option."
+  - q: "Where does MiniBank's OpenAPI document come from?"
+    a: "From the Spring Boot API, code first, for example with springdoc-openapi (the MiniBank lab does not include it yet). CI saves the file and the frontend generates from it."
+  - q: "A backend developer renames balance to availableBalance. When does the frontend find out?"
+    a: "When the client is regenerated, tsc fails on every use of the old name. Without generation it would fail at runtime."
+  - q: "Do generated types validate responses at runtime?"
+    a: "No. Types are erased. Add runtime validation (for example a generated Zod schema) if you must reject unexpected shapes."
 related:
   - frontend/data-fetching-tanstack-query
   - frontend/forms-react-hook-form-zod
+  - architecture/api-design
+  - spring/validation-and-problem-details
 sources:
-  - title: "Orval docs: Overview"
+  - title: "Orval docs"
     url: https://orval.dev/
-  - title: "OpenAPI Specification 3.1.0"
-    url: https://spec.openapis.org/oas/v3.1.0
-  - title: "software-engineering: Typed API clients with OpenAPI and Orval (author's notes)"
-    url: https://github.com/limme-learning/software-engineering/blob/main/05-apis/04-typed-clients-orval.md
+  - title: "Orval docs: React Query guide"
+    url: https://orval.dev/docs/guides/react-query
+  - title: "OpenAPI Specification 3.1"
+    url: https://spec.openapis.org/oas/v3.1.1.html
+  - title: "springdoc-openapi"
+    url: https://springdoc.org/
 ---
 
 ## TL;DR
-Never write manual fetch wrappers or TypeScript interfaces for backend endpoints. Generate typed TanStack Query hooks and client SDKs automatically from your OpenAPI specification using `Orval`.
+The **OpenAPI document** is the contract between the Spring API and the web app. Generate the TypeScript client from it; never hand-write it.
+Orval (8.53 on npm, December 2026) makes typed models and TanStack Query hooks. A breaking API change then fails `tsc` in CI, not in production.
 
-## Why it exists
-Hand-writing `fetch('/api/v1/accounts/' + id)` and casting responses with `as Account` creates silent API drift. When a backend engineer renames `accountId` to `id`, TypeScript remains unaware until runtime errors occur in production. Generating types and hooks from a single OpenAPI schema ensures frontend and backend contracts stay synchronized automatically.
+## Key terms
 
-## Mental model
-**Contract-first development.** The OpenAPI YAML or JSON specification is the single source of truth. Backend and frontend both validate against it.
-
-| Step | Action | Tool |
+| Term | Standard meaning, in plain words | Source |
 |---|---|---|
-| **1. Spec** | Define endpoints, schemas, and responses | OpenAPI 3.1 / Swagger |
-| **2. Generate** | Produce typed fetchers and React Query hooks | Orval |
-| **3. Consume** | Call `useGetAccountQuery(id)` in components | React / TanStack Query |
+| **OpenAPI document** | A machine-readable description of an HTTP API's paths, operations and schemas, so that tools can generate docs, clients and tests | OpenAPI Specification 3.1 |
+| **Operation** | One method on one path (`POST /transfers`) with its inputs and responses | OpenAPI Specification |
+| **Code generation** | Producing source code from the contract, so that client and server can't silently disagree | Orval docs |
+| **Contract first / code first** | Writing the document before the code, or generating it from the code; both keep one source of truth | API design practice |
+| **Breaking change** | A contract change that makes existing clients fail (removed field, new required input) | [API design](/docs/architecture/api-design) |
 
-## Do it
-### Orval Configuration (`orval.config.ts`)
-```ts
+Not the same as: **compile-time types** vs **runtime validation**. Types vanish after build; they don't check what the server really sends.
+
+## Example first: the renamed balance field
+
+(The MiniBank lab has no OpenAPI generation yet; this is the design you would add.)
+
+MiniBank's web app has hand-written code: `fetch('/api/accounts/' + id)` and `as Account`. A Java developer renames `balance` to `availableBalance`. TypeScript is happy, because `as Account` is a promise, not a check. In production the balance card shows "$undefined".
+
+With Orval, CI downloads the new OpenAPI document and regenerates the client. `data.balance` is now a compile error in every file that uses it. The fix happens in the pull request.
+
+## The idea
+
+| Step | What happens | Tool |
+|---|---|---|
+| 1. Publish | Spring Boot serves the OpenAPI document | springdoc-openapi |
+| 2. Save | CI stores it as `openapi.json` in the repo or as an artifact | CI job |
+| 3. Generate | Models + hooks per operation | Orval |
+| 4. Check | `tsc` fails on any mismatch | TypeScript |
+| 5. Use | `useGetBalance(accountId)` in components | TanStack Query |
+
+## ▶ Flow: from Java to a typed hook
+
+<Flow
+  id="orval-contract-pipeline"
+  title="One contract, two sides"
+  nodes={[
+    { id: 'spring', label: 'Spring API', subtitle: 'Controllers', icon: 'service', category: 'service', rank: 0, order: 0 },
+    { id: 'spec', label: 'OpenAPI document', subtitle: 'openapi.json', icon: 'interface', category: 'abstraction', rank: 1, order: 0 },
+    { id: 'orval', label: 'Orval', subtitle: 'Generate client', icon: 'class', category: 'data', rank: 2, order: 0 },
+    { id: 'app', label: 'Web app', subtitle: 'tsc in CI', icon: 'user', category: 'client', rank: 3, order: 0 },
+  ]}
+  steps={[
+    { edge: 'spring->spec', title: 'Publish the contract', text: 'springdoc builds the document from the controllers and records.' },
+    { edge: 'spec->orval', title: 'Generate', text: 'Orval writes models and TanStack Query hooks.' },
+    { edge: 'orval->app', title: 'Type-check', text: 'A renamed field fails tsc in the pull request.' },
+  ]}
+/>
+
+## Code
+
+```ts title="orval.config.ts (excerpt, Orval 8)"
 import { defineConfig } from 'orval'
 
 export default defineConfig({
-  api: {
-    input: './openapi.yaml',
+  minibank: {
+    input: { target: './openapi.json' },
     output: {
-      mode: 'tags',
-      target: './src/api/generated',
-      schemas: './src/api/model',
+      mode: 'tags-split',
+      target: 'src/api/minibank.ts',
+      schemas: 'src/api/model',
       client: 'react-query',
-      prettier: true,
     },
   },
 })
 ```
 
-### Consuming in Components
-```tsx
-'use client'
-import { useGetAccount } from '@/api/generated/accounts/accounts'
+What the generated model gives you (shape shown by hand here):
 
-export function AccountProfile({ accountId }: { accountId: string }) {
-  const { data, isLoading, error } = useGetAccount(accountId)
-
-  if (isLoading) return <p>Loading account...</p>
-  if (error || !data) return <p>Failed to load account.</p>
-
-  return <div><h2>{data.name}</h2><p>Balance: {data.balance}</p></div>
+```ts title="useBalance.ts (checked with tsc; Balance mimics a generated model)"
+export interface Balance {
+  accountId: string
+  availableBalance: string // decimal as string, from Java BigDecimal
+  currency: 'USD' | 'KHR'
 }
+
+export function formatBalance(b: Balance): string {
+  const digits = b.currency === 'KHR' ? 0 : 2
+  return `${Number(b.availableBalance).toFixed(digits)} ${b.currency}`
+}
+
+// After the rename, the old line no longer compiles:
+// const old = (b: Balance) => b.balance   // error: Property 'balance' does not exist on type 'Balance'
+console.log(formatBalance({ accountId: '001-000001', availableBalance: '1250', currency: 'USD' }))
 ```
 
-## Gotchas
-- **Committing generated files** into git can cause merge conflicts; either gitignore them and generate during build, or commit them so CI can build without external API access.
-- **Outdated specs** generated locally will fail in CI if the backend spec is newer; run generation during the CI pipeline build step.
-- **Over-fetching** can occur if OpenAPI tags are too broad; scope Orval output to specific tags or paths.
+`Number(...)` is fine for display only. Never compute money in the browser.
 
-## Production checklist
-- [ ] OpenAPI specification file (`openapi.yaml`) is maintained as the single source of truth.
-- [ ] Orval is configured to generate typed TanStack Query hooks and models.
-- [ ] Code generation runs in CI before the TypeScript typecheck and build steps.
-- [ ] Manual `fetch` wrappers for REST endpoints are removed in favor of generated hooks.
+## Gotchas
+- **Generated files in git?** Either commit them (CI builds without the API) or generate in CI (always fresh). Pick one and write it down.
+- **A stale `openapi.json`** hides changes. CI should compare the saved file with the API it deploys against.
+- **Types are not validation.** A proxy or a bug can still send a different shape. Validate where it matters.
+- **Error types.** Document 400/422 Problem Details in the OpenAPI responses, so the generated client knows the error shape too.
+- **Detecting breaking changes** belongs on the server side too: diff the old and new document in the API's CI.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"I generate the frontend client from the API's OpenAPI document instead of writing fetch calls and types by hand. That makes the contract one source of truth, so a breaking change fails the TypeScript build instead of production. For MiniBank, Spring would publish the document, CI saves it, and Orval generates typed TanStack Query hooks; when `balance` is renamed, `tsc` shows every place to fix. The trade-off is a generation step to maintain, and types don't validate at runtime, so I still validate critical responses."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I write an `Account` interface to match the JSON." | "I generate it from the OpenAPI document, so it can't drift." |
+| "`as Account` makes it typed." | "A cast is a promise, not a check. Generation plus runtime validation where needed." |
+| "The backend tells us when they change things." | "The API's CI diffs the contract; our CI fails on mismatch." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Contract first or code first? | Either, if there is one document. For MiniBank I would go code first: springdoc builds it from the controllers. |
+| How do you version a breaking change? | Avoid it (add fields, don't rename), or a new version path. See [API design](/docs/architecture/api-design). |
+
+## Practice: solve it, then explain it
+
+**Problem.** The Spring team wants to change `amount` in `POST /transfers` from a number to a string (to avoid float errors), and make `reference` required. Three web screens and a mobile app use this endpoint. How do you roll this out without breaking anyone?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **It's breaking twice:** a type change and a new required field. Old clients would fail.
+2. **Expand, then contract.** The API first accepts both number and string for `amount`, and `reference` stays optional with a default.
+3. **Update clients.** Regenerate the web client; `tsc` shows the three screens to change. The mobile app ships an update.
+4. **Contract.** When logs show no old-shape requests, make the string type and `reference` required, maybe in a new version.
+5. **Guard it.** An OpenAPI diff in the API's CI flags breaking changes in review.
+
+**Say it:** "I treat the OpenAPI document as the contract: expand first, regenerate clients so the compiler finds every use, and only then remove the old shape."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
-    question: "What problem does generating API clients with Orval solve?",
+    question: "What problem does generating the client with Orval solve?",
     options: [
-      { label: "Manual API client maintenance and silent type drift between frontend and backend", description: "Generated code guarantees frontend types always match the OpenAPI spec.", correct: true },
-      { label: "Slow server rendering speeds", description: "Orval runs at build/generation time, not request time.", correct: false },
-      { label: "CSS styling conflicts", description: "Orval handles API contracts, not CSS styling.", correct: false }
+      { label: "Silent drift between the API and the frontend types", description: "Generated code follows the contract; mismatches fail the build.", correct: true },
+      { label: "Slow server rendering", description: "Orval runs at build time." },
+      { label: "CSS conflicts", description: "Unrelated." }
     ]
   },
   {
-    question: "What is the single source of truth in a contract-first Orval workflow?",
+    question: "Do generated TypeScript types reject a wrong response at runtime?",
     options: [
-      { label: "The OpenAPI specification (YAML or JSON)", description: "All hooks, types, and client methods are derived directly from the OpenAPI spec.", correct: true },
-      { label: "The React component files", description: "Components consume generated hooks, they do not define the schema.", correct: false },
-      { label: "The browser network tab", description: "Network inspection is for debugging, not contracts.", correct: false }
+      { label: "No, types are erased after compile", description: "Use runtime validation for that.", correct: true },
+      { label: "Yes, always", description: "TypeScript has no runtime checks." },
+      { label: "Only in development mode", description: "No mode adds runtime type checks." }
+    ]
+  },
+  {
+    question: "Interleaving: the API adds a new optional field to the balance response. Is it breaking?",
+    options: [
+      { label: "No, existing clients ignore it", description: "Adding optional response fields is a safe change.", correct: true },
+      { label: "Yes, every change is breaking", description: "Additive changes are usually safe." },
+      { label: "Yes, the HTTP status changes", description: "Adding a field doesn't change the status." }
     ]
   }
 ]} />
 
 ## Sources
-- [Orval docs: Overview](https://orval.dev/)
-- [OpenAPI Specification 3.1.0](https://spec.openapis.org/oas/v3.1.0)
-- [software-engineering: Typed API clients with OpenAPI and Orval (author's notes)](https://github.com/limme-learning/software-engineering/blob/main/05-apis/04-typed-clients-orval.md)
+- [Orval docs](https://orval.dev/) and [React Query guide](https://orval.dev/docs/guides/react-query)
+- [OpenAPI Specification 3.1](https://spec.openapis.org/oas/v3.1.1.html)
+- [springdoc-openapi](https://springdoc.org/)
+- Backend side: [API design](/docs/architecture/api-design), [Validation and Problem Details](/docs/spring/validation-and-problem-details)

@@ -1,31 +1,31 @@
 ---
 title: Project Kickoff Checklist (10-Step Baseline)
-description: The 10 non-negotiable engineering foundations to put in place before writing feature code—from branching and secrets to CI, observability, and Definition of Done.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: The 10 engineering foundations to set up before feature code, from branching and secrets to CI, observability and a Definition of Done, with a bank example.
+updated: "2026-12-17"
 kind: cheatsheet
 type: reference
 level: beginner
-tags: [process, checklist, ci-cd, project-setup, definition-of-done]
-tested_with:
-  repo_workflow: "github-actions + pnpm"
+tags: [process, checklist, ci-cd, project-setup, definition-of-done, banking, interview]
 cards:
-  - q: "Why should CI, linting, and secret scanning be wired before the first feature PR rather than 'later'?"
-    a: "Fixing formatting, missing tests, or leaked credentials retroactively across dozens of commits is far slower than enforcing automated gates from commit one."
-  - q: "What makes a feature truly 'Done' beyond merging code to main?"
-    a: "Automated tests and security scans pass, migrations are backward-compatible, monitoring/alerts are active, and the change is verified in production with a documented rollback path."
-  - q: "How do you keep requirement-to-code traceability effortless?"
-    a: "Include the ticket ID consistently in branch names, PR titles, commit messages, and key regression test descriptions."
-  - q: "What belongs in a repository's Day-1 documentation baseline?"
-    a: "A quick-start README (how to run, test, and deploy locally) plus an ADR folder for recording architectural decisions."
+  - q: "Why wire CI, linting and secret scanning before the first feature PR?"
+    a: "Fixing style, missing tests or leaked secrets across dozens of old commits is far slower than blocking them from the first commit."
+  - q: "Why is a leaked secret not fixed by deleting it in a later commit?"
+    a: "It stays in git history. You must rotate the secret, and possibly rewrite history."
+  - q: "When is a feature really Done?"
+    a: "When it runs for real users, monitored and healthy, with a known rollback path. Merged or deployed dark is not Done."
+  - q: "How do you keep traceability from requirement to code cheaply?"
+    a: "Put the ticket ID in the branch, PR title, commit messages and key test names."
 related:
   - process/idea-to-production
   - process/dor-dod-quality-gates
   - process/code-review
+  - banking/change-and-release
   - ci-cd/this-site-pipeline
 sources:
   - title: "GitHub Docs: About Protected Branches"
     url: https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches
+  - title: "The Scrum Guide 2020: Definition of Done"
+    url: https://scrumguides.org/scrum-guide.html
   - title: "OpenTelemetry Documentation"
     url: https://opentelemetry.io/docs/
   - title: "software-engineering: Project Setup & Definition of Done (author's notes)"
@@ -33,56 +33,133 @@ sources:
 ---
 
 ## TL;DR
-Before writing business features, lock down **10 baseline practices**: branching rules, secret hygiene, modular layout, lint/format hooks, CI gates, safe CD, structured observability, ADR/README docs, code review norms, and a shared **Definition of Done**.
+Before business features, set up **10 baselines**: branching, secrets, structure, lint, CI, safe CD, observability, docs, review norms and a shared **Definition of Done**.
+They take days at the start and save weeks later, especially when auditors ask for evidence.
+
+## Key terms
+
+| Term | Meaning | Source |
+|---|---|---|
+| **Branch protection** | A repository rule that blocks direct pushes and merges until checks and reviews pass, so that `main` stays releasable | GitHub Docs |
+| **Secret scanning** | An automated check that looks for credentials in code and history, so that keys never reach the repository | GitHub Docs |
+| **Definition of Done** | A formal description of the state an Increment must reach to meet the quality bar, so that "done" means the same to everyone | Scrum Guide 2020 |
+| **Correlation ID** | An identifier passed through every log line of one request, so that you can follow a transfer across services | OpenTelemetry docs (trace context) |
+| **Rollback path** | A tested, written way to return to the last good version, so that a bad release is reversed in minutes | Industry practice |
+
+## Example first: MiniBank's new "interbank transfers" service
+
+The MiniBank payments team starts a new Spring Boot service for transfers to other banks. In week one, before any transfer code:
+
+- `main` is protected: one approving review and green CI are required. Nobody, not even the lead, pushes directly.
+- `.env.example` is committed; real partner credentials live in the bank's secret store. A secret scan runs on every PR.
+- CI runs build, unit tests, integration tests with a real database, and a dependency scan.
+- Every log line carries a correlation ID and the transfer ID, never the full account number.
+- The README explains how to run it locally; `docs/adr/` holds the first ADR.
+- The team agrees a Definition of Done that includes "test evidence attached for the change approval board". See [change and release in a bank](/docs/banking/change-and-release).
+
+Three weeks later, the first change request goes to the CAB with evidence generated by CI, not screenshots pasted by hand.
 
 ## The 10-step kickoff checklist
 
-| # | Area | Day-1 baseline | Reference |
+| # | Area | Day-1 baseline | Read more |
 |---|---|---|---|
-| **1** | **Repo & branching** | Trunk-based (`main` + short-lived branches), branch protection, no direct push to `main` | [Git Cheatsheet](/docs/foundations/git-cheatsheet) |
-| **2** | **Env & secrets** | `.env.example` committed, `.env` gitignored, pre-commit secret scan (`gitleaks`), OIDC over static keys | [Secrets Management](/docs/security/secrets-management) |
-| **3** | **Project structure** | Cohesive module layout, clear separation of domain logic from framework/I/O | [Compare Styles](/docs/architecture/compare-styles) |
-| **4** | **Lint & formatting** | `eslint`, `prettier`, `tsc --noEmit` enforced in CI (and optional fast pre-commit hook) | [DoR & DoD Gates](/docs/process/dor-dod-quality-gates) |
-| **5** | **CI pipeline** | Every PR runs lint, typecheck, unit/integration tests, and dependency/container scans | [Pipeline Anatomy](/docs/ci-cd/pipeline-anatomy) |
-| **6** | **CD & rollback** | Immutable build artifacts, expand/contract migrations, feature flags or tag-based rollback | [Deploy & Rollback](/docs/ci-cd/deploy-and-rollback) |
-| **7** | **Observability** | Structured JSON logs with correlation IDs, `/healthz` + `/readyz`, error rate & p95 latency alerts | [Observability](/docs/foundations/observability) |
-| **8** | **Docs & ADRs** | Working local setup `README.md` + `docs/adr/` template for key trade-offs | [Write an ADR](/docs/process/adr) |
-| **9** | **Code review** | Small PRs (< 400 lines), explicit checklist, constructive feedback, 1+ required approval | [Code Review](/docs/process/code-review) |
-| **10** | **Definition of Done** | Shared contract: tests + scans green, docs updated, monitored in prod, rollback tested | [Idea to Production](/docs/process/idea-to-production) |
+| **1** | **Repo and branching** | Short-lived branches, branch protection, no direct push to `main` | [Git cheatsheet](/docs/foundations/git-cheatsheet) |
+| **2** | **Env and secrets** | `.env.example` committed, real secrets in a vault, secret scan on PRs | [Secrets management](/docs/security/secrets-management) |
+| **3** | **Project structure** | Domain logic separate from framework and I/O | [Compare styles](/docs/architecture/compare-styles) |
+| **4** | **Lint and format** | Linter and formatter enforced in CI | [DoR, DoD and gates](/docs/process/dor-dod-quality-gates) |
+| **5** | **CI pipeline** | Every PR runs build, tests and dependency scans | [Pipeline anatomy](/docs/ci-cd/pipeline-anatomy) |
+| **6** | **CD and rollback** | Immutable artifacts, expand/contract migrations, rollback plan | [Deploy and rollback](/docs/ci-cd/deploy-and-rollback) |
+| **7** | **Observability** | Structured logs with correlation IDs, health checks, error-rate and latency alerts | [Observability](/docs/foundations/observability) |
+| **8** | **Docs and ADRs** | Working local setup in README, an ADR folder | [ADRs](/docs/process/adr) |
+| **9** | **Code review** | Small PRs, a checklist, at least one required approval | [Code review](/docs/process/code-review) |
+| **10** | **Definition of Done** | Tests and scans green, docs updated, monitored in production, rollback known | [Idea to production](/docs/process/idea-to-production) |
 
 ## "Done" stages people confuse
 
-| Claim | Reality | User value delivered |
+| Claim | Reality | User value |
 |---|---|---|
-| "Works on my machine" | Unreviewed, untested against staging data | None |
-| "Merged to `main`" | Integrated, not yet deployed | None |
-| "Deployed dark" | Code is in prod behind a disabled flag | None yet (safe staging) |
-| **"Flag on, monitored, metrics healthy"** | Serving real users with alerts green | **Actually Done** |
+| "Works on my machine" | Not reviewed, not tested in a shared environment | None |
+| "Merged to `main`" | Integrated, not deployed | None |
+| "Deployed dark" | In production behind a disabled flag | None yet |
+| **"Flag on, monitored, healthy"** | Serving real users with alerts green | **Done** |
 
 ## Gotchas
-- **Skipping CI on "just a quick prototype":** Prototypes become production systems; wiring lint, typecheck, and secret scanning takes 15 minutes on Day 1 and saves days later.
-- **Manual evidence collection:** In regulated environments, generate approval, test, and scan artifacts automatically in CI rather than filling spreadsheets after release.
-- **Unwritten rollback plan:** Every PR that touches schema or config should state how to revert it in under 5 minutes.
+- **"It's just a prototype."** Prototypes become production. Wiring CI and secret scanning on day one is cheap.
+- **Manual evidence.** In a bank, auditors ask for approvals, test results and scans. Let CI produce them; don't fill spreadsheets after release.
+- **No rollback plan.** Every change to schema or config should say how to revert it.
+- **Logging customer data.** Decide on day one what must never be logged: full account numbers, card numbers, passwords, tokens.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"On a new project I set up a baseline before feature code: protected main, secret scanning, CI with tests and dependency scans, structured logs with correlation IDs, a README and ADR folder, and a shared Definition of Done. It exists because fixing these later across many commits is slow, and a leaked secret in history must be rotated. On a bank transfer service, that baseline meant our first change request reached the approval board with CI-generated evidence. The trade-off is a slower first week, so for a throwaway spike I keep only CI and secret scanning."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "We add CI later." | "CI, branch protection and secret scanning go in before the first feature PR." |
+| "Done means merged." | "Done means running for users, monitored, with a known rollback." |
+| "We log everything for debugging." | "Structured logs with correlation IDs, and a written list of data we never log." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| A secret was committed yesterday. What now? | Rotate it first, then remove it from history, then add a scan so it can't happen again. |
+| What goes in a Definition of Done for a bank team? | Tests and scans green, review done, evidence attached for change approval, monitoring in place. |
+| Why expand/contract migrations? | Old and new app versions can run against the same schema, so rollback stays possible. |
+
+## Practice: solve it, then explain it
+
+**Problem.** A bank team ships its first release of a new payments service. Then: (a) a partner API key is found in a commit from week two; (b) during an incident nobody can link log lines for one transfer across two services; (c) the CAB asks for test evidence and the team spends two days collecting screenshots.
+
+Which kickoff items were missing, and what do you fix first?
+
+<details>
+<summary>Show a model answer</summary>
+
+- **(a) Env and secrets (item 2).** Rotate the partner key now, because it is compromised once in history. Then add secret scanning on PRs.
+- **(b) Observability (item 7).** Add a correlation ID that passes through both services and appears in every log line.
+- **(c) CI and Definition of Done (items 5 and 10).** Make CI publish test reports and keep them with the build. Add "evidence attached" to the Definition of Done.
+- **Order:** the leaked key first, because it is an active risk. Then observability, then evidence.
+
+**Say it:** "Three kickoff items were missing: secret hygiene, correlation IDs and CI evidence. I'd rotate the leaked key first since it's an active risk, then add correlation IDs, then make CI produce the evidence the CAB needs."
+
+</details>
 
 ## Check yourself
 
 <Quiz
   questions={[
     {
-      question: "When is a feature truly considered 'Done' under a production Definition of Done?",
+      question: "When is a feature really Done?",
       options: [
-        { label: "When the pull request is opened", description: "An open PR has not been reviewed, merged, or deployed." },
-        { label: "When it is deployed, enabled for users, monitored, and healthy with a clear rollback path", description: "Code sitting unmerged or disabled delivers no user value until it is safely running and observed.", correct: true },
-        { label: "When unit tests pass on the author's laptop", description: "Local tests do not verify integration, migrations, or production observability." },
+        { label: "When the PR is opened", description: "An open PR is not reviewed, merged or deployed." },
+        { label: "When it runs for users, is monitored and healthy, and has a known rollback", description: "Code that is unmerged or switched off delivers no value yet.", correct: true },
+        { label: "When unit tests pass on the author's laptop", description: "That proves nothing about integration, migrations or production." },
       ],
     },
     {
-      question: "Why should secret scanning and .env.example be set up on Day 1?",
+      question: "Why set up secret scanning and .env.example on day one?",
       options: [
-        { label: "Preventing committed credentials from entering git history avoids costly key rotations and history rewrites later", description: "Once a secret hits git history, deleting it in a later commit is not enough—you must rotate it.", correct: true },
-        { label: "It automatically provisions a Kubernetes cluster", description: "Secret hygiene protects credentials; it does not provision infrastructure." },
-        { label: "It replaces TLS certificates", description: "TLS encrypts traffic in transit and is separate from repository secret scanning." },
+        { label: "Keeping credentials out of git history avoids forced rotations and history rewrites", description: "Once a secret is in history, a later delete is not enough; you must rotate it.", correct: true },
+        { label: "It provisions the database", description: "Secret hygiene protects credentials; it creates no infrastructure." },
+        { label: "It replaces TLS", description: "TLS protects traffic in transit; it is a separate control." },
+      ],
+    },
+    {
+      question: "Mixed topic: the CAB asks for test evidence for a transfer change. What is the best kickoff decision?",
+      options: [
+        { label: "Make CI publish and keep test and scan reports for every build", description: "Evidence is produced automatically and tied to the exact build.", correct: true },
+        { label: "Take screenshots before each CAB meeting", description: "Manual, slow and easy to get wrong." },
+        { label: "Skip the CAB for small changes", description: "Change control is a bank policy; you can make it faster, not remove it alone." },
       ],
     },
   ]}
 />
+
+## Sources
+- [GitHub Docs: About Protected Branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
+- [The Scrum Guide 2020: Definition of Done](https://scrumguides.org/scrum-guide.html)
+- [OpenTelemetry Documentation](https://opentelemetry.io/docs/)
+- [software-engineering: Project Setup & Definition of Done (author's notes)](https://github.com/limme-learning/software-engineering/blob/main/00-project-setup-roadmap/10-definition-of-done.md)

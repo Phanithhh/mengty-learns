@@ -1,113 +1,193 @@
 ---
-title: "URL State with nuqs: Type-Safe Query Parameters in Next.js"
-description: Treat the URL search parameters as your primary state store for filters, pagination, and tabs with nuqs and React Server Components.
-updated: "2026-11-27"
-verified: "2026-11-27"
+title: "URL state with nuqs: filters and paging in the query string"
+description: Keep filters, sort and page of the MiniBank transactions list in the URL with nuqs, so links share, Back works, and the server reads the same typed values.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: intermediate
-tags: [react, nextjs, url-state, nuqs, search-params]
-tested_with:
-  nuqs: "2.4.2"
-  next: "16.4.6"
-  react: "19.3.1"
+tags: [react, nextjs, url-state, nuqs, search-params, interview]
 cards:
-  - q: "Why store filters and pagination in the URL search parameters rather than React `useState`?"
-    a: "The URL is shareable, bookmarkable, and survives page reloads or back/forward navigation without custom state persistence."
-  - q: "How does nuqs integrate with React Server Components in Next.js?"
-    a: "Server components read searchParams directly on every request, and nuqs updates the URL without full page reloads."
-  - q: "What happens when a search parameter is reset to its default value with nuqs?"
-    a: "It is automatically cleaned from the URL to keep search queries clean and uncluttered."
+  - q: "Which state belongs in the URL?"
+    a: "State that should survive a reload or a shared link: filters, sort, page, selected tab. Not secrets, not draft form input."
+  - q: "What are nuqs's defaults for shallow and history?"
+    a: "shallow: true (only the client updates) and history: 'replace' (no new Back entry)."
+  - q: "When do you set shallow: false?"
+    a: "When Server Components read the search params, so the server must render again with the new values."
+  - q: "How do you stop a search box from updating the URL on every key?"
+    a: "limitUrlUpdates: debounce(300). throttleMs is deprecated since nuqs 2.5."
+  - q: "Why must the TanStack Query key include the URL filters?"
+    a: "Each filter combination is different data; without them in the key, page 2 would show page 1's cache."
 related:
-  - frontend/nextjs-rendering-strategies
   - frontend/data-fetching-tanstack-query
+  - frontend/nextjs-rendering-strategies
+  - architecture/api-design
 sources:
-  - title: "nuqs docs: Overview"
-    url: https://nuqs.47ng.com/
-  - title: "Next.js docs: Reading Search Parameters"
-    url: https://nextjs.org/docs/app/api-reference/functions/use-search-params
-  - title: "software-engineering: URL state management with nuqs (author's notes)"
-    url: https://github.com/limme-learning/software-engineering/blob/main/07-frontend-best-practices/07-url-state-nuqs.md
+  - title: "nuqs docs"
+    url: https://nuqs.dev/docs
+  - title: "nuqs docs: Options"
+    url: https://nuqs.dev/docs/options
+  - title: "nuqs docs: Server-side usage"
+    url: https://nuqs.dev/docs/server-side
+  - title: "Next.js docs: page.js searchParams"
+    url: https://nextjs.org/docs/app/api-reference/file-conventions/page
+  - title: "WHATWG URL Standard: URLSearchParams"
+    url: https://url.spec.whatwg.org/#interface-urlsearchparams
 ---
 
 ## TL;DR
-Filters, pagination, and active tabs belong in the URL search parameters, not component `useState`. `nuqs` provides type-safe parsers (`parseAsInteger`, `parseAsString`) that sync React state with the browser URL cleanly.
+Filters, sort, page and tabs belong in the **URL**, not in `useState`: links can be shared, reload keeps them, Back works.
+nuqs (2.10 on npm, December 2026) gives typed parsers like `parseAsInteger`. The same parsers work on the server, so both sides read the same values.
 
-## Why it exists
-When filters live in local `useState`, sharing a link with a colleague resets their view. Hitting the browser back button loses the current search term. Hand-parsing `URLSearchParams` in every component leads to repetitive boilerplate and string-coercion bugs. `nuqs` treats URL query parameters as first-class typed state.
+## Key terms
 
-## Mental model
-**URL as single source of truth.** The URL is global, shareable state. Components read search params during SSR, render initial state without a flash, and update params client-side without full reloads.
-
-| Feature | `useState` | `nuqs` (URL state) |
+| Term | Standard meaning, in plain words | Source |
 |---|---|---|
-| **Shareable** | No | Yes (copy URL) |
-| **Back/Forward** | No | Yes (native history) |
-| **SSR-friendly** | Needs hydration sync | Instant on first paint |
-| **Persistence** | Lost on reload | Survives reloads |
+| **Search params** | The `key=value` pairs after `?` in a URL, so that a page's view can be described in its address | WHATWG URL Standard |
+| **URL state** | UI state stored in the search params, so that it survives reloads and can be shared | nuqs docs |
+| **Parser** | An object that turns a URL string into a typed value and back, with a default, so that `page=abc` can't crash the page | nuqs docs |
+| **Shallow update** | A URL change that updates only the client, with no new server render | nuqs Options |
+| **History mode** | Whether a change replaces the current history entry or pushes a new one, so that Back behaves as expected | nuqs Options; History API |
 
-## Do it
-### Define parsers and hooks
-```tsx
-'use client'
-import { useQueryState, parseAsString, parseAsInteger } from 'nuqs'
+Not the same as: **query params of the API** (`GET /transactions?page=2`). The page URL and the API URL often match, but they are different contracts.
 
-export function SearchFilter() {
-  const [search, setSearch] = useQueryState(
-    'q',
-    parseAsString.withDefault('').withOptions({ shallow: false })
-  )
-  const [page, setPage] = useQueryState(
-    'page',
-    parseAsInteger.withDefault(1)
-  )
+## Example first: the MiniBank transactions list
 
-  return (
-    <div>
-      <input
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        placeholder="Search accounts..."
-      />
-      <button onClick={() => setPage(page + 1)}>Next Page (Page {page})</button>
-    </div>
-  )
+Sokha filters her transactions to "Outgoing, December, page 2", then sends the link to the bank's support agent. With `useState`, the agent sees "All, page 1". Reload also loses the filter. Back leaves the page instead of undoing the filter.
+
+With URL state the link is `/transactions?type=out&month=2026-12&page=2`. Same view for everyone, after reload too.
+
+## The idea
+
+| Question | `useState` | URL with nuqs |
+|---|---|---|
+| Shareable link? | No | Yes |
+| Survives reload? | No | Yes |
+| Server can read it? | No | Yes, same parsers |
+| Good for | Dialog open, hover, draft input | Filters, sort, page, tab |
+
+The URL is also an input to the data cache: the TanStack Query key must contain every filter, for example `['transactions', accountId, { type, month, page }]`.
+
+## Code
+
+One parser map, shared by client and server:
+
+```ts title="app/transactions/search-params.ts (excerpt, nuqs 2)"
+import { createLoader, parseAsInteger, parseAsStringLiteral, parseAsString } from 'nuqs/server'
+
+export const txnFilters = {
+  type: parseAsStringLiteral(['all', 'in', 'out'] as const).withDefault('all'),
+  month: parseAsString.withDefault(''),
+  q: parseAsString.withDefault(''),
+  page: parseAsInteger.withDefault(1),
+}
+export const loadTxnFilters = createLoader(txnFilters)
+```
+
+The server page reads them (in Next.js 16 `searchParams` is a Promise):
+
+```tsx title="app/transactions/page.tsx (excerpt)"
+export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[]>> }) {
+  const { type, month, page } = await loadTxnFilters(searchParams)
+  const rows = await getTransactions({ type, month, page })
+  return <TxnList rows={rows} />
 }
 ```
 
-## Gotchas
-- **Forgetting to debounce** fast typing can flood browser history with query updates; use `{ throttleMs: 300 }`.
-- **Server component mismatch** occurs if server and client parse query parameters with differing default values.
-- **Shallow routing vs server re-fetch**: setting `shallow: false` triggers a Server Component re-fetch when params change, which is required when data fetching depends on server-side search params.
+The client filter bar writes them:
 
-## Production checklist
-- [ ] Filters, sorting, and pagination live in URL search parameters rather than `useState`.
-- [ ] `nuqs` parsers validate types (`parseAsInteger`, `parseAsString`, `parseAsArrayOf`).
-- [ ] Fast inputs use throttling (`throttleMs`) to avoid history stack pollution.
-- [ ] Server components correctly receive and react to updated search params.
-- [ ] Shareable links tested across browsers.
+```tsx title="FilterBar.tsx (excerpt)"
+'use client'
+import { useQueryStates, debounce } from 'nuqs'
+import { txnFilters } from './search-params'
+
+export function FilterBar() {
+  const [{ type, page }, setFilters] = useQueryStates(txnFilters, { shallow: false })
+  return (
+    <>
+      <select value={type} onChange={(e) => setFilters({ type: e.target.value as 'all' | 'in' | 'out', page: 1 })}>
+        <option value="all">All</option><option value="in">Incoming</option><option value="out">Outgoing</option>
+      </select>
+      <button onClick={() => setFilters({ page: page + 1 }, { history: 'push' })}>Next page</button>
+    </>
+  )
+}
+// For a search box: setFilters({ q: value }, { limitUrlUpdates: debounce(300) })
+```
+
+`shallow: false` because the server page reads the params. Changing a filter resets `page` to 1. The app root needs `<NuqsAdapter>` from `nuqs/adapters/next/app`.
+
+## Gotchas
+- **Different defaults on server and client** cause a mismatch. Share one parser map.
+- **No secrets or personal data in the URL.** URLs end up in logs, history and `Referer` headers.
+- **Reset the page** when a filter changes, or page 7 of a 2-page result is empty.
+- **Validate on the API too.** `page=-5` or `type=hack` must be refused by Spring, not only by the parser.
+- **`throttleMs` is deprecated** since nuqs 2.5; use `limitUrlUpdates`.
+
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"I keep shareable view state, like filters, sort and page, in the URL instead of component state. That makes links shareable, survives reloads, and makes Back undo a filter. In MiniBank's transactions list I use nuqs with one typed parser map shared by the Server Component and the client filter bar, and the same values go into the TanStack Query key and the API call. The trade-off is that URLs are public-ish, so no personal data in them, and the API must still validate every value."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I store filters in `useState`." | "Filters are URL state: shareable, reloadable, readable on the server." |
+| "I parse `searchParams` by hand." | "Typed parsers with defaults, one map shared by client and server." |
+| "The parser checks the page number, so it's safe." | "The parser is UX; Spring still validates `page` and `size`." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Push or replace history? | Replace for typing and small tweaks; push for steps the user expects Back to undo, like paging. |
+| How does this match the API? | The page URL maps to `GET /transactions?type=out&page=2`; see [API design](/docs/architecture/api-design) for pagination. |
+
+## Practice: solve it, then explain it
+
+**Problem.** MiniBank's search box updates `?q=` on each key press. Users say Back takes 15 clicks to leave the page, the server re-renders on every letter, and page 4 stays selected when they search a new word. Fix it.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **History.** Use the default `history: 'replace'` for typing, so each letter doesn't add a Back entry.
+2. **Rate.** Add `limitUrlUpdates: debounce(300)` to the search update, so the URL (and the server render) changes only after typing pauses.
+3. **Reset paging.** Set `page: 1` in the same `setFilters` call as `q`.
+4. **Cache key.** Include `q` and `page` in the TanStack Query key, so results don't mix.
+
+**Say it:** "Typing replaces history and is debounced, a new search resets the page, and the cache key holds every filter."
+
+</details>
 
 ## Check yourself
 <Quiz questions={[
   {
-    question: "What is the primary advantage of storing filter state in URL search parameters?",
+    question: "What is the main advantage of filters in the URL?",
     options: [
-      { label: "The state is shareable, bookmarkable, and persists across reloads", description: "URL state provides native link sharing and history management.", correct: true },
-      { label: "It eliminates all JavaScript memory usage", description: "Memory usage is unaffected; it's about shareability and persistence.", correct: false },
-      { label: "It makes database queries run faster automatically", description: "URL state is strictly a frontend state management choice.", correct: false }
+      { label: "Shareable, reloadable, and Back works", description: "The view is described by its address.", correct: true },
+      { label: "It uses less memory", description: "Memory is not the point." },
+      { label: "Database queries get faster", description: "URL state is a frontend choice." }
     ]
   },
   {
-    question: "When should you set `shallow: false` in nuqs?",
+    question: "When do you set shallow: false?",
     options: [
-      { label: "When server components need to re-fetch data based on the new query parameters", description: "Shallow: false triggers a server round-trip to re-render server components.", correct: true },
-      { label: "Never, shallow routing is always preferred", description: "Server-driven pages require server re-fetches.", correct: false },
-      { label: "Only when offline", description: "Shallow options control client navigation behaviour.", correct: false }
+      { label: "When Server Components read the search params", description: "The server must render again with new values.", correct: true },
+      { label: "Never", description: "Server-rendered lists need it." },
+      { label: "Only when offline", description: "Unrelated to network state." }
+    ]
+  },
+  {
+    question: "Interleaving: filters changed but the list shows old rows from cache. What is wrong?",
+    options: [
+      { label: "The query key doesn't include the filters", description: "Each filter combination needs its own cache entry.", correct: true },
+      { label: "staleTime is too short", description: "A short staleTime refetches more, not less." },
+      { label: "The URL is too long", description: "Length doesn't affect caching here." }
     ]
   }
 ]} />
 
 ## Sources
-- [nuqs docs: Overview](https://nuqs.47ng.com/)
-- [Next.js docs: Reading Search Parameters](https://nextjs.org/docs/app/api-reference/functions/use-search-params)
-- [software-engineering: URL state management with nuqs (author's notes)](https://github.com/limme-learning/software-engineering/blob/main/07-frontend-best-practices/07-url-state-nuqs.md)
+- [nuqs docs](https://nuqs.dev/docs), [Options](https://nuqs.dev/docs/options) (checked 2026-12-17), [Server-side usage](https://nuqs.dev/docs/server-side)
+- [Next.js docs: page.js searchParams](https://nextjs.org/docs/app/api-reference/file-conventions/page)
+- [WHATWG URL Standard: URLSearchParams](https://url.spec.whatwg.org/#interface-urlsearchparams)

@@ -1,16 +1,20 @@
 ---
 title: "Observability: Logs, Metrics & Traces"
 description: Use logs, metrics, and traces with RED/USE, symptom-based alerts, SLO error budgets, and OpenTelemetry—and know what a static site needs vs a backend.
-updated: "2026-11-26"
-verified: "2026-11-26"
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: concept
 type: explanation
 level: intermediate
-tags: [observability, opentelemetry, metrics, logs, slo]
+tags: [observability, opentelemetry, metrics, logs, slo, spring, interview]
 tested_with:
   opentelemetry-collector: "0.166.0 (docs)"
   opentelemetry-js: "3.0 (docs)"
+  java: "25 (compiled only)"
+  spring-boot: "4.2.0 (compiled only)"
 cards:
+  - q: "Which Spring Boot pieces give a service RED metrics?"
+    a: "spring-boot-starter-actuator brings Micrometer; a Timer (or the built-in http.server.requests timer) gives count, errors by outcome tag, and a latency histogram. Expose them with a registry such as Prometheus."
   - q: "What are the three metrics in the RED method for request-driven services?"
     a: "Rate (requests per second), Errors (failed requests per second), and Duration (latency distribution such as p95/p99)."
   - q: "What are the three metrics in the USE method for infrastructure resources?"
@@ -20,6 +24,8 @@ cards:
   - q: "What is an error budget in an SLO?"
     a: "100% minus the SLO target (for example, a 99.9% monthly availability SLO gives a 0.1% / ~43-minute error budget) to balance reliability with release velocity."
 related:
+  - platform/prometheus-grafana
+  - platform/slo-and-runbooks
   - foundations/networking-basics
   - architecture/queues-async
   - ci-cd/deploy-and-rollback
@@ -30,10 +36,33 @@ sources:
     url: https://opentelemetry.io/docs/collector/
   - title: "Google SRE Book: Monitoring Distributed Systems"
     url: https://sre.google/sre-book/monitoring-distributed-systems/
+  - title: "Google SRE Book: Service Level Objectives"
+    url: https://sre.google/sre-book/service-level-objectives/
+  - title: "Spring Boot reference: Metrics (Actuator)"
+    url: https://docs.spring.io/spring-boot/reference/actuator/metrics.html
+  - title: "Micrometer docs: Timers"
+    url: https://docs.micrometer.io/micrometer/reference/concepts/timers.html
 ---
 
 ## TL;DR
-**Metrics** tell you *something is wrong* (RED for services, USE for resources), **traces** show *where* a slow request spent time across services, and **logs** explain *why* a specific request failed. Page only on **user-facing symptoms** (SLO burn), and standardize instrumentation with **OpenTelemetry**.
+**Metrics** say *that* something is wrong, **traces** say *where* the time went, **logs** say *why* one request failed.
+Page people only on user-facing symptoms (SLO burn), not on CPU.
+In Spring Boot: Actuator + Micrometer for metrics, OpenTelemetry for traces, JSON logs with the trace ID.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Observability** | The ability to understand a system's internal state from the data it emits, so that you can debug problems you didn't predict | OpenTelemetry docs, What is observability |
+| **Metric** | A numeric measurement captured over time (counter, gauge, histogram), so that you can see trends and alert cheaply | OpenTelemetry docs, Signals |
+| **Trace / span** | A record of one request's path, made of timed operations (spans), so that you can see which hop was slow | OpenTelemetry docs, Signals |
+| **SLI / SLO** | An indicator of service level (such as % of fast, successful requests) and the target for it, so that "reliable enough" is a number | Google SRE book, ch. 4 |
+| **Error budget** | The amount of failure an SLO allows (100% minus the target), so that the team knows when to slow releases | Google SRE workbook |
+
+Not the same as: **monitoring vs observability**. Monitoring checks known failure signals; observability lets you ask new questions of the data.
+
+## Example first: "transfers are slow"
+Friday 17:00, MiniBank customers say transfers take 10 seconds. The **metric** `minibank.transfer` p99 jumped from 300 ms to 9 s, and the SLO burn alert paged on-call. A **trace** of one slow transfer shows 8.7 s in one span: `SELECT ... FOR UPDATE` on `account`. The **log** line with that `trace_id` shows `HikariPool - Connection is not available, request timed out`. Three signals, one story: a batch job held row locks and the pool ran dry.
 
 ## Intent
 <Intent>
@@ -82,12 +111,67 @@ Think of a car dashboard: **metrics** are the speedometer and check-engine warni
     { edge: 'otel->metrics', title: 'Aggregate RED metrics', text: 'Collector forwards request rate, error rate, and latency histograms to metrics storage.', label: 'Metrics' },
     { edge: 'otel->traces', title: 'Ship correlated logs & traces', text: 'Collector samples and stores trace spans alongside logs sharing the same trace_id.', label: 'Traces' },
     { edge: 'metrics->oncall', title: 'Page on symptom SLO', text: 'An SLO burn-rate alert pages on-call only when user-facing errors or latency spike.', label: 'Alert' },
-    { edge: 'traces->oncall', title: 'Inspect trace_id context', text: 'Engineer opens the slow/failing trace_id to pinpoint the exact failing span and log.', kind: 'response', label: 'Debug' },
+    { edge: 'traces->oncall', title: 'Inspect trace_id context', text: 'Engineer opens the slow/failing trace_id to pinpoint the exact failing span and log.', label: 'Debug' },
   ]}
 />
 
 ## Code
-Emit structured JSON logs with `trace_id` and `duration_ms`—never `console.log("error")` strings or PII:
+
+### Spring Boot: Actuator and Micrometer
+MiniBank already has `spring-boot-starter-actuator` and exposes only `health` (with Kubernetes probes). To add metrics, expose one more endpoint and record a timer around the business operation:
+
+```yaml
+# application.yml (not run): add metrics to MiniBank's existing management block
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus     # /actuator/prometheus needs micrometer-registry-prometheus
+logging:
+  structured:
+    format:
+      console: ecs                     # JSON logs; trace IDs are added when tracing is on
+```
+
+```java title="TransferMetrics.java"
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import java.util.function.Supplier;
+import org.springframework.stereotype.Component;
+
+@Component
+public class TransferMetrics {
+
+    private final MeterRegistry registry;
+
+    public TransferMetrics(MeterRegistry registry) {
+        this.registry = registry;
+    }
+
+    // Tags must have few values: currency and outcome yes, account id never.
+    public <T> T timeTransfer(String currency, Supplier<T> work) {
+        Timer.Sample sample = Timer.start(registry);
+        String outcome = "ok";
+        try {
+            return work.get();
+        } catch (RuntimeException e) {
+            outcome = e.getClass().getSimpleName();
+            throw e;
+        } finally {
+            sample.stop(Timer.builder("minibank.transfer")
+                    .tag("currency", currency)
+                    .tag("outcome", outcome)
+                    .publishPercentileHistogram()
+                    .register(registry));
+        }
+    }
+}
+```
+
+One timer gives you all of RED: count (Rate), count with `outcome != ok` (Errors) and the histogram (Duration).
+
+### TypeScript: structured log
+Emit structured JSON logs with `trace_id` and `duration_ms`, never `console.log("error")` strings or PII:
 
 ```typescript
 // Structured JSON log helper (not run)
@@ -163,8 +247,55 @@ export function logRequest(entry: {
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Observability is being able to explain what a system is doing from the data it emits: metrics, traces and logs. Metrics show that something is wrong, a trace shows which hop was slow, and logs with the same trace ID show why. In MiniBank a timer on transfers gives rate, errors and latency, and the SLO alert pages only when customers are affected; last time the trace pointed straight at a locked row. The cost is money and noise: telemetry storage grows fast, so I sample traces, keep debug logs short-lived and never put IDs in metric labels."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "We alert when CPU is over 80%." | "We page on SLO burn rate; CPU stays on a dashboard for diagnosis." |
+| "We log everything." | "Structured JSON with `trace_id`, no PII, levels and retention set by cost." |
+| "We add `userId` as a metric tag." | "Unbounded values go to logs and traces; metric tags stay low-cardinality." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Why p99 and not average? | Averages hide the slow tail that real customers feel. |
+| How does a trace cross services? | The W3C `traceparent` header (and message headers for queues) carries the trace ID. |
+| Head or tail sampling? | Head is cheap and decided up front; tail keeps slow or failed traces but needs a collector to buffer. |
+
+## Practice: solve it, then explain it
+
+**Problem.** MiniBank's SLO: 99.9% of `POST /transfers` succeed within 1 s, over 30 days. Last month had 2,000,000 transfers.
+
+1. How many slow or failed transfers does the error budget allow?
+2. Today 1,500 have already failed. What should the team do?
+3. Which metric and which tags do you need?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. 0.1% of 2,000,000 = **2,000** bad transfers per 30 days.
+2. 75% of the budget is gone. Pause risky releases, page on a fast burn rate, and fix the cause first.
+3. A timer `minibank.transfer` with a histogram and tags `outcome` and maybe `currency`. Good events = `outcome=ok` and duration under 1 s.
+
+**Say it:** "The budget is 2,000 bad transfers a month and we've used three quarters, so reliability work goes before features until the burn slows."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
+  {
+    question: "A MiniBank transfer is slow. The p99 metric is high. What do you open next to find which step was slow?",
+    options: [
+      { label: "A trace of a slow request, to see which span took the time", description: "Traces show where time went across calls (HTTP, SQL, partner).", correct: true },
+      { label: "The CPU graph of every node", description: "CPU is a cause metric; it may be normal while a lock or pool wait causes the delay." },
+      { label: "All logs from the last hour, read top to bottom", description: "Logs explain one request; without the trace_id you can't find the right lines." }
+    ]
+  },
   {
     question: "Why should paging alerts trigger on user-facing symptoms (such as 5xx error-budget burn) rather than CPU > 80%?",
     options: [
@@ -187,3 +318,6 @@ export function logRequest(entry: {
 - [OpenTelemetry Docs: Signals (Traces, Metrics, Logs)](https://opentelemetry.io/docs/concepts/signals/)
 - [OpenTelemetry Docs: Collector](https://opentelemetry.io/docs/collector/)
 - [Google SRE Book: Monitoring Distributed Systems](https://sre.google/sre-book/monitoring-distributed-systems/)
+- [Google SRE Book: Service Level Objectives](https://sre.google/sre-book/service-level-objectives/)
+- [Spring Boot reference: Metrics](https://docs.spring.io/spring-boot/reference/actuator/metrics.html)
+- [Micrometer docs: Timers](https://docs.micrometer.io/micrometer/reference/concepts/timers.html)

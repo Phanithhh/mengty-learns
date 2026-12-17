@@ -1,8 +1,8 @@
 ---
 title: "Networking Basics: DNS, TCP, TLS, HTTP"
 description: How a browser resolves a hostname, opens a TCP connection, negotiates TLS 1.3, and exchanges HTTP requests and responses.
-updated: "2026-11-26"
-verified: "2026-11-26"
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: concept
 type: explanation
 level: beginner
@@ -10,8 +10,8 @@ tags: [networking, dns, tcp, tls, http]
 tested_with:
   curl: "8.22.0"
 cards:
-  - q: "What is the purpose of DNS before a browser can open a TCP connection?"
-    a: "DNS translates a human-readable hostname (such as example.com) into an IP address (A or AAAA record) that IP routing can reach."
+  - q: "Is DNS a layer under TCP?"
+    a: "No. DNS is an application protocol, usually over UDP, that runs before the TCP connection to turn the hostname into an IP (A or AAAA record)."
   - q: "What are the three segments of a TCP 3-way handshake?"
     a: "SYN (client proposes initial sequence number), SYN-ACK (server acknowledges and sends its own), and ACK (client confirms)."
   - q: "How many round trips does a standard TLS 1.3 handshake add before sending application data?"
@@ -19,13 +19,16 @@ cards:
   - q: "Why does HTTP/1.1 or HTTP/2 run inside TLS rather than replacing TCP?"
     a: "TCP provides reliable, ordered byte delivery, TLS adds confidentiality, integrity, and server authentication, and HTTP defines request/response semantics on top."
 related:
-  - foundations/git-cheatsheet
+  - foundations/http-methods-and-status-codes
+  - foundations/reverse-proxy-tls
   - kubernetes/service-routing
 sources:
   - title: "RFC 9293: Transmission Control Protocol (TCP)"
     url: https://www.rfc-editor.org/rfc/rfc9293
-  - title: "RFC 8446: The Transport Layer Security (TLS) Protocol Version 1.3"
-    url: https://www.rfc-editor.org/rfc/rfc8446
+  - title: "RFC 9846: The Transport Layer Security (TLS) Protocol Version 1.3 (replaces RFC 8446)"
+    url: https://www.rfc-editor.org/info/rfc9846
+  - title: "RFC 1034: Domain Names, Concepts and Facilities"
+    url: https://www.rfc-editor.org/rfc/rfc1034
   - title: "RFC 9110: HTTP Semantics"
     url: https://www.rfc-editor.org/rfc/rfc9110
   - title: "MDN: How the Web works"
@@ -33,31 +36,55 @@ sources:
 ---
 
 ## TL;DR
-Loading an `https://` URL is a layered handoff: **DNS** resolves the hostname to an IP, **TCP** establishes a reliable byte stream with a 3-way handshake, **TLS 1.3** authenticates the server and encrypts the channel in 1-RTT, and **HTTP** exchanges requests and responses inside that tunnel.
+An `https://` call runs four steps in order: **DNS** finds the IP, **TCP** opens a reliable connection, **TLS 1.3** proves the server and encrypts, **HTTP** sends the request.
+DNS is a lookup *before* the connection, not a layer under TCP.
+Each step fails with its own error, so you can tell which one broke.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **DNS** | A distributed naming system that maps a name to records (such as `A`/`AAAA` addresses), so that clients can find a server by name | RFC 1034 / 1035 |
+| **TCP** | A transport protocol that gives a reliable, ordered byte stream between two ports, so that applications don't handle lost or reordered packets | RFC 9293 |
+| **TLS** | A security protocol over a reliable transport that authenticates the server and encrypts the data, so that nobody on the path can read or change it | RFC 9846 (TLS 1.3, July 2026; replaces RFC 8446) |
+| **HTTP** | A stateless request/response protocol with methods, status codes and headers, so that any client and server can agree on what a message means | RFC 9110 |
+| **Round trip (RTT)** | The time for a message to go to the peer and a reply to come back, so that you can count the cost of each handshake | RFC 9293 (general term) |
+
+Not the same as: **TLS vs HTTPS**. TLS is the security protocol; HTTPS is HTTP sent inside TLS.
+
+## Example first: MiniBank's app can't send a transfer
+A customer taps "Send $25". The MiniBank mobile app calls `POST https://api.minibank.example/transfers`. Support gets four tickets that all say "the network is down". Each one is a different step:
+
+| What the app saw | Broken step | First check |
+|---|---|---|
+| `Could not resolve host` (`NXDOMAIN`) | DNS | `dig +short api.minibank.example` |
+| Connect timeout after 10 s | TCP (firewall drops port `443`) | `nc -vz <ip> 443` |
+| `certificate has expired` | TLS | `openssl s_client -connect <host>:443` |
+| `502 Bad Gateway` | HTTP (the proxy can't reach the app) | proxy error log |
 
 ## Intent
 <Intent>
-Trace every network layer between typing a URL in a browser and receiving an HTTP `200 OK` response, so you can pinpoint whether a failure is DNS, TCP, TLS, or HTTP.
+Trace every step between typing a URL and receiving an HTTP `200 OK`, so you can say whether a failure is DNS, TCP, TLS or HTTP.
 </Intent>
 
 ## Problem
-When a web request fails or feels slow, "the network is down" is rarely actionable. Without knowing which layer runs first—name resolution, transport connection, encryption handshake, or application framing—it is hard to tell a `NXDOMAIN` lookup failure apart from a blocked TCP port, an expired TLS certificate, or a `502` HTTP gateway error.
+"The network is down" is not actionable. If you don't know which step runs first, you can't tell a DNS lookup failure from a blocked port, an expired certificate or a gateway error.
 
 <Diagram
   id="networking-layers-problem"
-  ariaLabel="Four stacked protocol layers: DNS, TCP, TLS 1.3, and HTTP"
-  caption="Each layer depends on the one below it; a failure at DNS or TCP prevents TLS and HTTP from ever starting."
+  ariaLabel="Four steps in time order: DNS lookup, then TCP connect, then TLS handshake, then HTTP request"
+  caption="Steps in time order. DNS runs before the connection; TCP, TLS and HTTP then stack on that one connection. If a step fails, the next never starts."
   layout="tree"
   nodes={[
-    { id: 'http', label: 'HTTP Semantics', subtitle: 'GET / 200 OK', icon: 'pod', category: 'service', rank: 0, order: 0 },
-    { id: 'tls', label: 'TLS 1.3', subtitle: 'Auth & encryption', icon: 'interface', category: 'edge', rank: 1, order: 0 },
-    { id: 'tcp', label: 'TCP', subtitle: 'Reliable stream', icon: 'gateway', category: 'network', rank: 2, order: 0 },
-    { id: 'dns', label: 'DNS', subtitle: 'Name to IP', icon: 'service', category: 'external', rank: 3, order: 0 },
+    { id: 'dns', label: 'DNS lookup', subtitle: 'Name to IP', icon: 'service', category: 'external', rank: 0, order: 0 },
+    { id: 'tcp', label: 'TCP connect', subtitle: 'SYN, SYN-ACK, ACK', icon: 'gateway', category: 'network', rank: 1, order: 0 },
+    { id: 'tls', label: 'TLS 1.3 handshake', subtitle: 'Auth + keys', icon: 'interface', category: 'edge', rank: 2, order: 0 },
+    { id: 'http', label: 'HTTP request', subtitle: 'POST /transfers', icon: 'pod', category: 'service', rank: 3, order: 0 },
   ]}
   edges={[
-    { from: 'http', to: 'tls', kind: 'request' },
-    { from: 'tls', to: 'tcp', kind: 'request' },
-    { from: 'tcp', to: 'dns', kind: 'request' },
+    { from: 'dns', to: 'tcp', kind: 'request', label: 'IP found' },
+    { from: 'tcp', to: 'tls', kind: 'request', label: 'connected' },
+    { from: 'tls', to: 'http', kind: 'request', label: 'encrypted' },
   ]}
 />
 
@@ -68,6 +95,20 @@ Each protocol solves one narrow job and hands off to the next:
 2. **TCP (RFC 9293):** The client opens a socket to the resolved IP on port `443` using the 3-way handshake (`SYN` → `SYN-ACK` → `ACK`), establishing sequence numbers for ordered, retransmitted byte delivery.
 3. **TLS 1.3 (RFC 8446):** Inside the TCP stream, `ClientHello` and `ServerHello` negotiate a cipher suite and Diffie-Hellman key share in **1-RTT**, verify the server's X.509 certificate chain, and derive symmetric session keys.
 4. **HTTP (RFC 9110):** Once the TLS record layer is open, the browser sends an HTTP request (`GET / HTTP/1.1` or HTTP/2 `HEADERS` frame) and the server returns status code, headers, and body back down the same TLS and TCP stack.
+
+**TLS facts that changed.** RFC 9846 (July 2026) is now the TLS 1.3 standard and replaces RFC 8446; the handshake above is the same. Mozilla's server guidelines (v6.0) list the hybrid post-quantum group `X25519MLKEM768` first. Details and a tested config: [reverse proxy and TLS](/docs/foundations/reverse-proxy-tls).
+
+### HTTP methods and status classes
+The first digit of a status code tells the client what to do, even for a code it doesn't know (RFC 9110 §15).
+
+| Class | Meaning | MiniBank example |
+|---|---|---|
+| `2xx` | Success | `201 Created` for a new transfer |
+| `3xx` | Go elsewhere or use your cache | `304 Not Modified` for a statement |
+| `4xx` | The client must change the request | `422`: amount is over the daily limit |
+| `5xx` | The server failed; a retry may work | `503` while the app restarts |
+
+`GET`, `HEAD`, `PUT` and `DELETE` are idempotent; `POST` is not, so a retried transfer needs an idempotency key. Full table: [HTTP methods and status codes](/docs/foundations/http-methods-and-status-codes).
 
 ## Real-world analogy
 <Analogy>
@@ -167,8 +208,55 @@ curl -vI --tlsv1.3 https://example.com
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"An HTTPS call is four steps in order: DNS turns the name into an IP, TCP opens a reliable connection, TLS proves the server's identity and encrypts, then HTTP carries the request. Each step exists because the one before can't do its job: TCP alone is readable by anyone on the path, for example. When MiniBank's app said 'network error', I sorted tickets by step: `NXDOMAIN` is DNS, a connect timeout is a firewall, a certificate error is TLS, a `502` is the proxy. The cost is round trips: a cold call pays DNS, TCP and TLS before the first byte, so we reuse connections."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "DNS is the bottom layer." | "DNS is an application protocol, usually over UDP, that runs *before* the TCP connection." |
+| "HTTPS is slow because of encryption." | "Mostly round trips: TCP 1 RTT plus TLS 1.3 1 RTT. Keep-alive and connection pools pay them once." |
+| "It failed, so the network is down." | "I check each step with its own tool: `dig`, `nc`, `openssl s_client`, `curl -v`." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| What changed from TLS 1.2 to 1.3? | 1-RTT handshake, only forward-secret key exchange, old ciphers removed. |
+| Why does HTTP/3 use UDP? | QUIC over UDP avoids TCP head-of-line blocking across streams. |
+| Is `POST` safe to retry? | No, it isn't idempotent. Send an idempotency key so the server can drop the duplicate. |
+
+## Practice: solve it, then explain it
+
+**Problem.** After a deploy, MiniBank's Java client logs `javax.net.ssl.SSLHandshakeException: PKIX path building failed` when it calls a partner bank. `dig` returns the right IP and `nc -vz partner 443` succeeds.
+
+1. Which step fails, and which steps are fine?
+2. Name two likely causes.
+3. What do you run next?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **TLS fails.** DNS (right IP) and TCP (port open) work, and HTTP never starts.
+2. The partner sends an **incomplete chain** (no intermediate certificate), or the JVM **truststore** in the new image lacks the partner's CA.
+3. `openssl s_client -connect partner:443 -showcerts` to see the chain, then compare with the truststore (`keytool -list`).
+
+**Say it:** "DNS and TCP were fine, so I went straight to the TLS handshake. The chain the partner sent didn't lead to a CA our JVM trusts, so I checked the chain with `s_client` and fixed the truststore."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
+  {
+    question: "A retried POST /transfers after a TCP reset created two transfers. Which fix belongs to HTTP, not TCP?",
+    options: [
+      { label: "Send an idempotency key so the server ignores the duplicate", description: "POST is not idempotent (RFC 9110 §9.2.2); the key makes a retry safe at the application level.", correct: true },
+      { label: "Increase the TCP retransmission timeout", description: "TCP retransmits packets inside one connection; it cannot know that a new request repeats an old one." },
+      { label: "Switch to TLS 1.3", description: "TLS protects the bytes; it does not stop the application sending the request twice." }
+    ]
+  },
   {
     question: "Which stage runs first when a browser has an empty cache and visits https://example.com?",
     options: [
@@ -180,7 +268,7 @@ curl -vI --tlsv1.3 https://example.com
   {
     question: "How does TLS 1.3 improve handshake latency compared to TLS 1.2?",
     options: [
-      { label: "It completes key exchange and authentication in 1-RTT instead of 2-RTT", description: "RFC 8446 sends the client's key share in ClientHello, cutting a full round trip.", correct: true },
+      { label: "It completes key exchange and authentication in 1-RTT instead of 2-RTT", description: "TLS 1.3 (RFC 8446, now RFC 9846) sends the client's key share in ClientHello, cutting a full round trip.", correct: true },
       { label: "It skips server certificate verification", description: "TLS 1.3 still authenticates the server with its certificate chain." },
       { label: "It replaces TCP with DNS", description: "TLS 1.3 runs on top of a reliable transport such as TCP." }
     ]
@@ -189,6 +277,7 @@ curl -vI --tlsv1.3 https://example.com
 
 ## Sources
 - [RFC 9293: Transmission Control Protocol (TCP)](https://www.rfc-editor.org/rfc/rfc9293)
-- [RFC 8446: The Transport Layer Security (TLS) Protocol Version 1.3](https://www.rfc-editor.org/rfc/rfc8446)
+- [RFC 9846: The Transport Layer Security (TLS) Protocol Version 1.3 (July 2026, replaces RFC 8446)](https://www.rfc-editor.org/info/rfc9846)
 - [RFC 9110: HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110)
+- [RFC 1034: Domain Names, Concepts and Facilities](https://www.rfc-editor.org/rfc/rfc1034)
 - [MDN: How the Web works](https://developer.mozilla.org/en-US/docs/Learn_web_development/Getting_started/Web_standards/How_the_web_works)

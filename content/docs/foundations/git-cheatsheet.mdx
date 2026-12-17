@@ -1,8 +1,8 @@
 ---
 title: Git Cheatsheet
 description: Daily Git commands for branching, staging, rebasing, inspecting history, and recovering from mistakes.
-updated: "2026-11-26"
-verified: "2026-11-26"
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: cheatsheet
 type: reference
 level: beginner
@@ -19,6 +19,7 @@ cards:
   - q: "How do you safely force-push after an interactive rebase on a feature branch?"
     a: "git push --force-with-lease, which refuses to overwrite remote commits you have not fetched."
 related:
+  - foundations/git-internals
   - ci-cd/github-actions
   - kubernetes/kubectl-cheatsheet
 sources:
@@ -26,10 +27,28 @@ sources:
     url: https://git-scm.com/docs
   - title: "Pro Git Book"
     url: https://git-scm.com/book/en/v2
+  - title: "Git docs: gitglossary"
+    url: https://git-scm.com/docs/gitglossary
 ---
 
 ## TL;DR
-A quick reference for everyday Git workflows: creating branches with `switch`, staging partial changes, keeping history clean with `rebase`, and safely undoing mistakes with `restore` or `revert`.
+Everyday Git: `switch` for branches, `restore` for files, `add -p` to stage part of a file.
+`rebase` only your own unpushed branch; `revert` anything others already pulled.
+`reflog` finds "lost" commits.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Working tree** | The checked-out files you edit, so that you can change them before staging | gitglossary |
+| **Index (staging area)** | A file that holds the snapshot for the next commit, so that you choose exactly what goes in | gitglossary |
+| **Reflog** | A local log of where each ref and `HEAD` pointed, so that you can return to an earlier state | git-reflog docs |
+| **Revert** | A new commit that undoes an earlier one, so that shared history is not rewritten | git-revert docs |
+
+How these work inside: [Git internals](/docs/foundations/git-internals).
+
+## Example first: a hotfix on a Friday
+A MiniBank fee bug is live and you are halfway through a feature. Run `git stash push -u`, then `git switch -c hotfix/fee main`, fix, commit, push and open the PR. After the merge, `git switch -` and `git stash pop`. Or use `git worktree add ../hotfix main` to keep your feature untouched in its own folder.
 
 ## Status and staging
 
@@ -81,9 +100,58 @@ git push --force-with-lease      # safe force-push after rebasing a private bran
 | Temporarily shelve uncommitted work | `git stash push -u -m "wip"` | No |
 | Find a lost commit after a bad reset | `git reflog` | No |
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"My rule is: rewrite only what nobody else has. I rebase and amend my own feature branch, then push with `--force-with-lease`; once a commit is shared, I undo it with `git revert`. On MiniBank's team that keeps `main` and release branches traceable to change tickets. If I break something locally, `git reflog` gets it back. The trade-off is a less tidy history on shared branches, which we accept for safety."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I use `checkout` for everything." | "`switch` for branches, `restore` for files, so I can't detach HEAD by accident." |
+| "I `push --force` after a rebase." | "`--force-with-lease`, and only on my own branch." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| `reset --soft`, mixed or `--hard`? | Soft keeps changes staged, mixed keeps them unstaged, hard throws them away. |
+| How do you bring one fix to a release branch? | `git cherry-pick <sha>` (it makes a new commit with a new hash). |
+
+## Practice: solve it, then explain it
+
+**Problem.** You committed `application-local.yml` with a database password to your MiniBank branch two commits ago. It is **not pushed**. Remove it from history and keep your other work.
+
+<details>
+<summary>Show a model answer</summary>
+
+```bash
+# not run
+git rebase -i HEAD~3      # mark the commit that added the file with "edit"
+git rm --cached application-local.yml
+echo "application-local.yml" >> .gitignore
+git add .gitignore
+git commit --amend --no-edit
+git rebase --continue
+```
+
+Rewriting is safe because nobody else has these commits. If it **had** been pushed: rotate the password first, because it is already exposed, then clean the history.
+
+**Say it:** "It wasn't pushed, so I rewrote my own history. If it had been, cleaning history wouldn't be enough: the secret is leaked and must be rotated."
+
+</details>
+
 ## Check yourself
 
 <Quiz questions={[
+  {
+    question: "You are on feature/limits with uncommitted edits and must fix production now. Which keeps your edits safe and untouched?",
+    options: [
+      { label: "git worktree add ../hotfix main, then fix in that folder", description: "A worktree checks out main in a second folder; your current files stay as they are.", correct: true },
+      { label: "git restore . then git switch main", description: "restore throws your unstaged edits away." },
+      { label: "git reset --hard origin/main", description: "That discards your edits and moves your branch." }
+    ]
+  },
   {
     question: "You committed to a feature branch, pushed it, and someone else pulled it. How should you undo that commit?",
     options: [
@@ -105,3 +173,4 @@ git push --force-with-lease      # safe force-push after rebasing a private bran
 ## Sources
 - [Git Reference Manual](https://git-scm.com/docs)
 - [Pro Git Book](https://git-scm.com/book/en/v2)
+- [Git docs: gitglossary](https://git-scm.com/docs/gitglossary)

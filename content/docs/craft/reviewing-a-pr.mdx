@@ -1,43 +1,52 @@
 ---
 title: "Reviewing a Pull Request"
-description: Review PRs for design, correctness, and clarity—separating blocking issues from optional nits with kind, specific feedback.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: The reviewer's side of code review. Check design, correctness and security first, label nits, explain why, and approve when code health improves.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: intermediate
-tags: [craft, code-review, collaboration, quality]
+tags: [craft, code-review, collaboration, quality, java]
 tested_with:
-  typescript: "5.x"
+  java: "25 (javac, compile only)"
 cards:
-  - q: "What is the standard Google Engineering Practices rule for approving a PR?"
-    a: "Approve once the change improves the overall health of the codebase, even if it is not yet perfect."
-  - q: "What should a reviewer check first when opening a PR?"
-    a: "Whether the change makes sense at all (design, scope, and correctness) before commenting on style or naming nits."
-  - q: "How should you label minor optional suggestions in a code review?"
-    a: "Prefix them with 'Nit:' or 'Optional:' and approve the PR anyway so the author is not blocked."
-  - q: "Why should review comments talk about the code rather than the author?"
-    a: "Phrasing like 'This function mutates the input' keeps feedback objective and avoids putting the author on the defensive."
+  - q: "What is Google's standard for approving a change?"
+    a: "Favour approving once the change definitely improves the overall code health of the system, even if it isn't perfect."
+  - q: "What should a reviewer check first?"
+    a: "Whether the change makes sense: design, correctness and security, before naming or style."
+  - q: "How do you mark a minor, optional suggestion?"
+    a: "Prefix it with 'Nit:' so the author knows it's polish they may ignore."
+  - q: "How fast should you respond to a review request, per Google's guide?"
+    a: "Within one business day at most; ideally sooner, at a natural break in your own work."
+  - q: "Name three things to check in a bank PR beyond normal correctness."
+    a: "Object-level authorization (is this the caller's account?), money as BigDecimal with explicit rounding, and transaction or idempotency boundaries."
 related:
   - craft/writing-a-good-pr
   - process/code-review
+  - spring/object-level-authorization
   - communication/giving-and-receiving-feedback
 sources:
+  - title: "Google Engineering Practices: The Standard of Code Review"
+    url: https://google.github.io/eng-practices/review/reviewer/standard.html
   - title: "Google Engineering Practices: What to Look For in a Code Review"
     url: https://google.github.io/eng-practices/review/reviewer/looking-for.html
   - title: "Google Engineering Practices: Speed of Code Reviews"
     url: https://google.github.io/eng-practices/review/reviewer/speed.html
+  - title: "OWASP Code Review Guide"
+    url: https://owasp.org/www-project-code-review-guide/
 ---
 
 ## TL;DR
 
-Review design and correctness before style. Approve when the PR improves overall codebase health, label minor suggestions as `Nit:`, and direct every comment at the code—never the person.
+Review design, correctness and security before style. Approve when the change **improves code health**, even if it isn't perfect.
+Mark optional polish `Nit:`. Talk about the code, never the person, and explain *why*.
+Answer within one business day. This is the reviewer's job; [writing a good PR](/docs/craft/writing-a-good-pr) is the author's.
 
 <YouWillLearn
   items={[
-    "Prioritise design, edge cases, and tests over formatting nits",
-    "Distinguish blocking issues from optional nits so PRs keep moving",
-    "Write clear, respectful review comments that explain why",
+    "Check design, correctness and security before nits",
+    "Separate blocking issues from optional nits so PRs keep moving",
+    "Write specific, kind comments that explain why",
   ]}
 />
 
@@ -58,66 +67,139 @@ Review design and correctness before style. Approve when the PR improves overall
   ]}
 />
 
-## Why it matters
+## Before and after: a review comment
 
-Slow or nitpicky reviews frustrate authors and encourage huge PRs to "get it over with once." Fast, thoughtful reviews catch real bugs while keeping team momentum high.
+A MiniBank PR builds a statement. For every transaction it scans the whole list of accounts.
 
-## Before and after: review comments
+```java
+// ❌ the code under review: a linear search inside a loop
+import java.util.List;
 
-Suppose a PR uses a nested `find` inside a `map` over two arrays of orders and users.
+record Account(String accountNo, String ownerName) {}
 
-- **Before (blunt and vague):**
-  > `Why are you doing this? O(n^2) is bad. Fix it.`
+record Txn(String accountNo, String description) {}
 
-- **After (specific, explains why, offers a path):**
-  > `This runs users.find() inside orders.map(), which is O(n * m) if a customer has thousands of orders. Building a Map<userId, User> before the loop keeps it O(n + m).`
-
-Here is what that suggestion looks like in TypeScript:
-
-```typescript
-// Suggest indexing once instead of scanning on every order
-const usersById = new Map(users.map((u) => [u.id, u]));
-const enriched = orders.map((order) => ({
-  ...order,
-  customerEmail: usersById.get(order.userId)?.email ?? null,
-}));
+class StatementLines {
+    List<String> lines(List<Txn> txns, List<Account> accounts) {
+        return txns.stream()
+                .map(t -> accounts.stream()
+                        .filter(a -> a.accountNo().equals(t.accountNo()))
+                        .findFirst()
+                        .map(a -> a.ownerName() + ": " + t.description())
+                        .orElse("unknown: " + t.description()))
+                .toList();
+    }
+}
 ```
 
-## Google's "what to look for" checklist
+- **Before (blunt, vague):**
+  > `Why would you do this? O(n²) is bad. Fix it.`
+- **After (specific, explains why, offers a path):**
+  > `This scans all accounts for each transaction, so it's O(t × a). A business statement can have thousands of each. Indexing accounts once in a Map keeps it O(t + a). Something like:`
 
-| Area | Questions to ask |
-|---|---|
-| **Design** | Does this belong in this module? Are the interactions clean? |
-| **Functionality** | Does it handle empty inputs, `null`, and failure states? |
-| **Concurrency / Security** | Are user inputs validated? Are auth checks present? |
-| **Tests** | Do tests verify behaviour and edge cases, not just mock calls? |
-| **Readability** | Can another engineer understand this in six months without asking the author? |
+```java
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
-## Label severity clearly
+record AccountRow(String accountNo, String ownerName) {}
 
-- **Blocking:** Security holes, data loss, broken invariants, missing tests for non-trivial logic.
-- **Suggestion / Question:** *"Have we considered...?"* or *"Could we simplify this with early return?"*
-- **Nit (non-blocking):** *"Nit: `timeoutMs` makes the unit explicit. Feel free to merge as-is."*
+record TxnRow(String accountNo, String description) {}
+
+class StatementBuilder {
+    List<String> lines(List<TxnRow> txns, List<AccountRow> accounts) {
+        Map<String, AccountRow> byNumber = accounts.stream()
+                .collect(Collectors.toMap(AccountRow::accountNo, Function.identity()));
+        return txns.stream()
+                .map(t -> {
+                    AccountRow owner = byNumber.get(t.accountNo());
+                    String name = owner == null ? "unknown" : owner.ownerName();
+                    return name + ": " + t.description();
+                })
+                .toList();
+    }
+}
+```
+
+## What to look for
+
+Google's guide lists these areas. The last column adds what a bank reviewer checks.
+
+| Area | Ask | Bank-specific check |
+|---|---|---|
+| **Design** | Does it belong here? Does it fit the system? | Business rules in the service, not the controller |
+| **Functionality** | Edge cases, empty input, failure paths, races | Two concurrent transfers on one account |
+| **Security** | Input validated? Authorization present? | Is this the caller's account (object-level authorization)? |
+| **Money** | Types and rounding explicit? | `BigDecimal` with a set scale and rounding mode; never `double` |
+| **Tests** | Do they test behaviour, not mock calls? | Boundary amounts, idempotent retry, rollback |
+| **Readability** | Clear in six months without the author? | Names match the bank's words |
+
+See [object-level authorization](/docs/spring/object-level-authorization) and [money with BigDecimal](/docs/java/money-with-bigdecimal).
+
+## Label severity
+
+- **Blocking:** security holes, data loss, broken invariants, missing tests for non-trivial logic.
+- **Question / suggestion:** "Have we considered…?" "Could an early return simplify this?"
+- **Nit (non-blocking):** "Nit: `maxRetryDelay` as a `Duration` makes the unit clear. Fine to merge as is."
 
 ## Gotchas
 
-- **Perfectionism that blocks progress:** As Google's code review guide emphasises, do not demand perfection—approve if the PR clearly improves the codebase.
-- **Bike-shedding formatting:** If your team argues about semicolons or import order in PRs, configure ESLint/Prettier in CI and stop commenting on it.
-- **Silent delays:** If you cannot review a PR today, leave a quick note or reassign it rather than letting it sit for 48 hours.
+- **Perfectionism.** Google's standard: favour approval once the change definitely improves code health. Don't block on taste.
+- **Arguing about formatting.** Put formatting and lint rules in CI (for Java, a formatter plugin in the build) and stop commenting on whitespace.
+- **Silent delays.** If you can't review today, say so or reassign; Google's guide sets one business day as the maximum to respond.
+- **Rubber-stamping.** "LGTM" on a 2,000-line diff you didn't read is worse than an honest "too big to review well; can we split it?"
 
-## Production checklist
+## Say it in an interview
 
-- [ ] Checked design and correctness before leaving naming or style comments.
-- [ ] Verified tests cover the main path and key edge cases.
-- [ ] Clearly marked optional suggestions as `Nit:` and did not block on taste.
-- [ ] Left at least one positive note when the author handled a tricky case cleanly.
+<Callout title="Say it in an interview (30 seconds)">
+"When I review, I check design and correctness first, then security and tests, and style last. I approve once the change clearly improves code health, as Google's guide says, and mark polish as `Nit:`. In a bank codebase I always check object-level authorization, `BigDecimal` rounding and transaction boundaries. I write comments about the code, with the reason and a suggestion, like 'this scans all accounts per transaction; a map keeps it linear'. The trade-off: deep review takes time, so I answer within a day and ask for smaller PRs rather than skim."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I look for bugs and style issues." | "Design and correctness first; style is automated or a `Nit:`." |
+| "I approve when it's perfect." | "I approve when it improves code health; perfection blocks delivery." |
+| "I say what's wrong." | "I say what's wrong, why it matters, and a way forward, about the code, not the person." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| The author pushes back on your comment? | Consider that they may be right; if not, explain with data; escalate to a tech lead only if stuck. |
+| How do you review a huge PR? | Ask to split it; if that's impossible, review design first in a short call. |
+| What do you praise? | Specific good choices, like a well-named test for a tricky boundary. It teaches as much as criticism. |
+
+## Practice: solve it, then explain it
+
+**Problem.** Review this MiniBank endpoint diff. Write three comments, each labelled blocking, question or nit.
+
+```java title="AccountController.java (excerpt)"
+@GetMapping("/accounts/{accountNo}/balance")
+public double balance(@PathVariable String accountNo) {
+    Account acc = repo.findByAccountNo(accountNo).get();
+    return acc.getBalance().doubleValue();
+}
+```
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Blocking:** "Any logged-in user can read any account's balance by changing `accountNo`. We need an ownership check (object-level authorization) and a test for another customer's account."
+2. **Blocking:** "`double` can't hold money exactly. Return the `BigDecimal` (or a `Money` DTO with currency) so clients see `10.10`, not `10.099999…`."
+3. **Question:** "`.get()` throws `NoSuchElementException` for an unknown account, which becomes a 500. Should this be a 404 via `orElseThrow(NotFoundException::new)`?"
+4. **Nit:** "`acc` → `account`."
+
+**Say it:** "Security and money correctness block; error mapping is a question; naming is a nit. The author knows what must change before merge."
+
+</details>
 
 <KeyTakeaways
   items={[
-    "Approve PRs that improve codebase health rather than demanding perfection.",
-    "Check design, edge cases, security, and tests before style nits.",
-    "Explain why a change matters and mark optional polish as Nit:.",
-    "Automate formatting and lint rules in CI so humans review logic, not whitespace.",
+    "Approve when the change improves code health, not when it's perfect.",
+    "Design, correctness and security before style.",
+    "Explain why, suggest a way forward, and label nits.",
+    "Answer within one business day.",
   ]}
 />
 
@@ -125,19 +207,35 @@ const enriched = orders.map((order) => ({
 
 <Quiz questions={[
   {
-    question: "A PR fixes a real bug cleanly with good tests, but you notice one local variable could have a slightly clearer name. What should you do?",
+    question: "A PR fixes a real bug cleanly with good tests, but one local variable could have a clearer name. What do you do?",
     options: [
-      { label: "Leave a 'Nit:' comment and approve the PR so the author can merge", description: "Do not block good improvements over minor taste.", correct: true },
-      { label: "Request changes and hold the PR for another round", description: "Blocking on minor nits slows delivery and hurts morale." },
-      { label: "Rewrite the PR yourself without telling the author", description: "Communicate suggestions rather than silently overwriting someone's branch." }
+      { label: "Leave a 'Nit:' comment and approve", description: "Don't block a clear improvement over taste.", correct: true },
+      { label: "Request changes and hold the PR", description: "Blocking on nits slows delivery and hurts morale." },
+      { label: "Rewrite it on their branch without telling them", description: "Suggest; don't silently overwrite someone's work." }
     ]
   },
   {
-    question: "Which review comment is most constructive?",
+    question: "Which review comment is most useful?",
     options: [
-      { label: "'This query runs inside a loop (N+1). Batching the IDs into WHERE id IN (...) will avoid extra DB round trips.'", description: "Focuses on the code, states the impact, and suggests a concrete fix.", correct: true },
-      { label: "'You always write slow database queries.'", description: "Attacks the person instead of the code." },
-      { label: "'Bad code.'", description: "Gives no actionable information." }
+      { label: "'This query runs inside a loop (N+1). Loading all ids with one IN query avoids the extra round trips.'", description: "About the code, states the impact, offers a fix.", correct: true },
+      { label: "'You always write slow queries.'", description: "About the person, not the code." },
+      { label: "'Bad code.'", description: "Nothing the author can act on." }
+    ]
+  },
+  {
+    question: "A MiniBank PR adds GET /accounts/{accountNo}/transactions with no ownership check. How do you label it?",
+    options: [
+      { label: "Blocking: broken object-level authorization", description: "Any customer could read any account. It is a top API risk.", correct: true },
+      { label: "Nit", description: "A data leak is never optional." },
+      { label: "Approve; security will catch it later", description: "Review is one of the cheapest places to catch it." }
+    ]
+  },
+  {
+    question: "The PR's service method throws a checked exception after a debit, with plain @Transactional. What do you flag? (error handling)",
+    options: [
+      { label: "The debit commits, because checked exceptions don't roll back by default", description: "Ask for an unchecked exception or rollbackFor.", correct: true },
+      { label: "Nothing; @Transactional rolls back on any exception", description: "Only unchecked exceptions and Error roll back by default." },
+      { label: "Only the exception name", description: "Naming is a nit next to a money bug." }
     ]
   }
 ]} />

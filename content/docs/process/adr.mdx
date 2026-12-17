@@ -1,28 +1,26 @@
 ---
 title: "Architecture Decision Records (ADRs)"
-description: Write lightweight Nygard ADRs, understand the proposed/accepted/superseded lifecycle, and review a worked ADR from this site's own hosting history.
+description: Write short Nygard ADRs (context, decision, status, consequences), follow the status lifecycle, and study a MiniBank ADR and this site's own hosting ADR.
 updated: "2026-12-17"
-verified: "2026-11-27"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: beginner
-tags: [process, adr, architecture, decisions, cloudflare-workers, vercel]
-tested_with:
-  next: "16.4.6"
-  adr_format: "nygard-2011"
+tags: [process, adr, architecture, decisions, banking, interview, vercel]
 cards:
-  - q: "What are the five core sections of a Michael Nygard ADR?"
-    a: "Title, Status, Context, Decision, and Consequences."
+  - q: "What are the five sections of a Michael Nygard ADR, in his order?"
+    a: "Title, Context, Decision, Status, and Consequences."
   - q: "Why should an accepted ADR never be edited to say something different when you change your mind?"
-    a: "ADRs are an immutable decision log; instead, write a new ADR and mark the old one 'Superseded by ADR-XXXX' so future readers see why the change happened."
-  - q: "When is an ADR worth writing for a small team?"
-    a: "When a choice is hard to reverse, affects multiple modules, or carries non-obvious trade-offs (database, auth model, hosting, build architecture)."
+    a: "The ADR log is the history of decisions. Write a new ADR and mark the old one 'Superseded by ADR-XXXX', so readers still see why the first choice was made."
+  - q: "When is an ADR worth writing?"
+    a: "When a choice is hard to reverse, affects several modules or teams, or has trade-offs that are not obvious (database, auth model, messaging, hosting)."
   - q: "This site's Workers ADR was later replaced by a move to Vercel. What happens to the old ADR?"
     a: "Its status changes to Superseded, with a pointer to the new decision. Its Context, Decision and Consequences stay as written."
 related:
   - architecture/compare-styles
-  - ci-cd/this-site-pipeline
+  - banking/change-and-release
   - process/idea-to-production
+  - ci-cd/this-site-pipeline
 sources:
   - title: "Michael Nygard: Documenting Architecture Decisions (2011)"
     url: https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions
@@ -33,42 +31,96 @@ sources:
 ---
 
 ## TL;DR
-An **ADR (Architecture Decision Record)** is a short, version-controlled markdown file capturing **Context**, **Decision**, and **Consequences** for a hard-to-reverse choice. Write one when changing your mind later would be expensive—and supersede old ADRs rather than rewriting history.
+An **ADR** is a short, numbered file in the repo that records one hard-to-reverse decision: its **Context**, **Decision**, **Status** and **Consequences**.
+When you change your mind, write a **new** ADR and mark the old one **Superseded**. Never rewrite history.
 
-## Why it exists
-Six months after shipping, nobody remembers *why* you chose static export over SSR, or Postgres over SQLite. Without ADRs, new teammates (or AI agents) either repeat rejected debates or accidentally undo a constraint that existed for a real reason.
+## Key terms
+
+| Term | Meaning (ISO form) | Source |
+|---|---|---|
+| **Architecture decision record (ADR)** | A short document that records one significant design decision with its context and consequences, so that later readers know why the system looks this way | Nygard (2011) |
+| **Architecturally significant decision** | A design choice that affects structure, non-functional qualities, dependencies, interfaces or build techniques, so that it deserves a record | Nygard (2011) |
+| **Status** | A field of an ADR that says where the decision is in its life (proposed, accepted, deprecated, superseded), so that readers know if it still applies | Nygard (2011) |
+| **Consequences** | A section of an ADR that lists every result of the decision, good, bad and neutral, so that the cost is visible | Nygard (2011) |
+| **Supersede** | An action that replaces an accepted ADR with a newer one while keeping the old file, so that the decision log stays complete | Nygard (2011); adr.github.io |
+
+Not the same as: a design doc. A design doc explains a whole feature; an ADR records one decision.
+
+## Example first: a MiniBank ADR
+
+The MiniBank team is building a new transfer feature. After a transfer commits, the customer must get an SMS. The team argues for a day: send the SMS inside the transaction, or after it? They write it down:
+
+```markdown
+# ADR-0007: Use an outbox for transfer notifications
+
+## Context
+A transfer debits, credits and writes ledger rows in one database transaction.
+The SMS partner is slow and sometimes down. If we call it inside the transaction,
+we hold locks during a network call. If we call it after commit, a crash can lose the SMS.
+
+## Decision
+We will write an outbox row in the same transaction as the transfer.
+A background relay reads the outbox and calls the SMS partner, with retries.
+
+## Status
+Accepted
+
+## Consequences
+- Good: the SMS is sent only for transfers that really committed.
+- Good: the transaction no longer waits for the partner.
+- Bad: delivery is at-least-once, so the partner call needs an idempotency key.
+- Bad: one more table and one more job to monitor.
+```
+
+Six months later a new developer asks "why not just call the SMS API?". The answer is one link. In a bank, the change approval board can also read the ADR when the release comes to it (see [change and release in a bank](/docs/banking/change-and-release)).
 
 ## 1. The Nygard ADR format
-Michael Nygard's 2011 format fits in 20–40 lines of Markdown:
 
-- **Title:** Short noun phrase (`ADR-0002: Deploy with OpenNext on Cloudflare Workers`).
-- **Status:** `Proposed` → `Accepted` → `Deprecated` or `Superseded by ADR-XXXX`.
-- **Context:** The forces at play (requirements, constraints, cost, team skills) in neutral prose.
-- **Decision:** Active voice ("We will...").
-- **Consequences:** All outcomes—good, bad, and neutral—including what becomes harder.
+Michael Nygard's 2011 post lists five parts, in this order:
+
+| Part | What goes in it |
+|---|---|
+| **Title** | A short noun phrase with a number: `ADR-0007: Use an outbox for transfer notifications` |
+| **Context** | The forces at play (requirements, constraints, cost, skills), written neutrally |
+| **Decision** | Our response, in active voice: "We will…" |
+| **Status** | Proposed, accepted, deprecated, or superseded (with a link to the new ADR) |
+| **Consequences** | Every result: good, bad and neutral, including what becomes harder |
+
+Nygard's rules: keep it to one or two pages, store it in the repo next to the code (his example path is `doc/arch/adr-NNN.md`), and number ADRs in sequence. Numbers are never reused.
 
 ## 2. Status lifecycle
 
-```
-Proposed ──▶ Accepted ──▶ Superseded by ADR-XXXX
-    │                         ▲
-    └──▶ Rejected             └── (or Deprecated)
-```
+<Diagram
+  id="adr-status-lifecycle"
+  ariaLabel="An ADR starts as Proposed, then becomes Accepted or Rejected. An Accepted ADR can later be Superseded or Deprecated."
+  caption="An accepted ADR is never edited; it moves to Superseded or Deprecated."
+  nodes={[
+    { id: 'proposed', label: 'Proposed', subtitle: 'Open in a PR', icon: 'user', category: 'client', rank: 0, order: 0 },
+    { id: 'accepted', label: 'Accepted', subtitle: 'Merged, in force', icon: 'service', category: 'service', rank: 1, order: 0 },
+    { id: 'rejected', label: 'Rejected', subtitle: 'Kept for history', icon: 'interface', category: 'abstraction', rank: 1, order: 1 },
+    { id: 'superseded', label: 'Superseded', subtitle: 'Link to new ADR', icon: 'db', category: 'data', rank: 2, order: 0 },
+    { id: 'deprecated', label: 'Deprecated', subtitle: 'No longer applies', icon: 'db', category: 'data', rank: 2, order: 1 },
+  ]}
+  edges={[
+    { from: 'proposed', to: 'accepted', kind: 'request', label: 'agreed' },
+    { from: 'proposed', to: 'rejected', kind: 'request', label: 'refused' },
+    { from: 'accepted', to: 'superseded', kind: 'request', label: 'replaced' },
+    { from: 'accepted', to: 'deprecated', kind: 'request', label: 'retired' },
+  ]}
+/>
 
-1. **Proposed:** Open in a PR for review; team can still push back.
-2. **Accepted:** Merged to `main`. Treat as immutable—do not silently rewrite its decision later.
-3. **Superseded:** When circumstances change, add a new ADR explaining the new context and update the old ADR's status line to `Superseded by ADR-XXXX`.
+1. **Proposed:** open in a PR for review; the team can still push back.
+2. **Accepted:** merged to `main`. Treat it as fixed; do not rewrite its decision later.
+3. **Superseded:** a new ADR explains the new context, and the old ADR's status becomes `Superseded by ADR-XXXX`.
 
-## 3. Worked example: Next.js static export vs OpenNext on Workers
+"Rejected" is not in Nygard's post, but many teams keep rejected proposals so the same debate does not start again.
+
+## 3. Second example: this site's own hosting ADR
 
 This example summarizes a real past decision in this repository (`docs/deploy/CLOUDFLARE-WORKERS-PLAN.md` superseding `PLAN.md` §2). It was itself superseded later, which shows the whole lifecycle:
 
 ```markdown
 # ADR-0002: Deploy to Cloudflare Workers with OpenNext instead of Pages static export
-
-## Status
-Accepted (2026-11-26) — supersedes PLAN.md §2 (Cloudflare Pages `out/` export)
-Superseded (2026-12-16) — the site moved to Vercel's Git integration
 
 ## Context
 Mengty Learns started with `output: 'export'` on Next.js 16 + Fumadocs to deploy a pure
@@ -83,6 +135,10 @@ Cloudflare Workers, while keeping every route statically prerendered (`generateS
 and `dynamic = 'force-static'`) and configuring `staticAssetsIncrementalCache` with
 `enableCacheInterception: true` and `images.unoptimized: true`.
 
+## Status
+Accepted (2026-11-26) — supersedes PLAN.md §2 (Cloudflare Pages `out/` export)
+Superseded (2026-12-16) — the site moved to Vercel's Git integration
+
 ## Consequences
 - Good: Zero storage cost ($0—no R2, KV, or D1 needed while all routes remain static).
 - Good: Room to adopt ISR or middleware later without switching hosts.
@@ -95,7 +151,7 @@ and `dynamic = 'force-static'`) and configuring `staticAssetsIncrementalCache` w
 
 ## Minimum viable version (1–3 person team + AI agents)
 - Store ADRs in `docs/adr/0001-short-title.md` (or a Decisions table in `PLAN.md` for tiny projects).
-- Aim for **15 minutes** to write, **≤ 1 page** long.
+- Aim for **15 minutes** to write, **one page** long.
 - Include ADRs in your AI agent context (`AGENTS.md` or `docs/adr/`) so agents don't propose architectures you already ruled out.
 
 ## When it's overkill
@@ -103,15 +159,49 @@ and `dynamic = 'force-static'`) and configuring `staticAssetsIncrementalCache` w
 - Creating a formal Architecture Review Board that meets once a month and blocks PRs waiting for ADR sign-off.
 
 ## Gotchas
-- **Hiding negative consequences:** An ADR that only lists pros is marketing, not engineering. Always record the trade-offs and operational cost.
-- **Editing accepted ADRs in place:** Changing "We chose A" to "We chose B" erases the history of why A was chosen and why it stopped working. Always supersede.
-- **Writing ADRs after everyone forgot:** Draft the ADR in the same PR (or design step) where the decision is made.
+- **Hiding negative consequences:** an ADR that only lists pros is marketing, not engineering. Always record the costs.
+- **Editing accepted ADRs in place:** changing "We chose A" to "We chose B" erases why A was chosen. Always supersede.
+- **Writing ADRs after everyone forgot:** draft the ADR in the same PR (or design step) where the decision is made.
 
-## Production checklist
-- [ ] Hard-to-reverse decisions (hosting, auth, database, public API shape) have a numbered ADR.
-- [ ] Every ADR lists **Consequences** honestly, including downsides and operational limits.
-- [ ] Superseded ADRs link forward to the new ADR number.
-- [ ] The ADR lives in Git right next to the code, not in a private chat thread.
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"An ADR is a one-page record of one significant decision: context, decision, status and consequences, as Michael Nygard described in 2011. It exists because six months later nobody remembers why, and people either repeat the debate or undo a real constraint. In MiniBank we wrote ADR-0007 to choose an outbox for transfer SMS, and we listed the cost: at-least-once delivery, so the partner call needs an idempotency key. The trade-off is writing time, so I only write ADRs for choices that are hard to reverse, not for naming or small refactors."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "It's documentation of the architecture." | "It records one decision and why, not the whole architecture. Design docs and diagrams are separate." |
+| "We update the ADR when we change our mind." | "Accepted ADRs are not edited. A new ADR supersedes the old one, so the log stays honest." |
+| "We write the pros of the choice." | "Consequences include the costs: new failure modes, extra ops work, what becomes harder." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Where do you keep ADRs? | In the repo, next to the code, reviewed in a PR like code. |
+| Who approves an ADR? | The team or the tech lead who is accountable for architecture; in a bank, risk or security may be consulted. |
+| ADR vs RFC? | An RFC asks for comments on a proposal; an ADR records the decision that came out of it. |
+| How do you stop ADR overload? | Only for hard-to-reverse or cross-team choices; small choices live in the PR description. |
+
+## Practice: solve it, then explain it
+
+**Problem.** The MiniBank team accepted ADR-0004: "Call the core banking system synchronously for every balance check." Now the core system is slow at month end, and the team decides to cache balances for 5 seconds. A developer opens ADR-0004 and changes the decision text to "We cache balances."
+
+1. What is wrong with this edit?
+2. What should the team do instead?
+3. Name one consequence the new ADR must list.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. It rewrites history. Readers lose why the synchronous call was chosen, and the review trail no longer matches the text.
+2. Write ADR-0012 "Cache balances for 5 seconds", with the month-end slowness as its context. Change ADR-0004's status to "Superseded by ADR-0012". Do not touch its other sections.
+3. A shown balance can be up to 5 seconds old. So the transfer itself must still check the real balance under a lock; the cache is for display only.
+
+**Say it:** "I would not edit the accepted ADR. I would write a new one with the new context, mark the old one superseded, and list the honest cost: a cached balance can be stale, so the transfer path must still read the real balance."
+
+</details>
 
 ## Check yourself
 
@@ -119,17 +209,25 @@ and `dynamic = 'force-static'`) and configuring `staticAssetsIncrementalCache` w
   {
     question: "You accepted ADR-0001 (Use static export) six months ago, and today you decide to switch to OpenNext on Workers. What should you do with ADR-0001?",
     options: [
-      { label: "Write ADR-0002 for OpenNext and update ADR-0001's status to 'Superseded by ADR-0002'", description: "Keeping the historical record intact explains both why static export was chosen first and why it changed.", correct: true },
-      { label: "Delete ADR-0001 so the repo stays clean", description: "Deleting ADRs destroys the historical rationale." },
+      { label: "Write ADR-0002 for OpenNext and update ADR-0001's status to 'Superseded by ADR-0002'", description: "Keeping the record intact explains both why static export was chosen first and why it changed.", correct: true },
+      { label: "Delete ADR-0001 so the repo stays clean", description: "Deleting ADRs destroys the reasons. Nygard also says numbers are never reused." },
       { label: "Edit ADR-0001's Decision section to say OpenNext", description: "Rewriting an accepted ADR makes the history misleading." }
     ]
   },
   {
-    question: "Which of these changes warrants an ADR for a 2-person team?",
+    question: "Which of these MiniBank changes needs an ADR?",
     options: [
-      { label: "Switching from session cookies to stateless JWTs with refresh rotation", description: "Auth token architecture is hard to reverse and affects security, APIs, and clients.", correct: true },
-      { label: "Renaming a local helper function inside one component", description: "Trivial, easily reversible refactors do not need an ADR." },
-      { label: "Fixing a typo in a documentation page", description: "No architectural trade-off is involved." }
+      { label: "Switching transfer notifications from a direct SMS call to an outbox and relay", description: "It changes failure modes and delivery guarantees, and is hard to reverse.", correct: true },
+      { label: "Renaming a private helper inside TransferService", description: "Trivial and easy to reverse; the PR description is enough." },
+      { label: "Fixing a typo in an error message", description: "No architectural trade-off is involved." }
+    ]
+  },
+  {
+    question: "An ADR for 'use REQUIRES_NEW for the audit log' lists only benefits. Which consequence is missing?",
+    options: [
+      { label: "Each call needs a second database connection, which can exhaust the pool under load", description: "That is the known cost of REQUIRES_NEW (see the @Transactional lesson). Consequences must include costs.", correct: true },
+      { label: "The audit row is rolled back with the transfer", description: "REQUIRES_NEW commits on its own, so the audit row survives a rollback." },
+      { label: "There is no cost, so nothing is missing", description: "Every significant decision has a cost; an ADR without one is incomplete." }
     ]
   }
 ]} />

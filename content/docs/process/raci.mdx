@@ -1,14 +1,12 @@
 ---
 title: "RACI Matrix for Small Teams and AI Agents"
-description: Clear R/A/C/I definitions, the one-Accountable rule, a worked RACI table for Mengty Learns (owner, lead agent, worker agents, CI), and common pitfalls.
-updated: "2026-11-27"
+description: R/A/C/I definitions, the one-Accountable rule, a RACI for a MiniBank release through a change board, this site's own RACI, and common mistakes.
+updated: "2026-12-17"
 verified: "2026-11-27"
 kind: cheatsheet
 type: reference
 level: beginner
-tags: [process, raci, ownership, delegation, ai-agents]
-tested_with:
-  repo_workflow: "mengtylearns-wave-v1"
+tags: [process, raci, ownership, delegation, ai-agents, banking, interview]
 cards:
   - q: "In a RACI matrix, what is the difference between Responsible (R) and Accountable (A)?"
     a: "Responsible (R) does the work; Accountable (A) is the single person who owns the final decision and signs off on the outcome."
@@ -18,21 +16,51 @@ cards:
     a: "The Owner (never worker agents), because credential boundaries and production pushes require human authorization."
   - q: "What happens when too many people are marked Consulted (C) on routine tasks?"
     a: "Decision gridlock: every small PR waits for synchronous opinions from people who only needed an Informed (I) summary after merge."
+  - q: "In a bank release, why is the change approval board usually A for 'approve the production change' but not for 'build the feature'?"
+    a: "The board owns the decision to change production at a given time; the delivery team owns building and testing the feature."
 related:
-  - process/idea-to-production
+  - banking/change-and-release
+  - banking/maker-checker
   - process/dor-dod-quality-gates
   - process/code-review
 sources:
   - title: "Atlassian Team Playbook: RACI Chart"
     url: https://www.atlassian.com/team-playbook/plays/raci
-  - title: "PMI: Responsibility Assignment Matrix (RAM / RACI)"
-    url: https://www.pmi.org/
   - title: "key-learning: Roles, RACI, and Decision Rights (author's notes)"
     url: https://github.com/limme-learning/key-learning/blob/main/technical-management-playbook/03-roles-raci-and-decision-rights.md
 ---
 
 ## TL;DR
-**RACI** maps every task to four roles: **R**esponsible (does the work), **A**ccountable (single final owner), **C**onsulted (two-way input before done), and **I**nformed (one-way update after done). Keep **exactly one `A` per row**—especially when humans, AI agents, and CI share a repo.
+**RACI** maps every task to four roles: **R**esponsible (does the work), **A**ccountable (single final owner), **C**onsulted (asked before), **I**nformed (told after).
+Keep **exactly one `A` per row**, whether the actors are people, AI agents, CI, or a change board.
+
+## Key terms
+
+| Term | Meaning (ISO form) | Source |
+|---|---|---|
+| **Responsibility assignment matrix (RAM)** | A table that maps tasks to the people or roles who take part in them, so that ownership is clear before work starts | PMBOK Guide (PMI) |
+| **RACI chart** | A kind of RAM that marks each role as Responsible, Accountable, Consulted or Informed, so that each task has one owner and clear communication | PMBOK Guide; Atlassian Team Playbook |
+| **Accountable (A)** | A role that makes the final decision and answers for the result, so that exactly one person owns each outcome | Atlassian Team Playbook |
+| **Responsible (R)** | A role that does the work for a task, so that someone is actually doing it | Atlassian Team Playbook |
+| **Consulted (C) / Informed (I)** | Roles that give input before a decision (two-way) or receive news after it (one-way), so that the right people are involved without slowing the work | Atlassian Team Playbook |
+
+The PMBOK Guide describes the RACI chart as one kind of responsibility assignment matrix.
+
+Not the same as: an **org chart**. An org chart shows who reports to whom; a RACI shows who does what on one piece of work.
+
+## Example first: MiniBank releases a transfer feature
+
+MiniBank's team wants to release a new transfer limit feature. In a bank, a production change also needs approval from a change approval board (CAB). Who owns what?
+
+| Task | Product Owner | Dev team (lead + devs) | Risk / Compliance | CAB | Ops |
+|---|---|---|---|---|---|
+| **Feature scope & limits** | **A** | C | C | — | — |
+| **Design & ADR** | C | **A / R** (lead A) | C | — | C |
+| **Build & test** | I | **A / R** (lead A) | — | — | — |
+| **Approve production change** | C | R | C | **A** | C |
+| **Deploy & rollback** | I | C | — | I | **A / R** |
+
+Read one row: for "Approve production change" the CAB decides (A). The dev team's lead prepares the change request and rollback plan (R). Risk and Ops give input (C). Each row has exactly one A. For how a bank change moves to production, see [change and release in a bank](/docs/banking/change-and-release).
 
 ## Definitions
 
@@ -43,7 +71,7 @@ sources:
 | **C** | **Consulted** | Subject-matter input *before* the work is finalized | Two-way (PR comment, review) |
 | **I** | **Informed** | Kept up to date *after* a decision or merge | One-way (changelog, report) |
 
-## Worked RACI: Mengty Learns (Owner / Lead / Workers / CI)
+## Second example: Mengty Learns (Owner / Lead / Workers / CI)
 
 This repository splits work across four actors: the **Owner** (human), **Lead Agent** (orchestrator/reviewer), **Worker Agents** (isolated worktrees), and **CI** (`.github/workflows/ci.yml`, `labs.yml`, `quality.yml`).
 
@@ -59,23 +87,23 @@ This repository splits work across four actors: the **Owner** (human), **Lead Ag
 
 Notice two boundaries:
 - **Worker Agents never push or merge:** they are `R` in their worktree and log out-of-scope code needs in `BLOCKERS.md` (`C`).
-- **CI is `R` for repeatable verification, never `A`:** a passing CI run does not replace human/lead accountability for content accuracy.
+- **CI is `R` for repeatable verification, never `A`:** a passing CI run does not replace human accountability for content accuracy.
 
 ## Common mistakes
-1. **Two `A`s on one row:** "Shared accountability" means neither person feels responsible when something breaks. Pick one `A`.
-2. **Zero `A`s or zero `R`s:** A row with only `C` and `I` never gets done; a row with `A` and no `R` means the owner is doing all the work without knowing it.
-3. **Using person names instead of roles:** Naming "Alice" instead of "Team Lead" causes matrix rot every time someone rotates or goes on leave.
-4. **Overusing `C`:** Marking 5 people as `C` turns every 20-line PR into a committee. Downgrade non-essential reviewers to `I`.
+1. **Two `A`s on one row:** "shared accountability" means nobody feels responsible when something breaks. Pick one `A`.
+2. **Zero `A`s or zero `R`s:** a row with only `C` and `I` never gets done; a row with `A` and no `R` means the owner does all the work without knowing it.
+3. **Using person names instead of roles:** naming "Alice" instead of "Team Lead" makes the matrix rot whenever someone leaves.
+4. **Overusing `C`:** marking 5 people as `C` turns every 20-line PR into a committee. Move non-essential reviewers to `I`.
 
 ## Decision rights by domain
-Pair your RACI with a quick **decision-rights** table so people know who makes the call without a meeting:
+Pair your RACI with a short **decision-rights** table, so people know who makes the call without a meeting:
 
 | Decision type | Accountable role | Consulted roles |
 |---|---|---|
 | **Product priority & customer value** | PO / Business Owner | PM, Team Lead |
 | **Technical architecture & ADRs** | Team Lead / Architect | Developers, Ops, Security |
 | **Local implementation detail** | Responsible Developer | Peers via PR review |
-| **Production release & rollback** | Release Owner / Team Lead | Ops, QA, PM |
+| **Production release & rollback** | Release Owner / Team Lead (in a bank: the CAB approves the change) | Ops, QA, PM |
 | **Active incident response** | Incident Commander (IC) | Ops, Developers, Comms |
 
 ## Minimum viable version (1–3 person team + AI agents)
@@ -88,18 +116,52 @@ You do not need a spreadsheet for every ticket. Write a **6-row RACI table once*
 6. Production secrets & deploy
 
 ## When it's overkill
-- A **solo project with no agents or collaborators**—you are `A` and `R` for everything.
+- A **solo project with no agents or collaborators**: you are `A` and `R` for everything.
 - Creating a new 20-column RACI chart for every sprint or minor bug fix.
 
 ## Gotchas
-- **Delegating `A` to an AI agent or CI bot:** Automated tools can be `R` (drafting code, running checks), but a human or designated lead must remain `A` for security, production deploys, and factual accuracy.
-- **Hidden `C` dependencies:** If a worker needs `lib/home-data.ts` updated before a feature works, mark that dependency explicitly (`BLOCKERS.md`) instead of letting the PR sit stalled.
+- **Delegating `A` to an AI agent or CI bot:** tools can be `R` (drafting code, running checks), but a human must stay `A` for security, production deploys and factual accuracy.
+- **Confusing RACI with maker-checker:** RACI says who decides; [maker-checker](/docs/banking/maker-checker) is a control where a second person must approve a sensitive action. A bank often needs both.
+- **Hidden `C` dependencies:** if a worker needs `lib/home-data.ts` updated before a feature works, write it down (`BLOCKERS.md`) instead of letting the PR stall.
 
-## Production checklist
-- [ ] Every row in the team RACI has **exactly one `A`** and **at least one `R`**.
-- [ ] Production secrets, billing, and force-pushes are locked to the human `A`.
-- [ ] `C` is reserved for people whose input can actually change the outcome before merge.
-- [ ] `I` updates happen asynchronously (PR summaries, changelogs), not in extra meetings.
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"RACI is a responsibility matrix that marks, for each task, who is Responsible, who is Accountable, who is Consulted and who is Informed. It exists to stop 'I thought you were doing it' and two people both deciding. When MiniBank released a transfer feature, the tech lead was R for the change request, the change board was A for approving the production change, and risk and ops were C. The rule is exactly one A per row; the trade-off is upkeep, so I keep it to a few rows and use roles, not names."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "R and A are the same thing." | "R does the work; A owns the result and signs off. One person can be both, but each row has only one A." |
+| "We list everyone as C to be safe." | "Too many C's slow every decision. I make most stakeholders I and keep C for people who can change the outcome." |
+| "CI is accountable for quality." | "Tools can be R. A human stays A, because a green build is not proof the change is right." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| Can one person be both A and R? | Yes, common in small teams; the rule is one A per row, not "A must not work". |
+| What do you do when two people both claim A? | Escalate once to whoever owns the domain, then write the decision into the matrix. |
+| How does RACI relate to a CAB? | The CAB is often A for approving production changes; the team stays R for building and rollback plans. |
+
+## Practice: solve it, then explain it
+
+**Problem.** In MiniBank, a release went out with a wrong fee rule. In the postmortem, the Product Owner says "the tech lead approved it", the tech lead says "the CAB approved it", and the CAB says "we only check risk and timing, not fee rules". The RACI row for "fee rule correctness" shows: PO = A, Tech Lead = A, CAB = C.
+
+1. What is wrong with that row?
+2. Fix the row (PO, Tech Lead, Developer, Risk, CAB).
+3. What control would also catch a wrong fee rule?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Two A's. Nobody fully owned the outcome, so everyone pointed at someone else. The CAB was also listed for something it does not check.
+2. PO = **A** (business rule is correct), Developer = R (implements and tests it), Tech Lead = C (design and review), Risk = C (fee policy), CAB = I (sees it in the change request).
+3. A test with the PO's examples as acceptance criteria, plus [maker-checker](/docs/banking/maker-checker) for changing fee settings in production.
+
+**Say it:** "The row had two accountable people, so nobody owned fee correctness. I'd make the Product Owner the single A, the developer R, risk and the lead C, and inform the CAB. Then I'd back the rule with acceptance tests, because a RACI shows ownership but does not catch bugs."
+
+</details>
 
 ## Check yourself
 
@@ -107,22 +169,37 @@ You do not need a spreadsheet for every ticket. Write a **6-row RACI table once*
   {
     question: "A deployment task lists both the Lead Developer and the Platform Engineer as Accountable (A). What is the RACI bug?",
     options: [
-      { label: "A task must have exactly one Accountable (A) owner to avoid split authority", description: "One person can be R and another R, but only one person can hold final A sign-off.", correct: true },
-      { label: "RACI forbids having more than one Responsible (R) person", description: "Multiple people can share R (doing the work), though keeping it small is better." },
+      { label: "A task must have exactly one Accountable (A) owner to avoid split authority", description: "Several people can be R, but only one person holds final A sign-off.", correct: true },
+      { label: "RACI forbids having more than one Responsible (R) person", description: "Several people can share R (doing the work), though keeping it small is better." },
       { label: "Platform Engineers can only be Informed (I)", description: "Any role can be R, A, C, or I depending on the task." }
     ]
   },
   {
     question: "In Mengty Learns' workflow, why does a Worker Agent write needed lib/home-data.ts changes in BLOCKERS.md instead of editing lib/ directly?",
     options: [
-      { label: "The Worker is Consulted (C) on shared code, while the Lead/Owner holds A/R for shared app code", description: "Clear RACI boundaries prevent parallel wave workers from conflicting on shared files.", correct: true },
+      { label: "The Worker is Consulted (C) on shared code, while the Lead/Owner holds A/R for shared app code", description: "Clear RACI boundaries stop parallel workers from conflicting on shared files.", correct: true },
       { label: "Because TypeScript files cannot be edited in git worktrees", description: "Worktrees can edit any file; the restriction is a deliberate process boundary." },
-      { label: "Because CI automatically edits lib/home-data.ts", description: "CI only verifies builds and tests; it does not author application code." }
+      { label: "Because CI automatically edits lib/home-data.ts", description: "CI only verifies builds and tests; it does not write application code." }
+    ]
+  },
+  {
+    question: "In a MiniBank release, who is usually Accountable for approving the production change window?",
+    options: [
+      { label: "The change approval board (CAB)", description: "The CAB owns the decision to change production; the team prepares the change request and rollback plan as R.", correct: true },
+      { label: "The developer who wrote the code", description: "The developer is R for building and testing, not A for approving production changes." },
+      { label: "The CI pipeline, because it ran the tests", description: "CI can be R for checks; a tool is never A." }
+    ]
+  },
+  {
+    question: "A postmortem action says 'Team to improve fee testing'. Using RACI and incident practice, what is wrong?",
+    options: [
+      { label: "It has no single owner; it needs one named role (A/R), a deliverable and a due date", description: "Shared ownership of an action usually means nobody does it.", correct: true },
+      { label: "Nothing; 'team' is the right owner for quality", description: "A team cannot be a single Accountable owner." },
+      { label: "Fee testing belongs to the CAB", description: "The CAB approves changes; it does not own test design." }
     ]
   }
 ]} />
 
 ## Sources
 - [Atlassian Team Playbook: RACI Chart](https://www.atlassian.com/team-playbook/plays/raci)
-- [Project Management Institute (PMI)](https://www.pmi.org/)
 - [key-learning: Roles, RACI, and Decision Rights (author's notes)](https://github.com/limme-learning/key-learning/blob/main/technical-management-playbook/03-roles-raci-and-decision-rights.md)

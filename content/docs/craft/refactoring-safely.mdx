@@ -1,46 +1,193 @@
 ---
 title: "Refactoring Safely"
-description: Improve code structure in small, reversible steps backed by tests—without mixing behaviour changes into the same commit.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Change structure, not behaviour. Pin behaviour with characterization tests, use seams, take small green steps and commit refactors on their own.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: intermediate
-tags: [craft, refactoring, testing, maintainability]
+tags: [craft, refactoring, testing, legacy-code, java]
 tested_with:
-  typescript: "5.x"
-  vitest: "5.x"
+  java: "25 (javac, compile only)"
+  junit: "Jupiter, from spring-boot-starter-test 4.2.0 (compile only)"
 cards:
-  - q: "What defines refactoring according to Martin Fowler?"
-    a: "Changing the internal structure of software to make it easier to understand and cheaper to modify without changing its observable behaviour."
-  - q: "Why should you separate refactoring commits from feature or bug-fix commits?"
-    a: "Mixing them makes diffs hard to review and makes git bisect or revert unsafe when a bug appears."
-  - q: "What should you do before refactoring code that has no tests?"
-    a: "Write a characterization test that locks down the current observable behaviour first, then refactor in small green steps."
-  - q: "What is the 'Strangler Fig' approach for replacing a large legacy module?"
-    a: "Build the new implementation beside the old one, route callers gradually behind a flag or interface, and delete the old code last."
+  - q: "How does Martin Fowler define a refactoring?"
+    a: "A change to the internal structure of software that makes it easier to understand and cheaper to modify, without changing its observable behaviour."
+  - q: "What is a characterization test?"
+    a: "A test that records what the code does today, quirks included, so you notice if a refactor changes it."
+  - q: "What is a seam (Feathers)?"
+    a: "A place where you can alter behaviour in your program without editing in that place, for example an interface a test can replace with a fake."
+  - q: "Why keep refactoring commits separate from feature commits?"
+    a: "A reviewer can check that nothing changed, and revert or git bisect stay clean when a bug appears."
+  - q: "What is the Strangler Fig approach?"
+    a: "Build the new code beside the old, move callers over a little at a time, and delete the old code last."
 related:
   - craft/functions-and-modules
-  - craft/naming-things
+  - craft/reading-unfamiliar-code
+  - java/unit-testing-junit
   - process/testing-strategy
 sources:
-  - title: "Refactoring: Improving the Design of Existing Code (Martin Fowler, 2nd ed.)"
+  - title: "Refactoring (Martin Fowler, 2nd ed.) and the online catalog"
     url: https://refactoring.com/
+  - title: "Refactoring catalog: Extract Function"
+    url: https://refactoring.com/catalog/extractFunction.html
+  - title: "Martin Fowler: Legacy Seam (quotes Feathers' definition)"
+    url: https://martinfowler.com/bliki/LegacySeam.html
+  - title: "Martin Fowler: Strangler Fig Application"
+    url: https://martinfowler.com/bliki/StranglerFigApplication.html
   - title: "Google Engineering Practices: Small CLs"
     url: https://google.github.io/eng-practices/review/developer/small-cls.html
 ---
 
 ## TL;DR
 
-Refactoring changes structure without changing behaviour. Lock down current behaviour with tests first, make small edits that keep tests green, and keep refactoring in its own commit separate from new features.
+Refactoring changes structure, never behaviour. No tests? Write **characterization tests** first.
+Take one small step at a time and run the tests after each.
+Commit refactors apart from features, so a reviewer can see nothing changed.
 
 <YouWillLearn
   items={[
-    "Use characterization tests before touching untested legacy code",
-    "Apply small, reversible refactors instead of big-bang rewrites",
-    "Separate structural commits from behaviour-changing commits",
+    "Pin current behaviour with characterization tests before touching legacy code",
+    "Use a seam to get untested code under test",
+    "Keep structural commits separate from behaviour changes",
   ]}
 />
+
+## Key terms
+
+| Term | Meaning, in plain words | Source |
+|---|---|---|
+| **Refactoring** | A change to the internal structure of software that makes it easier to understand and cheaper to modify, without changing its observable behaviour | Fowler, *Refactoring* |
+| **Characterization test** | A test that records the code's current behaviour, quirks included, so a structural change that alters it fails | Feathers, *Working Effectively with Legacy Code* |
+| **Seam** | A place where you can alter behaviour in your program without editing in that place | Feathers, quoted in Fowler's *Legacy Seam* |
+| **Strangler fig** | A migration that grows new code beside the old and moves callers over until the old can be deleted | Fowler bliki |
+
+Not the same as: a **rewrite**, which replaces the code and usually its behaviour too, all at once.
+
+## Before and after: extract the fee rule
+
+MiniBank's fee code mixes a database read, the fee rule and a save. You must add a new fee tier, but first you want the rule on its own.
+
+**Step 1: pin today's behaviour.** `TransferLog` is an interface, so it is a **seam**: the test passes a fake and never touches a database. The test asserts what the code does *now*, including the boundary at exactly 1000.
+
+```java
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.math.BigDecimal;
+import org.junit.jupiter.api.Test;
+
+class TransferFeesCharacterizationTest {
+    static class FakeLog implements TransferLog {
+        boolean isPremium;
+        BigDecimal savedFee;
+
+        @Override
+        public boolean isPremium(String accountNo) {
+            return isPremium;
+        }
+
+        @Override
+        public void save(String accountNo, BigDecimal amount, BigDecimal fee) {
+            savedFee = fee;
+        }
+    }
+
+    @Test
+    void pinsTodaysFees() {
+        FakeLog log = new FakeLog();
+        TransferFees fees = new TransferFees(log);
+
+        assertThat(fees.charge("001", new BigDecimal("1000"))).isEqualByComparingTo("0.50");
+        assertThat(fees.charge("001", new BigDecimal("2500"))).isEqualByComparingTo("2.50");
+        assertThat(log.savedFee).isEqualByComparingTo("2.50");
+
+        log.isPremium = true;
+        assertThat(fees.charge("001", new BigDecimal("2500"))).isEqualByComparingTo("0");
+    }
+}
+```
+
+**Step 2: the code before.** The test above runs green against it.
+
+```java
+// ❌ the fee rule is trapped between a read and a save
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+
+interface TransferLog {
+    boolean isPremium(String accountNo);
+
+    void save(String accountNo, BigDecimal amount, BigDecimal fee);
+}
+
+class TransferFees {
+    private final TransferLog log;
+
+    TransferFees(TransferLog log) {
+        this.log = log;
+    }
+
+    BigDecimal charge(String accountNo, BigDecimal amount) {
+        BigDecimal f;
+        if (log.isPremium(accountNo)) {
+            f = BigDecimal.ZERO;
+        } else if (amount.compareTo(new BigDecimal("1000")) > 0) {
+            f = amount.multiply(new BigDecimal("0.001")).setScale(2, RoundingMode.HALF_UP);
+        } else {
+            f = new BigDecimal("0.50");
+        }
+        log.save(accountNo, amount, f);
+        return f;
+    }
+}
+```
+
+**Step 3: Extract Function**, run the test, commit. `charge` keeps the same signature, so the same test must still pass. Only now do you add the new tier, in a **separate** commit with its own test.
+
+```java
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+
+interface TransferLog {
+    boolean isPremium(String accountNo);
+
+    void save(String accountNo, BigDecimal amount, BigDecimal fee);
+}
+
+final class FeeSchedule {
+    private static final BigDecimal LARGE_TRANSFER = new BigDecimal("1000");
+    private static final BigDecimal LARGE_RATE = new BigDecimal("0.001");
+    private static final BigDecimal FLAT_FEE = new BigDecimal("0.50");
+
+    private FeeSchedule() {}
+
+    static BigDecimal feeFor(BigDecimal amount, boolean isPremium) {
+        if (isPremium) {
+            return BigDecimal.ZERO;
+        }
+        if (amount.compareTo(LARGE_TRANSFER) <= 0) {
+            return FLAT_FEE;
+        }
+        return amount.multiply(LARGE_RATE).setScale(2, RoundingMode.HALF_UP);
+    }
+}
+
+class TransferFees {
+    private final TransferLog log;
+
+    TransferFees(TransferLog log) {
+        this.log = log;
+    }
+
+    BigDecimal charge(String accountNo, BigDecimal amount) {
+        BigDecimal fee = FeeSchedule.feeFor(amount, log.isPremium(accountNo));
+        log.save(accountNo, amount, fee);
+        return fee;
+    }
+}
+```
+
+`FeeSchedule` has no I/O, so the new tier gets fast, plain unit tests.
 
 <OnePicture
   id="refactoring-loop-overview"
@@ -60,72 +207,63 @@ Refactoring changes structure without changing behaviour. Lock down current beha
   ]}
 />
 
-## Why it matters
-
-Big rewrites stall feature delivery and introduce subtle regressions because ten assumptions change at once. Small, test-backed refactors let you improve design every week with low risk.
-
-## Before and after: extract pure calculation
-
-Suppose you need to add a loyalty discount to an order handler that currently mixes database reads, tax math, and logging. First, extract the pure math without changing any output.
-
-```typescript
-// Before: pricing math is trapped inside async I/O
-async function submitOrder(orderId: string, db: DbClient): Promise<number> {
-  const order = await db.orders.findById(orderId);
-  const raw = order.items.reduce((s, i) => s + i.priceCents * i.qty, 0);
-  const discounted = order.coupon === 'SAVE10' ? Math.round(raw * 0.9) : raw;
-  const total = Math.round(discounted * 1.08);
-  await db.orders.markSubmitted(orderId, total);
-  return total;
-}
-```
-
-```typescript
-// After: pure calculation extracted and unit-tested; behaviour is identical
-export function calculateOrderTotalCents(
-  items: ReadonlyArray<{ priceCents: number; qty: number }>,
-  coupon: string | null,
-): number {
-  const subtotal = items.reduce((sum, item) => sum + item.priceCents * item.qty, 0);
-  const afterCoupon = coupon === 'SAVE10' ? Math.round(subtotal * 0.9) : subtotal;
-  return Math.round(afterCoupon * 1.08);
-}
-
-async function submitOrder(orderId: string, db: DbClient): Promise<number> {
-  const order = await db.orders.findById(orderId);
-  const total = calculateOrderTotalCents(order.items, order.coupon);
-  await db.orders.markSubmitted(orderId, total);
-  return total;
-}
-```
-
 ## Five rules for safe refactoring
 
-1. **Start on green:** Never start refactoring while tests are failing.
-2. **Write a characterization test first:** If tests are missing, capture the current inputs and outputs (including quirks) before editing.
-3. **One refactor per step:** Rename a symbol, extract a helper, or move a file—run the suite after each step.
-4. **Separate structural and feature commits:** Reviewers can verify a pure refactor quickly when no business logic changed in the same PR.
-5. **Know when to revert:** If a small edit breaks three unrelated tests, `git checkout` the file and take a smaller step instead of patching forward.
+1. **Start on green.** Never refactor while tests fail.
+2. **Characterize first.** No tests? Pin current inputs and outputs, quirks included. Fix quirks later, on purpose.
+3. **One refactoring per step.** Rename, extract or move, then run the tests. Use the IDE's automated refactorings; they are safer than hand edits.
+4. **Separate commits.** `refactor(fees): extract FeeSchedule` and `feat(fees): add premium-plus tier` are two commits.
+5. **Revert, don't patch forward.** If a step breaks unrelated tests, undo it and take a smaller one.
 
 ## Gotchas
 
-- **Sneaking in "quick fixes" mid-refactor:** Fixing a bug you noticed during a rename mixes two intents. Note it, finish the refactor commit, then fix the bug in the next commit.
-- **Over-abstracting too early:** Extracting an interface for a single implementation during cleanup adds indirection without solving a real problem.
-- **Formatting the whole file:** Running a formatter on untouched lines hides the actual structural change in `git diff`.
+- **Fixing a bug mid-refactor.** Note it, finish the refactor commit, then fix it in its own commit with its own test.
+- **Characterization tests that "correct" the code.** If today's fee at exactly 1000 is 0.50, the test says 0.50, even if you think that's wrong.
+- **Interfaces with one implementation "for later".** Add a seam when a test or a second implementation needs it.
+- **Reformatting the whole file.** Formatter noise hides the real change in the diff.
 
-## Production checklist
+## Say it in an interview
 
-- [ ] Tests pass before the first structural edit.
-- [ ] Observable inputs, outputs, and side effects are unchanged.
-- [ ] Refactoring lives in its own commit or PR, separate from new features.
-- [ ] Typecheck and full test suite pass after the final step.
+<Callout title="Say it in an interview (30 seconds)">
+"Refactoring is changing structure without changing observable behaviour, in Fowler's words. It keeps code cheap to change. On legacy code I first write characterization tests that pin what it does today, using a seam such as an interface to swap out the database. In MiniBank I extracted the fee rule into a pure `FeeSchedule` that way, in its own commit, and added the new tier in the next commit. The trade-off: it takes discipline and time up front, and if there's no way to test, I make the smallest safe change instead."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Refactoring is cleaning up code." | "It's a behaviour-preserving change; tests prove it, and a separate commit shows it." |
+| "This code is bad, so I'll rewrite it." | "I pin behaviour, refactor in steps, and use a strangler fig if the part is large." |
+| "There are no tests, so I'm careful." | "There are no tests, so I find a seam and write characterization tests first." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| How do you test a class that calls `new PaymentGateway()` inside? | Create a seam: pass the gateway in through the constructor (or extract and override a factory method), then use a fake. |
+| When would you rewrite instead? | When the behaviour itself must change and the old code is small, or a strangler fig can move callers safely. |
+| How do you convince a manager? | Refactor as part of the feature that needs it; small steps carry no separate schedule risk. |
+
+## Practice: solve it, then explain it
+
+**Problem.** `InterestJob.run()` is 300 lines, has no tests, reads accounts with `new JdbcTemplate(...)` inside, and must get a new rate for student accounts next sprint. What are your first four commits?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. `refactor(interest): inject JdbcTemplate`: move `new JdbcTemplate(...)` into the constructor. That is the seam.
+2. `test(interest): characterize current rates`: run the job against a fixed set of accounts (Testcontainers or a fake) and assert today's postings, quirks included.
+3. `refactor(interest): extract InterestRule`: move the rate math into a pure class; the characterization test stays green.
+4. `feat(interest): student rate`: add the new rule with its own unit tests.
+
+**Say it:** "First a seam, then tests that pin today's behaviour, then a pure extract, and only then the feature, each as its own commit so every step is easy to review and revert."
+
+</details>
 
 <KeyTakeaways
   items={[
-    "Refactoring improves internal structure while keeping observable behaviour identical.",
-    "Write characterization tests before refactoring untested code.",
-    "Take small steps and run tests after every structural change.",
-    "Keep refactor commits separate from feature or bug-fix commits.",
+    "Refactoring keeps observable behaviour identical.",
+    "Characterization tests pin current behaviour, quirks included.",
+    "A seam lets a test change behaviour without editing the code.",
+    "Keep refactor commits separate from feature and fix commits.",
   ]}
 />
 
@@ -133,19 +271,35 @@ async function submitOrder(orderId: string, db: DbClient): Promise<number> {
 
 <Quiz questions={[
   {
-    question: "You need to clean up a 200-line billing function that currently has no unit tests. What is the safest first step?",
+    question: "You must change a 200-line billing method that has no tests. What is the safest first step?",
     options: [
-      { label: "Write characterization tests for its current outputs before editing", description: "Tests catch accidental behaviour changes during the refactor.", correct: true },
-      { label: "Rewrite the function from scratch in a new file", description: "Rewriting without tests risks missing hidden edge cases." },
-      { label: "Add a new feature at the same time to save time", description: "Mixing feature work and refactoring makes regressions hard to isolate." }
+      { label: "Write characterization tests for its current outputs", description: "They catch accidental behaviour changes during the refactor.", correct: true },
+      { label: "Rewrite it from scratch in a new class", description: "Without tests you lose hidden edge cases." },
+      { label: "Add the new feature at the same time", description: "Mixing feature and refactor makes regressions hard to find." }
     ]
   },
   {
-    question: "Why keep a refactoring commit separate from a feature commit?",
+    question: "Your characterization test shows the fee at exactly 1000 is 0.50, which looks wrong. What should the test assert?",
     options: [
-      { label: "Reviewers can confirm no behaviour changed, and git revert/bisect stays clean", description: "Smaller, single-purpose diffs are faster and safer to review.", correct: true },
-      { label: "Git refuses to merge commits that touch more than two files", description: "Git has no such limit; this is an engineering hygiene rule." },
-      { label: "TypeScript compiles separate commits faster", description: "Commit boundaries do not affect TypeScript compilation speed." }
+      { label: "0.50, today's behaviour; fix it later in its own commit", description: "The test pins what is, not what should be.", correct: true },
+      { label: "The value you think is right", description: "Then the test fails before you change anything, and pins nothing." },
+      { label: "Skip that case", description: "Boundaries are where refactors break things." }
+    ]
+  },
+  {
+    question: "Which is a seam in Feathers' sense?",
+    options: [
+      { label: "A TransferLog interface passed into the constructor, so a test can pass a fake", description: "You alter behaviour without editing TransferFees.", correct: true },
+      { label: "A private static method", description: "You can't replace it without editing the class." },
+      { label: "A code comment marking where to change things", description: "A comment changes no behaviour." }
+    ]
+  },
+  {
+    question: "Which commit message fits a pure extract under Conventional Commits? (git workflow)",
+    options: [
+      { label: "refactor(fees): extract FeeSchedule", description: "The refactor type says no behaviour changed.", correct: true },
+      { label: "feat(fees): extract FeeSchedule", description: "feat means a new feature and a MINOR release." },
+      { label: "fix: stuff", description: "Wrong type, and says nothing." }
     ]
   }
 ]} />

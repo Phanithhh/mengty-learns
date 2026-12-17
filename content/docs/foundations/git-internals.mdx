@@ -1,19 +1,19 @@
 ---
 title: "Git Internals: Objects, Branches, and Rebase vs Merge"
 description: Understand Git's content-addressable object store (blobs, trees, commits), lightweight refs, and how rebase replays commits onto a new base.
-updated: "2026-11-27"
-verified: "2026-11-27"
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: concept
 type: explanation
 level: intermediate
-tags: [git, internals, rebase, merge, branches]
+tags: [git, internals, rebase, merge, branches, interview]
 tested_with:
-  git: "2.54.0"
+  git: "2.54.0 (Windows), 2.53.0 (WSL: loose, packed and reftable refs; SHA-256 repo)"
 cards:
   - q: "What are the four object types in Git's object database?"
     a: "Blob (file contents), Tree (directory listing), Commit (snapshot pointer + metadata + parent), and Annotated Tag."
   - q: "What is a Git branch under the hood?"
-    a: "A 41-byte file (40-char SHA-1 hash plus newline, or 64-char for SHA-256) in .git/refs/heads/ pointing to a single commit."
+    a: "A named pointer to one commit. It is stored as a loose file in .git/refs/heads (41 bytes: 40 hex chars plus a newline), a line in .git/packed-refs, or an entry in the reftable backend."
   - q: "What does git rebase actually do to your feature commits?"
     a: "It creates brand-new commit objects with new hashes by replaying each commit's diff onto the target base commit."
   - q: "Why should you never rebase commits that have already been pushed to a shared branch?"
@@ -28,10 +28,31 @@ sources:
     url: https://git-scm.com/book/en/v2/Git-Internals-Git-References
   - title: "Pro Git: Rebasing"
     url: https://git-scm.com/book/en/v2/Git-Branching-Rebasing
+  - title: "Git docs: git-init (--ref-format, --object-format)"
+    url: https://git-scm.com/docs/git-init
+  - title: "Git docs: gitglossary"
+    url: https://git-scm.com/docs/gitglossary
 ---
 
 ## TL;DR
-Git is a **content-addressable filesystem**: files are **blobs**, directories are **trees**, snapshots are **commits**, and branches are just **41-byte pointer files** (`refs`). **Merge** joins two histories with a new merge commit; **rebase** replays your commits onto a new base, producing brand-new commit hashes.
+Git stores content by its hash: files are **blobs**, folders are **trees**, snapshots are **commits**, and none of them ever change.
+A branch is only a movable **pointer** to a commit.
+**Merge** adds a commit with two parents; **rebase** copies your commits onto a new base, so they get new hashes.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Object** | A compressed record in `.git/objects` named by the hash of its content, so that the same content is stored once and can't change unseen | Pro Git, Git Objects |
+| **Commit** | An object that points to one root tree, its parent commits, author and message, so that it records one full snapshot and its history | Pro Git, Git Objects |
+| **Ref** | A name (such as `refs/heads/main`) that points to an object, so that people use names instead of hashes | Pro Git, Git References; gitglossary |
+| **HEAD** | A symbolic ref that names the current branch (or a commit, when detached), so that Git knows where the next commit goes | gitglossary |
+| **Rebase** | A command that re-applies commits on top of another base commit, so that history becomes linear | git-rebase docs |
+
+Not the same as: **branch vs commit**. Deleting a branch deletes a pointer; the commits stay until garbage collection.
+
+## Example first: the release branch that "lost" a fix
+MiniBank's team fixes a rounding bug on `feature/fx-rounding` (commit `a1b2`). Someone rebases the branch onto `main` and force-pushes. The release manager had already cherry-picked `a1b2` into `release/1.4`, and now the fix appears twice with different hashes, and nobody can match the commit in the change ticket. Nothing was lost: rebase made **new** commits and moved the pointer. Knowing that, you find the old one with `git reflog` and agree a rule: no rebasing of shared branches.
 
 ## Intent
 <Intent>
@@ -47,7 +68,7 @@ Treating Git as a sequence of diffs or folders makes `detached HEAD`, `fast-forw
   caption="A branch ref points to a commit; the commit points to a root tree snapshot and parent commit."
   layout="tree"
   nodes={[
-    { id: 'branch', label: 'refs/heads/main', subtitle: '41-byte pointer', icon: 'git', category: 'edge', rank: 0, order: 0 },
+    { id: 'branch', label: 'refs/heads/main', subtitle: 'Pointer to a commit', icon: 'git', category: 'edge', rank: 0, order: 0 },
     { id: 'commit', label: 'Commit c2a1', subtitle: 'Author + parent', icon: 'git', category: 'service', rank: 1, order: 0 },
     { id: 'tree', label: 'Root Tree', subtitle: 'Directory map', icon: 'class', category: 'abstraction', rank: 2, order: 0 },
     { id: 'blob', label: 'Blob README.md', subtitle: 'File bytes', icon: 'db', category: 'data', rank: 3, order: 0 },
@@ -65,7 +86,17 @@ Every object in `.git/objects` is hashed (SHA-1 by default) and immutable:
 - **Blob:** raw compressed file content (no filename or permissions). Identical files across commits share one blob.
 - **Tree:** maps filenames and modes to blobs and subtrees.
 - **Commit:** points to one root **tree**, zero or more **parent** commits, plus author, committer, and message.
-- **Branch (`refs/heads/<name>`):** a plain file containing a commit hash. `HEAD` is usually a symbolic ref pointing to the current branch.
+- **Branch (`refs/heads/<name>`):** a name that points to a commit hash. `HEAD` is usually a symbolic ref pointing to the current branch.
+
+**Where refs live.** We checked three formats with Git 2.53:
+
+| Storage | What you see | When |
+|---|---|---|
+| Loose ref | `.git/refs/heads/main`, 41 bytes (40 hex chars + newline) | A new branch, default "files" backend |
+| Packed refs | One line per ref in `.git/packed-refs` | After `git pack-refs` or `git gc` |
+| Reftable | Binary tables in `.git/reftable/` | `git init --ref-format=reftable` (Git 2.45+) |
+
+With `--object-format=sha256` a hash is 64 hex chars, not 40. So "a branch is a 41-byte file" is only true for one case. Git 3.0 plans to make reftable and SHA-256 the defaults; check the current version.
 
 Because commits are immutable, **merging** `feature` into `main` creates a new commit with two parents (`main` tip and `feature` tip). **Rebasing** `feature` onto `main` computes the diff of each commit on `feature` and applies them one by one on top of `main`, generating **new commit hashes** (`f1'` and `f2'`) and moving the `feature` branch pointer.
 
@@ -90,7 +121,7 @@ Think of commits as **immutable ledger pages** and branches as **sticky notes** 
     { edge: 'base->oldf', title: 'Feature has commit F1', text: 'Your feature branch currently points to F1, whose parent is C1.' },
     { edge: 'oldf->newf', title: 'Extract diff from F1', text: 'git rebase main computes the patch between C1 and F1 to replay it.' },
     { edge: 'main->newf', title: "Apply onto C2 as F1'", text: "Git creates a brand-new commit F1' with parent C2 and a new SHA hash." },
-    { edge: 'newf->ref', title: 'Move branch pointer', text: "refs/heads/feat now points to F1'; Old F1 becomes unreachable (kept in reflog).", kind: 'response' },
+    { edge: 'newf->ref', title: 'Move branch pointer', text: "refs/heads/feat now points to F1'; Old F1 becomes unreachable (kept in reflog)." },
   ]}
 />
 
@@ -168,14 +199,60 @@ git rebase main
   ]}
 />
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Git stores immutable objects named by their content hash: blobs for files, trees for folders, commits for snapshots with parents. A branch is just a pointer to a commit. Merge adds a commit with two parents and keeps history as it happened; rebase copies my commits onto a new base, so they get new hashes. On MiniBank's team I rebase my own branch before review, but we merge into `main` and never rebase shared branches, because release notes and change tickets reference commit hashes. The cost of rebase is rewritten history; the cost of merge is a busier graph."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "Git stores diffs." | "Git's model is snapshots; packfiles compress with deltas, but that's storage, not the model." |
+| "Rebase moves my commits." | "It creates new commits with new hashes and moves the pointer; the old ones stay in the reflog." |
+| "I deleted the branch, so the work is gone." | "Only the pointer is gone; `git reflog` finds the commit until gc prunes it." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| What's a fast-forward merge? | The target has no new commits, so Git just moves the pointer; no merge commit. |
+| Why `--force-with-lease`, not `--force`? | It refuses to overwrite remote commits you haven't seen. |
+| Why might a bank prefer merge commits? | They keep the exact history and hashes that audits and change records point to. |
+
+## Practice: solve it, then explain it
+
+**Problem.** You run `git reset --hard HEAD~3` on your MiniBank feature branch by mistake. The three commits had two days of work and were never pushed. Get them back and explain why that works.
+
+<details>
+<summary>Show a model answer</summary>
+
+```bash
+git reflog                 # find the line before "reset: moving to HEAD~3", e.g. 9f3c2d1
+git reset --hard 9f3c2d1   # move the branch pointer back
+```
+
+Commits are immutable objects. `reset` only moved the branch pointer; the objects stay in `.git/objects`, and the reflog remembers where the branch pointed. They are pruned only after the reflog entry expires (90 days by default for reachable entries, 30 for unreachable) and gc runs.
+
+**Say it:** "Reset only moved a pointer. The commits were still there, and the reflog told me their hash, so I moved the pointer back."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
+  {
+    question: "Which statement about a Git branch is always true?",
+    options: [
+      { label: "It is a name that points to one commit", description: "How it's stored varies: a loose file, a line in packed-refs, or a reftable entry.", correct: true },
+      { label: "It is a 41-byte file in .git/refs/heads", description: "Only for a loose ref with SHA-1; packed refs and reftable have no such file." },
+      { label: "It contains a copy of every commit on the branch", description: "Commits live in the object store; the branch only names the newest one." }
+    ]
+  },
   {
     question: "If two commits contain an identical 10 MB asset file, how many blob objects does Git store in .git/objects?",
     options: [
       { label: "One blob object", description: "Git hashes file contents; identical content produces the same hash and is stored once.", correct: true },
       { label: "Two blob objects, one per commit", description: "Commits point to trees, and trees point to the shared content-addressed blob." },
-      { label: "Zero blobs; Git only stores line diffs", description: "Git stores snapshots (blobs and trees), not delta chains per commit." }
+      { label: "Zero blobs; Git only stores line diffs", description: "Git's model is snapshots (blobs and trees). Packfiles later compress with deltas, but that is storage, not the model." }
     ]
   },
   {
@@ -192,3 +269,5 @@ git rebase main
 - [Pro Git: Git Objects](https://git-scm.com/book/en/v2/Git-Internals-Git-Objects)
 - [Pro Git: Git References](https://git-scm.com/book/en/v2/Git-Internals-Git-References)
 - [Pro Git: Rebasing](https://git-scm.com/book/en/v2/Git-Branching-Rebasing)
+- [Git docs: git-init](https://git-scm.com/docs/git-init)
+- [Git docs: gitglossary](https://git-scm.com/docs/gitglossary)

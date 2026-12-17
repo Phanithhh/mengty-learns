@@ -1,15 +1,15 @@
 ---
 title: Linux Server Hardening (Ubuntu 24.04)
 description: Harden a single Ubuntu 24.04 LTS VPS with SSH key-only auth, no root login, least-privilege users, unattended-upgrades, fail2ban vs rate limiting, and auditing.
-updated: "2026-11-27"
-verified: "2026-11-27"
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: intermediate
-tags: [foundations, linux, ubuntu, ssh, hardening, security]
+tags: [foundations, linux, ubuntu, ssh, hardening, security, interview]
 tested_with:
-  ubuntu: "24.04 LTS (docs)"
-  openssh: "9.6p1 (docs)"
+  ubuntu: "24.04.5 LTS (container)"
+  openssh: "9.6p1 (sshd -t and sshd -T with drop-in files)"
 cards:
   - q: "Why should you place custom OpenSSH settings in /etc/ssh/sshd_config.d/00-hardening.conf instead of editing /etc/ssh/sshd_config?"
     a: "Drop-in files in sshd_config.d survive package upgrades cleanly without merge conflicts, and a 00- prefix ensures your rules are evaluated before later defaults."
@@ -30,16 +30,35 @@ sources:
     url: https://documentation.ubuntu.com/server/how-to/software/automatic-updates/
   - title: "Ubuntu 24.04 Manpages: sshd_config(5)"
     url: https://manpages.ubuntu.com/manpages/noble/en/man5/sshd_config.5.html
+  - title: "NIST CSRC Glossary: least privilege"
+    url: https://csrc.nist.gov/glossary/term/least_privilege
 ---
 
 ## TL;DR
-On a single Ubuntu 24.04 VPS: create a **least-privilege `sudo` user**, enforce **SSH key-only auth** and **`PermitRootLogin no`** in `/etc/ssh/sshd_config.d/`, enable **`unattended-upgrades`** for security patches, and pair kernel **rate limiting** with basic port/log **auditing**.
+Log in as a named `sudo` user with an SSH key; turn off passwords and root login in `/etc/ssh/sshd_config.d/00-*.conf`.
+Let `unattended-upgrades` install security patches, and run the app as a user with no shell.
+Then prove it: `sshd -T`, `ss -tulpn`, and a login test in a second terminal.
+
+## Key terms
+
+| Term | Standard meaning, in plain words | Source |
+|---|---|---|
+| **Hardening** | The process of removing unneeded services, accounts and settings from a system, so that fewer things can be attacked | CIS Benchmarks (general term) |
+| **Attack surface** | The set of points where an attacker can try to enter or extract data, so that you know what to shrink | NIST CSRC glossary |
+| **Least privilege** | A rule that each user or process gets only the rights its task needs, so that one stolen account can do little | NIST CSRC glossary |
+| **Public-key authentication** | An SSH login method where the client proves it holds a private key, so that no guessable password crosses the network | sshd_config(5) |
+| **Drop-in file** | A config file in a `*.d/` folder that the main file includes, so that your changes survive package upgrades | sshd_config(5), `Include` |
+
+Not the same as: **`sshd -t` vs `sshd -T`**. `-t` only checks syntax; `-T` prints the settings sshd will really use.
+
+## Example first: MiniBank's first VM
+MiniBank's demo runs on one Ubuntu 24.04 VM. On day one the auth log shows hundreds of password guesses for `root`. The team had added `PasswordAuthentication no` to `sshd_config`, but passwords still work. The cloud image ships `50-cloud-init.conf` with `PasswordAuthentication yes`, it is read first, and for sshd the **first value wins**. Moving the setting to `00-hardening.conf` fixes it, and `sshd -T` proves it.
 
 ## Why it exists
-A fresh VPS with a public IPv4 address receives automated SSH brute-force probes within minutes of booting. Default root logins, forgotten password auth, and unpatched OpenSSH or kernel packages turn a cheap hobby server into an easy target.
+A fresh VM with a public IPv4 address gets SSH brute-force probes within minutes. Root logins, password auth and unpatched packages turn a cheap server into an easy target.
 
 ## Mental model
-Shrink the attack surface in layers: remove password guessing at `sshd`, remove direct `root` access, keep packages patched automatically, and verify what is listening on public interfaces.
+Shrink the attack surface in layers: no password guessing at `sshd`, no direct `root` login, packages patched automatically, and only expected ports listening.
 
 <Diagram
   id="linux-vps-hardening"
@@ -70,15 +89,16 @@ sudo usermod -aG sudo deploy
 sudo rsync --archive --chown=deploy:deploy ~/.ssh /home/deploy/
 ```
 
-For application processes (e.g., Node/Go daemons), create a dedicated system user with no login shell (`sudo useradd --system --shell /usr/sbin/nologin appuser`).
+For the application (for example MiniBank's JVM), create a system user with no login shell (`sudo useradd --system --shell /usr/sbin/nologin minibank`). MiniBank's container image does the same: it runs as UID `10001`, not root.
 
 ### 2. Enforce SSH keys only and disable root login
-Create a drop-in file in `/etc/ssh/sshd_config.d/00-hardening.conf` (Ubuntu 24.04 evaluates `sshd_config.d/*.conf` in lexical order, first match wins for most directives):
+Create a drop-in file in `/etc/ssh/sshd_config.d/00-hardening.conf`. Ubuntu 24.04's `sshd_config` starts with `Include /etc/ssh/sshd_config.d/*.conf`, files are read in name order, and for most settings the first value wins:
 
 ```text
-# /etc/ssh/sshd_config.d/00-hardening.conf (not run)
+# /etc/ssh/sshd_config.d/00-hardening.conf (tested: OpenSSH 9.6p1, Ubuntu 24.04.5 container)
 PermitRootLogin no
 PasswordAuthentication no
+KbdInteractiveAuthentication no
 PubkeyAuthentication yes
 PermitEmptyPasswords no
 MaxAuthTries 3
@@ -88,9 +108,12 @@ LoginGraceTime 30
 Validate syntax and reload while keeping your existing session open:
 
 ```bash
-# Test config before reloading; verify login in a SECOND terminal (not run)
+# Test config before reloading; verify login in a SECOND terminal
 sudo sshd -t && sudo systemctl reload ssh
+sudo sshd -T | grep -E '^(permitrootlogin|passwordauthentication) '
 ```
+
+We tested the order with a `50-cloud-init.conf` that sets `PasswordAuthentication yes`: with our file named `00-hardening.conf`, `sshd -T` printed `passwordauthentication no`; renamed to `99-hardening.conf`, it printed `yes`.
 
 ### 3. Enable unattended security upgrades
 ```bash
@@ -131,8 +154,53 @@ In `/etc/apt/apt.conf.d/50unattended-upgrades`, optionally set `Unattended-Upgra
 - [ ] `unattended-upgrades` is active and tested with `--dry-run`.
 - [ ] `ss -tulpn` shows only expected public ports (e.g., `22`, `80`, `443`).
 
+## Say it in an interview
+
+<Callout title="Say it in an interview (30 seconds)">
+"Hardening means shrinking what an attacker can reach. On a Linux server I log in only as a named user with an SSH key, turn off passwords and root login, patch security updates automatically, and run the app as a user with no shell. For MiniBank's VM the settings live in a `00-` drop-in because cloud-init's own file would otherwise win, and I prove the result with `sshd -T` and `ss -tulpn`. The trade-off is operations work: keys must be rotated, auto-reboots need a window, and at scale I'd rather rebuild images than hand-tune servers."
+</Callout>
+
+| Junior answer | Senior answer |
+|---|---|
+| "I changed the SSH port to 2222." | "Port changes only cut log noise; key-only auth removes password guessing." |
+| "I edited `sshd_config`." | "Drop-in `00-` file, `sshd -t`, reload, then `sshd -T` to see the *effective* value." |
+| "I use root with a strong password." | "Named users with `sudo`, so every action is tied to a person in the logs." |
+
+**Follow-up questions to expect**
+
+| Question | Short answer |
+|---|---|
+| fail2ban or rate limiting? | Rate limiting (`ufw limit`) is cheap in the kernel; fail2ban reads logs and bans repeat offenders. With key-only SSH both mostly cut noise. |
+| How do you avoid SSH entirely? | A bastion, a VPN, or a cloud session manager; or immutable images with no SSH. |
+| What does a bank auditor want to see? | Named accounts, MFA or keys, patch records, and login logs kept centrally (see PCI DSS v4.0.1 requirements 8 and 10). |
+
+## Practice: solve it, then explain it
+
+**Problem.** You get a new MiniBank VM. `sshd -T` shows `permitrootlogin without-password` and `passwordauthentication yes`. `ss -tulpn` lists `0.0.0.0:22`, `0.0.0.0:8080` (Spring app) and `0.0.0.0:5432`. Make a five-step plan, in a safe order.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. Create user `deploy` with `sudo`, copy your public key, and **test key login in a second terminal**.
+2. Add `00-hardening.conf` (`PermitRootLogin no`, `PasswordAuthentication no`), run `sshd -t`, reload, check `sshd -T`, test again.
+3. Bind the app to `127.0.0.1:8080` behind Nginx, and Postgres to `127.0.0.1` (or the private network).
+4. Firewall: default deny, allow `22` (VPN only if possible) and `443`.
+5. Enable `unattended-upgrades` and check it with `--dry-run`.
+
+**Say it:** "I make sure I can't lock myself out first, then close SSH passwords and root, then hide the app and database ports, then add the firewall and automatic patches, and I check each step with `sshd -T` and `ss`."
+
+</details>
+
 ## Check yourself
 <Quiz questions={[
+  {
+    question: "Your 00-hardening.conf sets PasswordAuthentication no, and 50-cloud-init.conf sets yes. What does sshd -T show, and why?",
+    options: [
+      { label: "no, because files are read in name order and the first value wins", description: "We tested this on OpenSSH 9.6p1: 00- wins; renaming the file to 99- makes the result yes.", correct: true },
+      { label: "yes, because the last file read overrides earlier ones", description: "That is how many tools work, but sshd keeps the first value for most keywords." },
+      { label: "sshd refuses to start because of the conflict", description: "Duplicate keywords are allowed; sshd -t passes." }
+    ]
+  },
   {
     question: "You set PasswordAuthentication no in /etc/ssh/sshd_config, but password logins still work on an Ubuntu 24.04 cloud VPS. What is the most likely cause?",
     options: [
@@ -155,3 +223,4 @@ In `/etc/apt/apt.conf.d/50unattended-upgrades`, optionally set `Unattended-Upgra
 - [Ubuntu Server Docs: OpenSSH Server](https://documentation.ubuntu.com/server/how-to/security/openssh-server/)
 - [Ubuntu Server Docs: Automatic Updates](https://documentation.ubuntu.com/server/how-to/software/automatic-updates/)
 - [Ubuntu 24.04 Manpages: sshd_config(5)](https://manpages.ubuntu.com/manpages/noble/en/man5/sshd_config.5.html)
+- [NIST CSRC Glossary: least privilege](https://csrc.nist.gov/glossary/term/least_privilege)
