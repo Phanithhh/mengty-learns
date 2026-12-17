@@ -134,7 +134,7 @@ kubectl top pod minibank-7d9f8c-abc12 --containers
 - **Permanent fix:** streamed rows with a JDBC cursor to the response, replaced `-Xmx` with `MaxRAMPercentage=75`, and added an alert at 85% of the memory limit.
 
 ## When you DON'T need this
-- **Platforms with fixed sizes:** Cloudflare Workers (this site) or serverless functions set memory per plan; there are no requests or limits to tune.
+- **Managed platforms:** this site is pre-rendered pages on Vercel, and serverless functions get their memory from the platform settings; there are no Pod requests or limits to tune.
 - **Local dev clusters:** on `kind` with plenty of RAM, skip CPU limits so builds aren't throttled.
 
 ## Gotchas

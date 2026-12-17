@@ -150,7 +150,8 @@ Audience: api://AzureADTokenExchange
 Older repositories keep the old format unless they opt in. The IDs mean a deleted and re-created repo with the same name can't match an old trust policy. Check which format your repo uses before writing the condition (GitHub OIDC reference, checked 2026-12-17; not available on GitHub Enterprise Server).
 
 ## When you DON'T need this
-- **Providers without this kind of federation:** this site's live deploy to Cloudflare Workers (`deploy.yml`) uses a `CLOUDFLARE_API_TOKEN` secret. In that case, scope the token to one account and one Worker, expose it only to the deploy steps, and rotate it.
+- **The platform pulls from the repo:** this site is deployed by Vercel's Git integration, so no workflow deploys and GitHub Actions holds no deploy secret at all. Nothing to federate.
+- **Providers without this kind of federation:** if a pipeline must use a stored API token, scope it to one account and one project, expose it only to the deploy steps, and rotate it.
 - **Public CI with no cloud deploys:** A lint/test-only workflow (like `.github/workflows/ci.yml` in this repo) needs zero cloud credentials at all; keep `permissions: contents: read`.
 - **Cost / complexity trade-off:** OIDC is free on GitHub, AWS, GCP, and Azure, and removes key-rotation toil. The initial setup takes ~15 minutes of Terraform/OpenTofu or console config, and you must test `sub` claim formats carefully so you don't accidentally widen access.
 

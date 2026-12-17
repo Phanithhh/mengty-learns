@@ -167,7 +167,7 @@ secrets:
 ```
 
 ## When you DON'T need this
-- **Single-container apps:** one stateless container needs only `docker run`. This site runs on Cloudflare Workers and uses no Compose at all.
+- **Single-container apps:** one stateless container needs only `docker run`. This site is hosted on Vercel and uses no Compose at all.
 - **Multi-node scheduling or auto-scaling:** Compose targets a single Docker Engine host. Once you need rolling updates across multiple machines, bin-packing, or self-healing across node failures, move to Kubernetes or a managed container platform.
 - **Cost / complexity trade-off:** Compose is free and ships with Docker Desktop / Docker Engine, so its operational overhead is near zero—but single-host simplicity means zero built-in high availability if that host goes down.
 

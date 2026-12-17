@@ -145,7 +145,7 @@ trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 mt-multistag
 In GitHub Actions, fail the build on fixable `HIGH` or `CRITICAL` vulnerabilities, or upload SARIF to the Security tab. If you use `aquasecurity/trivy-action`, pin it to a full commit SHA: its tags were hijacked in March 2026. That incident, SBOMs and image signing are in [supply chain](/docs/security/supply-chain).
 
 ## When you DON'T need this
-- **No container you run:** this site deploys to Cloudflare Workers, so there is no Linux container of ours to harden.
+- **No container you run:** this site is hosted on Vercel, so there is no Linux container of ours to harden.
 - **Ephemeral local build/test containers:** During local unit tests or throwaway `docker build` stages, `--read-only` and `--cap-drop=ALL` add friction without meaningful risk reduction.
 - **Cost / complexity trade-off:** Numeric `USER` + `--cap-drop=ALL` are nearly free once set up. Distroless and strict `--read-only` cost debugging convenience (no `sh`, explicit `tmpfs` mounts for Next.js `.next/cache` or `/tmp`), and strict Trivy `--exit-code 1` gates can block urgent deploys when a zero-day CVE has no upstream patch yet (mitigate with `--ignore-unfixed`).
 

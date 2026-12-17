@@ -1,15 +1,12 @@
 ---
 title: Capacity Sizing & Infrastructure Cost
-description: Estimate CPU, RAM, and storage from traffic, choose vertical vs horizontal scaling, weigh managed vs self-hosted ops time, and see why Kubernetes is overkill for a static site.
-updated: "2026-11-27"
+description: Estimate CPU, RAM and storage from traffic, choose vertical vs horizontal scaling, count your ops time, and see why Kubernetes is overkill for a static site.
+updated: "2026-12-17"
 verified: "2026-11-27"
 kind: note
 type: explanation
 level: intermediate
-tags: [foundations, sizing, cost, scaling, cloudflare-workers, kubernetes]
-tested_with:
-  opennextjs_cloudflare: "1.20.18"
-  cloudflare_workers: "2026-11 (docs)"
+tags: [foundations, sizing, cost, scaling, vercel, kubernetes]
 cards:
   - q: "Why should infrastructure cost comparisons always include engineering and operations time?"
     a: "A cheap self-hosted VPS or database can cost far more than a managed service once you factor in hours spent on OS patching, backup drills, TLS renewal, and on-call recovery."
@@ -18,22 +15,20 @@ cards:
   - q: "What three dimensions must you estimate when sizing a backend and database?"
     a: "CPU (concurrent request work at peak), RAM (app processes plus database hot working set/indexes), and storage (active data plus WAL, logs, and backup retention)."
   - q: "Why is Kubernetes overkill for a static documentation site like Mengty Learns?"
-    a: "The site serves pre-rendered static assets with zero runtime database; Cloudflare Workers serves it globally at the edge with no control plane, node patching, or idle cluster cost."
+    a: "The site serves pre-rendered static assets with zero runtime database; Vercel builds and serves it from the Git repo with no control plane, node patching, or idle cluster cost."
 related:
   - architecture/monolith-vs-microservices
   - foundations/backups-and-dr
   - kubernetes/pods-deployments
 sources:
-  - title: "Cloudflare Workers Docs: Pricing"
-    url: https://developers.cloudflare.com/workers/platform/pricing/
-  - title: "OpenNext Cloudflare Adapter Docs"
-    url: https://opennext.js.org/cloudflare
+  - title: "Vercel Docs: Git integration"
+    url: https://vercel.com/docs/git
   - title: "Kubernetes Docs: Overview"
     url: https://kubernetes.io/docs/concepts/overview/what-is-kubernetes/
 ---
 
 ## TL;DR
-Size systems from **peak concurrency**, **RAM working set**, and **storage + backup retention**—not guesses. Scale **vertically** until a single box genuinely hurts, include **your own ops hours** when comparing managed vs self-hosted bills, and pick the simplest runtime that fits (for this static site, **Cloudflare Workers** beats a VPS and makes **Kubernetes** pure overhead).
+Size systems from **peak concurrency**, **RAM working set**, and **storage + backup retention**—not guesses. Scale **vertically** until a single box genuinely hurts, include **your own ops hours** when comparing managed vs self-hosted bills, and pick the simplest runtime that fits (for this static site, a managed host like **Vercel** beats a VPS and makes **Kubernetes** pure overhead).
 
 ## Why it exists
 Teams routinely burn money in two opposite ways: over-provisioning a multi-node Kubernetes cluster for a site that gets 500 visits a day, or under-sizing a tiny single-core VM whose database swaps to disk the first time a post hits a news aggregator.
@@ -46,7 +41,7 @@ Total cost of ownership (TCO) = **compute/bandwidth bill + ops hours × hourly r
   ariaLabel="Traffic and operational complexity grow from edge static hosting to single VPS to multi-node Kubernetes"
   caption="Match runtime complexity to real workload requirements: start at the left."
   nodes={[
-    { id: 'edge', label: 'Edge / Static', subtitle: 'Workers + CDN', icon: 'gateway', category: 'edge', rank: 0, order: 0 },
+    { id: 'edge', label: 'Edge / Static', subtitle: 'Managed host + CDN', icon: 'gateway', category: 'edge', rank: 0, order: 0 },
     { id: 'vps', label: 'Single VPS', subtitle: 'Vertical scale first', icon: 'pod', category: 'service', rank: 1, order: 0 },
     { id: 'k8s', label: 'Kubernetes', subtitle: 'Multi-team / HA', icon: 'service', category: 'concrete', rank: 2, order: 0 },
   ]}
@@ -75,10 +70,10 @@ A bare VPS looks cheaper on paper than a managed database or serverless platform
 - Debugging disk-full alerts or OOMKills outside work hours.
 If you are a solo builder or small product team, paying a modest managed-service premium often buys back dozens of engineering hours a month.
 
-### 4. Worked example: this site on Cloudflare Workers vs VPS vs Kubernetes
+### 4. Worked example: this site on Vercel vs VPS vs Kubernetes
 | Option | What runs | Ops burden | Fit for Mengty Learns |
 |---|---|---|---|
-| **Cloudflare Workers** (`@opennextjs/cloudflare`) | Static HTML/CSS/JS + `cards.json` served from global edge cache | Near zero (git push → CI build → deploy) | **Best fit:** sub-second global loads, zero idle server, no OS/TLS/firewall maintenance |
+| **Vercel** (Git integration, plain `next build`) | Pre-rendered HTML/CSS/JS + `cards.json` | Near zero (push to `main` → Vercel builds and deploys) | **Best fit:** no idle server to run, no OS/TLS/firewall maintenance. For plan limits and cost, check the Vercel dashboard |
 | **Single Ubuntu VPS** (Caddy + Node/static) | 1 VM running Caddy serving static files | Medium (SSH hardening, `ufw`, `unattended-upgrades`, monitoring) | **Viable, unnecessary:** you pay monthly for an idle VM and own OS patching for static files |
 | **Kubernetes cluster** (EKS/GKE/self-managed) | Control plane + worker nodes + Ingress + cert-manager + Deployments | High (cluster upgrades, YAML, RBAC, probes, observability) | **Overkill:** pays control-plane/node overhead and constant maintenance for zero dynamic scaling need |
 
@@ -119,6 +114,5 @@ If you are a solo builder or small product team, paying a modest managed-service
 ]} />
 
 ## Sources
-- [Cloudflare Workers Docs: Pricing](https://developers.cloudflare.com/workers/platform/pricing/)
-- [OpenNext Cloudflare Adapter Docs](https://opennext.js.org/cloudflare)
+- [Vercel Docs: Git integration](https://vercel.com/docs/git)
 - [Kubernetes Docs: Overview](https://kubernetes.io/docs/concepts/overview/what-is-kubernetes/)

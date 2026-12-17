@@ -116,7 +116,7 @@ In `/etc/apt/apt.conf.d/50unattended-upgrades`, optionally set `Unattended-Upgra
   ```
 
 ## When you DON'T need this
-- **Serverless / static platforms:** Hosting this static site on Cloudflare Workers means there is no Ubuntu OS, SSH daemon, or kernel for you to patch.
+- **Serverless / static platforms:** Hosting this static site on Vercel means there is no Ubuntu OS, SSH daemon, or kernel for you to patch.
 - **Immutable / ephemeral cloud images:** If your fleet rebuilds golden AMIs daily via CI/CD and disables SSH completely (using AWS SSM or Tailscale), skip `unattended-upgrades` and SSH tuning on live instances.
 - **Cost / complexity trade-off:** Managing your own VPS gives predictable flat pricing, at the cost of owning OS patching, SSH key rotation, and log auditing.
 

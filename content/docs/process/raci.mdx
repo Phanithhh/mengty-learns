@@ -14,7 +14,7 @@ cards:
     a: "Responsible (R) does the work; Accountable (A) is the single person who owns the final decision and signs off on the outcome."
   - q: "How many Accountable (A) owners may a single task have in RACI?"
     a: "Exactly one. Zero A's means nobody owns the outcome; two A's means split authority and blame-shifting."
-  - q: "Who is Accountable (A) for secrets, Cloudflare tokens, and pushing main in this site's setup?"
+  - q: "Who is Accountable (A) for secrets, the Vercel project, and pushing main in this site's setup?"
     a: "The Owner (never worker agents), because credential boundaries and production pushes require human authorization."
   - q: "What happens when too many people are marked Consulted (C) on routine tasks?"
     a: "Decision gridlock: every small PR waits for synchronous opinions from people who only needed an Informed (I) summary after merge."
@@ -55,7 +55,7 @@ This repository splits work across four actors: the **Owner** (human), **Lead Ag
 | **Shared code (`lib/`, `components/`)** | A | **R** | C (`BLOCKERS.md`) | I |
 | **Lint, typecheck, test, build, axe** | I | A | C (runs locally) | **R** |
 | **Reviewing & merging PRs to `main`** | A | **R** | I | C (required checks) |
-| **Secrets, Cloudflare tokens, push `main`** | **A / R** | C | — | — |
+| **Secrets, Vercel project, push `main` (= deploy)** | **A / R** | C | — | — |
 
 Notice two boundaries:
 - **Worker Agents never push or merge:** they are `R` in their worktree and log out-of-scope code needs in `BLOCKERS.md` (`C`).

@@ -1,6 +1,6 @@
 ---
 title: Deploy & Rollback Strategies
-description: Rolling, blue-green and canary deploys, feature flags, expand/contract migrations with Flyway, and rollback vs roll-forward, with this site's live Workers flow.
+description: Rolling, blue-green and canary deploys, feature flags, expand/contract migrations with Flyway, and rollback vs roll-forward, with this site's Vercel flow.
 updated: "2026-12-17"
 verified: "2026-12-17"
 kind: concept
@@ -9,7 +9,6 @@ level: intermediate
 tags: [ci-cd, deployment, canary, rollback, migrations, interview]
 tested_with:
   kubernetes: "1.37 (docs)"
-  wrangler: "4.168.0 (package.json; rollback not run)"
 cards:
   - q: "How does a canary deployment limit the blast radius of a bad release?"
     a: "It routes only a small percentage of live traffic (for example 5%) to the new version while monitoring error rates and latency before promoting to 100%."
@@ -28,8 +27,8 @@ related:
   - spring/flyway-migrations
   - banking/change-and-release
 sources:
-  - title: "Cloudflare Workers Docs: Versions and Deployments"
-    url: https://developers.cloudflare.com/workers/configuration/versions-and-deployments/
+  - title: "Vercel Docs: Instant Rollback"
+    url: https://vercel.com/docs/instant-rollback
   - title: "Kubernetes Docs: Deployments (Rolling Update & Rollback)"
     url: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
   - title: "Martin Fowler: Canary Release"
@@ -91,8 +90,8 @@ Deploying a new version to 100% of users at once turns every missed edge case in
 - **Roll back** immediately when a new deploy causes a user-facing 5xx spike or latency regression—stop the bleeding first, debug second.
 - **Roll forward** only when the fix is trivial and faster/safer than reverting, or when an irreversible data migration prevents running the old binary.
 
-### 4. Real example: this site on Cloudflare Workers
-This site is live on Cloudflare Workers. In `deploy.yml`, a same-repo PR uploads an immutable **preview version** (`opennextjs-cloudflare upload --preview-alias pr-<n>`), and only a `vX.Y.Z` tag deploys to production (`opennextjs-cloudflare deploy`). If a release misbehaves, `wrangler rollback` returns to the previous version (RUNBOOK section 3), and the fix ships as the next PATCH release. See [this site's pipeline](/docs/ci-cd/this-site-pipeline).
+### 4. Real example: this site on Vercel
+This site is hosted on Vercel through its Git integration. Every pull request gets a **preview URL**, and every push to `main` becomes a production deployment. No GitHub Actions workflow deploys; a `vX.Y.Z` tag only creates the GitHub Release. If a deploy misbehaves, the owner opens Vercel → Project → Deployments, picks the last good production deployment and uses **Instant Rollback** (or "Promote to Production") (RUNBOOK section 3). Then the bad commit is reverted on `main` and the fix ships as the next PATCH release. A later push to `main` deploys again, so fix `main` before merging anything else. See [this site's pipeline](/docs/ci-cd/this-site-pipeline).
 
 ## Real-world analogy
 <Analogy>
@@ -118,19 +117,16 @@ A **canary** deployment is like opening a new highway lane for 5% of cars while 
 />
 
 ## Code
-Rollback commands for this site's Worker and for a Kubernetes Deployment:
+This site rolls back in the Vercel dashboard (no command; see section 4). For a Kubernetes Deployment:
 
 ```bash
-# Cloudflare Workers: back to the previous version (not run here)
-pnpm exec wrangler rollback
-
 # Kubernetes: back to the previous ReplicaSet (not run)
 kubectl rollout undo deployment/minibank
 kubectl rollout status deployment/minibank --timeout=5m
 ```
 
 ## When you DON'T need this
-- **Low-traffic personal projects:** one atomic deploy per release (like this site's tag deploy to Workers) is enough. A canary with 10 visitors a day gives no statistical signal.
+- **Low-traffic personal projects:** one atomic deploy per release (like this site's deploy of `main` on Vercel) is enough. A canary with 10 visitors a day gives no statistical signal.
 - **No observability:** Canary deployments are pointless if you don't have metrics/error alerts comparing v1 vs v2; without telemetry, a 5% canary just breaks 5% of users silently.
 - **Cost / complexity trade-off:** Rolling updates are built into Kubernetes and cheap. Blue-green doubles peak compute cost during deploys, and automated canary controllers (Argo Rollouts/Flagger) add CRDs, Prometheus queries, and traffic-mesh complexity.
 
@@ -150,7 +146,7 @@ kubectl rollout status deployment/minibank --timeout=5m
 <Steps>
   <Step>
     ### Make every deploy artifact immutable and versioned
-    Tag images by Git SHA (never `:latest`) or use versioned Worker uploads so you know exactly what to revert to.
+    Tag images by Git SHA (never `:latest`) or keep earlier platform deployments (as Vercel does) so you know exactly what to revert to.
   </Step>
   <Step>
     ### Separate schema expansion from contraction
@@ -158,7 +154,7 @@ kubectl rollout status deployment/minibank --timeout=5m
   </Step>
   <Step>
     ### Practice the rollback path
-    Test `kubectl rollout undo` or `wrangler rollback` in staging before an incident forces you to learn it under pressure.
+    Test `kubectl rollout undo` or your platform's rollback (Instant Rollback on Vercel) in staging before an incident forces you to learn it under pressure.
   </Step>
 </Steps>
 
@@ -252,6 +248,6 @@ Rollback restored the 1.x code, but Flyway does not undo `V20`: the database no 
 ]} />
 
 ## Sources
-- [Cloudflare Workers Docs: Versions and Deployments](https://developers.cloudflare.com/workers/configuration/versions-and-deployments/)
+- [Vercel Docs: Instant Rollback](https://vercel.com/docs/instant-rollback)
 - [Kubernetes Docs: Deployments (Rolling Update & Rollback)](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/)
 - [Martin Fowler: Canary Release](https://martinfowler.com/bliki/CanaryRelease.html)

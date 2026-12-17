@@ -1,7 +1,7 @@
 ---
 title: "Threat Modeling with STRIDE"
 description: Run a 30-minute STRIDE threat model before coding, worked on a bank transfer feature and on this site's own data flows.
-updated: "2026-12-16"
+updated: "2026-12-17"
 verified: "2026-12-16"
 kind: note
 type: how-to
@@ -78,15 +78,15 @@ Most severe flaws (`A06:2025 Insecure Design`) cannot be fixed by a linter—the
 
 ## 1. What are we building? (Worked DFD: Mengty Learns)
 **Mengty Learns** has two distinct data flows:
-1. **Reader flow:** Visitor browser loads pre-rendered pages from a Cloudflare Worker (Next.js via OpenNext) and stores flashcard/quiz progress in `localStorage` (`mt-*-v1`).
+1. **Reader flow:** Visitor browser loads pages from Vercel (Next.js, every route pre-rendered at build time) and stores flashcard/quiz progress in `localStorage` (`mt-*-v1`).
 2. **Inbox flow (`.github/workflows/inbox.yml`):** A scheduled GitHub Action fetches external RSS feeds via `scripts/inbox.mjs` and writes a private GitHub Issue (`permissions: issues: write`).
 
 <Diagram
   id="threat-model-dfd"
-  ariaLabel="Data-flow diagram for Mengty Learns showing Cloudflare Worker to Browser with localStorage, and external RSS feeds to CI runner to GitHub Issues"
+  ariaLabel="Data-flow diagram for Mengty Learns showing Vercel to Browser with localStorage, and external RSS feeds to CI runner to GitHub Issues"
   caption="Trust boundaries sit between Browser and localStorage, and between external RSS feeds and the GitHub Actions runner."
   nodes={[
-    { id: 'cdn', label: 'Cloudflare Worker', subtitle: 'Pre-rendered pages', icon: 'gateway', category: 'edge', rank: 0, order: 0 },
+    { id: 'cdn', label: 'Vercel', subtitle: 'Pre-rendered pages', icon: 'gateway', category: 'edge', rank: 0, order: 0 },
     { id: 'browser', label: 'Visitor Browser', subtitle: 'Renders MDX + JS', icon: 'user', category: 'client', rank: 1, order: 0 },
     { id: 'ls', label: 'localStorage', subtitle: 'mt-*-v1 JSON', icon: 'db', category: 'data', rank: 2, order: 0 },
     { id: 'rss', label: 'External RSS', subtitle: 'Untrusted XML', icon: 'service', category: 'external', rank: 0, order: 1 },

@@ -30,8 +30,6 @@ sources:
     url: https://opentelemetry.io/docs/collector/
   - title: "Google SRE Book: Monitoring Distributed Systems"
     url: https://sre.google/sre-book/monitoring-distributed-systems/
-  - title: "Cloudflare Workers Docs: Observability"
-    url: https://developers.cloudflare.com/workers/observability/
 ---
 
 ## TL;DR
@@ -60,7 +58,7 @@ Without structured observability, teams either fly blind ("users say it's slow")
 - **Alert on symptoms, debug with causes:** Page an engineer when an **SLO** (e.g., 99.9% of requests `< 500 ms` and non-5xx) burns its **error budget** too fast—not every time a single Pod hits 85% CPU.
 
 ### 3. Static site vs backend needs
-- **A static site like Mengty Learns:** Pre-rendered HTML/CSS/JS has no database, no queue, and no microservices. When deployed to Cloudflare Workers (`docs/deploy/CLOUDFLARE-WORKERS-PLAN.md`), built-in **Workers Logs & Analytics** (status codes, edge latency, 4xx/5xx counts) plus synthetic uptime checks are plenty. Running Prometheus + Tempo + Loki for static files would be pure overhead.
+- **A static site like Mengty Learns:** Pre-rendered HTML/CSS/JS has no database, no queue, and no microservices. It is hosted on Vercel. The repo's own check is the `production` job in `quality.yml`: after each deploy of `main` it runs Lighthouse against the live site. For request logs and status codes, check the Vercel dashboard. With synthetic uptime checks, that is plenty. Running Prometheus + Tempo + Loki for static files would be pure overhead.
 - **A multi-service backend:** Needs **OpenTelemetry** SDKs emitting OTLP metrics, traces, and structured logs through an **OTel Collector** so you can correlate a 500 spike across API, Redis, Postgres, and async workers.
 
 ## Real-world analogy
@@ -105,7 +103,7 @@ export function logRequest(entry: {
 ```
 
 ## When you DON'T need this
-- **Static sites and small personal apps (like this one):** Platform analytics (Cloudflare Workers Observability / HTTP status logs) + CI checks cover 99% of needs without self-hosting Grafana, Prometheus, or Jaeger.
+- **Static sites and small personal apps (like this one):** The hosting platform's logs (for this site, check the Vercel dashboard) + CI checks cover 99% of needs without self-hosting Grafana, Prometheus, or Jaeger.
 - **High-cardinality metrics traps:** Putting `user_id` or full URLs with query strings as Prometheus metric labels explodes time-series cardinality and can crash your metrics server—keep high-cardinality IDs in logs and traces, not metric labels.
 - **Cost / complexity trade-off:** Full observability stacks can easily cost 10–25% of your compute bill (ingestion + retention for verbose debug logs and 100% trace sampling). Control cost with structured `info`/`error` log levels, tail/head trace sampling, and short raw-log retention.
 
@@ -189,4 +187,3 @@ export function logRequest(entry: {
 - [OpenTelemetry Docs: Signals (Traces, Metrics, Logs)](https://opentelemetry.io/docs/concepts/signals/)
 - [OpenTelemetry Docs: Collector](https://opentelemetry.io/docs/collector/)
 - [Google SRE Book: Monitoring Distributed Systems](https://sre.google/sre-book/monitoring-distributed-systems/)
-- [Cloudflare Workers Docs: Observability](https://developers.cloudflare.com/workers/observability/)

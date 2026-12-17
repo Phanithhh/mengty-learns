@@ -104,7 +104,7 @@ sudo ufw status verbose
 Even with a strong password, Postgres (`5432`), MySQL (`3306`), and Redis (`6379`) should **never** be open to `0.0.0.0/0`. Bind them to `127.0.0.1` when running on the same host, or restrict them to your private VPC subnet / WireGuard interface (`ufw allow in on wg0 to any port 5432`).
 
 ## When you DON'T need this
-- **Static sites / serverless platforms:** Hosting static files on Cloudflare Workers means there is no VM, kernel firewall, or open TCP port to manage.
+- **Static sites / serverless platforms:** Hosting a static site on a platform like Vercel (as this site does) means there is no VM, kernel firewall, or open TCP port to manage.
 - **Behind a managed load balancer with no public VM IP:** If your app instances live in a private subnet with zero public IP and a cloud security group only permits traffic from the load balancer, duplicating complex `nftables` rules inside each ephemeral container host is unnecessary.
 - **Cost / complexity trade-off:** Adding both cloud security groups and host `ufw` takes 5 minutes to configure and costs $0, in exchange for defense-in-depth if either layer is misconfigured.
 

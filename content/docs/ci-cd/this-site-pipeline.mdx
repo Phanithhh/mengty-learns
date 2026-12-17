@@ -1,24 +1,23 @@
 ---
 title: CI/CD for This Site
-description: The five GitHub Actions workflows behind Mengty Learns, from PR checks and MiniBank Maven tests to tag-only deploys to Cloudflare Workers with a GitHub Release.
+description: The five GitHub Actions workflows behind Mengty Learns, from PR checks and MiniBank Maven tests to tag releases, while Vercel does the deploys.
 updated: "2026-12-17"
 verified: "2026-12-17"
 kind: note
 type: how-to
 level: intermediate
-tags: [ci-cd, github-actions, nextjs, labs, cloudflare-workers, interview]
+tags: [ci-cd, github-actions, nextjs, labs, vercel, interview]
 tested_with:
   pnpm: "11.6.0 (ci.yml pin)"
-  wrangler: "4.168.0 (package.json)"
 cards:
   - q: "How many workflows does this repo have, and which one deploys?"
-    a: "Five: ci, quality, labs, inbox, deploy. Only deploy.yml deploys, and only on a vX.Y.Z tag."
-  - q: "What does a pull request get from deploy.yml?"
-    a: "The checks and, for same-repo PRs, a preview Worker version with its own URL. It is not live."
+    a: "Five: ci, quality, labs, inbox, release. None of them deploys. Vercel's Git integration deploys every push to main."
+  - q: "What does a pull request get?"
+    a: "The checks from ci.yml and quality.yml, and a Vercel preview URL. It is not live."
   - q: "Which workflow runs the MiniBank Java tests?"
     a: "labs.yml, job java: Maven on Temurin 25, with Testcontainers using the runner's Docker."
-  - q: "How do you roll back a bad production release of this site?"
-    a: "wrangler rollback to the previous Worker version (RUNBOOK section 3), then ship a PATCH release."
+  - q: "How do you roll back a bad production deploy of this site?"
+    a: "In Vercel, Deployments, use Instant Rollback (or Promote to Production) on the last good deployment (RUNBOOK section 3). Then revert on main and ship a PATCH release."
 related:
   - ci-cd/pipeline-anatomy
   - ci-cd/deploy-and-rollback
@@ -27,43 +26,43 @@ related:
 sources:
   - title: "GitHub Actions Documentation"
     url: https://docs.github.com/en/actions
-  - title: "Cloudflare Workers: Versions and deployments"
-    url: https://developers.cloudflare.com/workers/configuration/versions-and-deployments/
+  - title: "Vercel Docs: Git integration"
+    url: https://vercel.com/docs/git
   - title: "pnpm: Continuous Integration"
     url: https://pnpm.io/continuous-integration
 ---
 
 ## TL;DR
-Five workflows: `ci.yml` and `quality.yml` check every PR, `labs.yml` tests the labs (including MiniBank in Java), `inbox.yml` opens a weekly reading issue, and `deploy.yml` makes previews for PRs.
-Production deploys happen **only** when a `vX.Y.Z` tag is pushed; the same run then creates the GitHub Release.
+Five workflows: `ci.yml` and `quality.yml` check every PR, `labs.yml` tests the labs (including MiniBank in Java), `inbox.yml` opens a weekly reading issue, and `release.yml` turns a `vX.Y.Z` tag into a GitHub Release.
+**No workflow deploys.** Vercel's Git integration builds and deploys every push to `main` to production, and gives each PR a preview URL.
 
 ## Key terms
 
 | Term | Standard meaning, in plain words | Source |
 |---|---|---|
-| **Workflow** | A configurable automated process in `.github/workflows/`, made of jobs, so that events in the repo run checks or deploys | GitHub docs |
-| **Worker version** | An immutable upload of a Cloudflare Worker's code and config, so that it can be previewed or deployed and rolled back to | Cloudflare docs, Versions and deployments |
-| **Release tag** | A SemVer git tag (`vX.Y.Z`) that marks a commit as a release, so that deploys are tied to a version | AGENTS.md section 8 |
+| **Workflow** | A configurable automated process in `.github/workflows/`, made of jobs, so that events in the repo run checks or releases | GitHub docs |
+| **Git integration** | The hosting platform watches the repo and builds and deploys each push itself, so CI needs no deploy secrets | Vercel docs |
+| **Release tag** | A SemVer git tag (`vX.Y.Z`) that marks a commit on `main` as a release, so that each release has a version and notes | AGENTS.md section 8 |
 
 ## Example: one change to this site, end to end
-1. You open a PR. `ci.yml` and `quality.yml` run lint, typecheck, build, Lighthouse and axe. `deploy.yml` builds the Worker and uploads a **preview version** with a `pr-<n>` alias. Nothing is live.
-2. The PR is merged into `main`. Checks run again; nothing deploys.
-3. The lead bumps `package.json` to `0.4.2`, commits `chore(release): v0.4.2`, and pushes tag `v0.4.2`.
-4. `deploy.yml` checks that the tag matches `package.json` and is on `main`, runs the checks, deploys to `learn.limmengty.com`, then the `release` job creates GitHub Release `v0.4.2`.
+1. You open a PR. `ci.yml` and `quality.yml` run lint, typecheck, build, Lighthouse and axe. Vercel builds the branch and posts a **preview URL**. Nothing is live.
+2. The PR is merged into `main`. Vercel deploys that commit to `learn.limmengty.com`. The `production` job in `quality.yml` waits for the Vercel status, then runs Lighthouse against the live site.
+3. The lead bumps `package.json` to `0.4.2`, commits `chore(release): v0.4.2` on `main`, and pushes tag `v0.4.2`.
+4. `release.yml` checks that the tag matches `package.json` and is on `main`, runs lint, typecheck, test and build, then creates GitHub Release `v0.4.2`.
 
-The same shape fits a bank service: PR checks, merge, then a **tagged** release that deploys one tested artifact and leaves an audit record.
+So **merging to `main` is the deploy**. Only merge what is ready to go live.
 
 ## The five workflows
 
 | Workflow | Trigger | What it does |
 |---|---|---|
 | `ci.yml` | `push` to `main` or `mengtylearns-mvp`, `pull_request` | `pnpm install --frozen-lockfile`, lint, typecheck, build |
-| `quality.yml` | `push` to `main`, `pull_request`, manual | OpenNext build, Lighthouse CI and axe against the Worker preview |
+| `quality.yml` | `push` to `main`, `pull_request`, manual | Build, then Lighthouse CI and axe against `next start`. On `main`, Lighthouse against Vercel production |
 | `labs.yml` | Changes under `labs/**` | `hadolint` + `docker build`, OpenTofu + `tflint`, `kubeconform`, `actionlint`, and Maven tests for Java labs |
 | `inbox.yml` | Monday 09:00 UTC, manual | `scripts/inbox.mjs`, then creates or updates the "Inbox week NN" issue |
-| `deploy.yml` | `pull_request`, tags `vX.Y.Z` | PR: preview Worker version. Tag: production deploy, then GitHub Release |
+| `release.yml` | tags `vX.Y.Z` | Tag checks, lint, typecheck, test, build, then the GitHub Release |
 
-All five set `permissions: contents: read` at the top and pin every action to a 40-character commit SHA. Only two jobs get more: `inbox` (`issues: write`) and `release` (`contents: write`).
+All five set `permissions: contents: read` at the top and pin every action to a 40-character commit SHA. Only three jobs get more: `inbox` (`issues: write`), `release` (`contents: write`) and `production` in `quality.yml` (`statuses: read`, to read the Vercel commit status).
 
 ## Do it
 
@@ -93,41 +92,45 @@ Each job first checks whether matching files exist, so it skips tools it doesn't
     cache: maven
 ```
 
-### 3. Tag-only production deploy (`deploy.yml`)
+### 3. Tag-only releases (`release.yml`)
 
-```yaml title=".github/workflows/deploy.yml (excerpt)"
+```yaml title=".github/workflows/release.yml (excerpt)"
 on:
-  pull_request:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 permissions:
   contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 ```
 
-Production deploys never overlap and are never cancelled half-way (`concurrency` group `deploy-production`). Deploy credentials are repository secrets (`CLOUDFLARE_API_TOKEN`), and fork PRs get none, so they stop after the checks. See [OIDC, not keys](/docs/ci-cd/oidc-not-keys) for the keyless alternative where the cloud supports it.
+Releases never overlap and are never cancelled half-way. The `release` job uses only the per-job `GITHUB_TOKEN`; GitHub Actions holds **no deploy secrets**, because Vercel builds from the repo itself. See [OIDC, not keys](/docs/ci-cd/oidc-not-keys) for when a pipeline does have to deploy.
 
 ## Gotchas
 - **Lockfile drift:** changing `package.json` without `pnpm-lock.yaml` fails `--frozen-lockfile` at once.
-- **Mixed pin comments:** `ci.yml` and `inbox.yml` comment their SHAs as `# v4`, while `deploy.yml` and `quality.yml` use `# v7.0.1`. Both are SHA-pinned; the comment is only a label for people and Renovate.
+- **Mixed pin comments:** `ci.yml` and `inbox.yml` comment their SHAs as `# v4`, while `release.yml` and `quality.yml` use `# v7.0.1`. Both are SHA-pinned; the comment is only a label for people and Renovate.
 - **Path filters:** a lab tool that reads files outside `labs/**` won't trigger `labs.yml` unless you widen `paths:`.
 - **Tag must match:** a tag that differs from `package.json` `version`, or isn't on `main`, is rejected.
+- **Main is live:** a push to `main` deploys even if `ci.yml` later fails. Keep `main` green and merge only finished work.
 
 ## Production checklist
 - [ ] Every workflow keeps `contents: read` at the top; extra permissions only per job.
 - [ ] Every `uses:` is SHA-pinned, updated by Renovate.
-- [ ] Production deploys only from a SemVer tag, with a GitHub Release.
+- [ ] Only ready work is merged to `main`; each release is a SemVer tag with a GitHub Release.
 - [ ] Rollback steps written down and tried (`docs/deploy/RUNBOOK.md`).
 
 ## Say it in an interview
 
 <Callout title="Say it in an interview (30 seconds)">
-"My learning site has five GitHub Actions workflows. PRs run lint, typecheck, build, Lighthouse and accessibility checks, and get a preview deploy that isn't live. Production deploys only from a SemVer tag that must match `package.json` and be on main; the same run creates the GitHub Release, so every deploy is a release. Every action is SHA-pinned and the token is read-only by default. The trade-off is ceremony: a one-line fix still needs a version bump and a tag, but I always know what's live and can roll back by version."
+"My learning site has five GitHub Actions workflows. PRs run lint, typecheck, build, Lighthouse and accessibility checks, and Vercel gives each PR a preview URL. Vercel's Git integration deploys main to production, so CI holds no deploy secrets. A SemVer tag that must match `package.json` and be on main creates the GitHub Release. Every action is SHA-pinned and the token is read-only by default. The trade-off: merging is deploying, so main must always be ready, and rollback is done in the Vercel dashboard."
 </Callout>
 
 | Junior answer | Senior answer |
 |---|---|
-| "Merging to main deploys." | "Merging only checks. A tag deploys, and the deploy creates the release, so audit and rollback map to a version." |
+| "CI needs a deploy token." | "With a Git integration the platform pulls from the repo, so CI has no deploy secret to leak." |
 | "CI has write access so it can do things." | "Read-only by default; write only for the one job that needs it." |
 
 **Follow-up questions to expect**
@@ -135,21 +138,21 @@ Production deploys never overlap and are never cancelled half-way (`concurrency`
 | Question | Short answer |
 |---|---|
 | Why a preview per PR? | Reviewers see the real build on the real platform before merge, without touching production. |
-| What if the deploy fails after the tag? | No release is created; fix and re-create the tag on the fix (allowed only before a release exists). |
+| What if the Vercel deploy of `main` fails? | Production stays on the last good deployment. `quality.yml` fails its `production` job; fix `main` before anything else. |
 | How would this look for a bank API? | Same stages, plus an approval environment, image signing and a change record. |
 
 ## Practice: solve it, then explain it
 
-**Problem.** A teammate wants `deploy.yml` to deploy on every push to `main` "to save time", and to give the whole workflow `contents: write` so the release step works. What do you answer?
+**Problem.** A teammate wants to add a step that runs `vercel --prod` from GitHub Actions "to be sure it deploys", and to give the whole workflow `contents: write` so the release step works. What do you answer?
 
 <details>
 <summary>Show a model answer</summary>
 
-1. **Keep tag-only deploys.** Pushing to `main` would deploy unversioned code with no release record, and rollback would no longer map to a version.
+1. **Don't deploy from CI or a laptop.** Vercel already deploys `main`. A second deploy path needs a Vercel token in GitHub secrets and can push code that is not on `main` (AGENTS.md forbids `vercel --prod`).
 2. **Keep write access per job.** Only the `release` job needs `contents: write`. If the build or a third-party action is compromised, a read-only token can't push code or move tags.
-3. To save time, make the release steps easy (a script for bump + tag), not less safe.
+3. To be sure it deployed, watch the Vercel commit status, as the `production` job in `quality.yml` already does.
 
-**Say it:** "Tags give us versioned, auditable deploys, and least privilege per job limits the damage of a bad action. Speed comes from tooling, not from removing the gate."
+**Say it:** "One deploy path, with no secret in CI, and least privilege per job. We check the deploy; we don't add a second one."
 
 </details>
 
@@ -157,11 +160,11 @@ Production deploys never overlap and are never cancelled half-way (`concurrency`
 
 <Quiz questions={[
   {
-    question: "You merge a PR into main. What does deploy.yml do?",
+    question: "You merge a PR into main. What happens?",
     options: [
-      { label: "Nothing: production deploys only on a vX.Y.Z tag", description: "Pushes to main run checks in ci.yml and quality.yml only.", correct: true },
-      { label: "Deploys to production", description: "That would skip the release rule." },
-      { label: "Creates a GitHub Release", description: "The release is created only after a tag deploy succeeds." }
+      { label: "Vercel deploys main to production; CI and Quality Gates run checks", description: "Vercel's Git integration deploys every push to main. No workflow deploys.", correct: true },
+      { label: "Nothing goes live until a vX.Y.Z tag is pushed", description: "The tag only creates the GitHub Release. Vercel already deployed main." },
+      { label: "release.yml creates a GitHub Release", description: "release.yml runs only on a vX.Y.Z tag." }
     ]
   },
   {
@@ -175,7 +178,7 @@ Production deploys never overlap and are never cancelled half-way (`concurrency`
   {
     question: "Which job in this repo gets contents: write?",
     options: [
-      { label: "Only the release job in deploy.yml", description: "It needs it to create the GitHub Release.", correct: true },
+      { label: "Only the release job in release.yml", description: "It needs it to create the GitHub Release.", correct: true },
       { label: "Every job, to be safe", description: "The default is read-only on purpose." },
       { label: "The inbox job", description: "It gets issues: write, not contents: write." }
     ]
@@ -184,5 +187,5 @@ Production deploys never overlap and are never cancelled half-way (`concurrency`
 
 ## Sources
 - [GitHub Actions Documentation](https://docs.github.com/en/actions)
-- [Cloudflare Workers: Versions and deployments](https://developers.cloudflare.com/workers/configuration/versions-and-deployments/)
+- [Vercel Docs: Git integration](https://vercel.com/docs/git)
 - [pnpm: Continuous Integration](https://pnpm.io/continuous-integration)

@@ -1,12 +1,12 @@
 ---
 title: "HTTP Security Headers Cheatsheet"
-description: CSP, HSTS, nosniff, Referrer-Policy, Permissions-Policy and frame-ancestors, set in Spring Security and in this site's Next.js and Workers config.
-updated: "2026-12-16"
+description: CSP, HSTS, nosniff, Referrer-Policy, Permissions-Policy and frame-ancestors, set in Spring Security and in this site's Next.js config on Vercel.
+updated: "2026-12-17"
 verified: "2026-12-16"
 kind: cheatsheet
 type: reference
 level: beginner
-tags: [security, headers, csp, hsts, cloudflare, asvs, java, interview]
+tags: [security, headers, csp, hsts, vercel, asvs, java, interview]
 tested_with:
   java: "25 (compiled only)"
   spring-boot: "4.2.0 (compiled only)"
@@ -32,8 +32,6 @@ sources:
     url: https://docs.spring.io/spring-security/reference/servlet/exploits/headers.html
   - title: "OWASP ASVS 5.0: V3 Web Frontend Security & V12 Secure Communication"
     url: https://github.com/OWASP/ASVS
-  - title: "Cloudflare Workers: Static Assets Headers"
-    url: https://developers.cloudflare.com/workers/static-assets/headers/
   - title: "Next.js Docs: headers()"
     url: https://nextjs.org/docs/app/api-reference/config/next-config-js/headers
   - title: "MDN: Strict-Transport-Security"
@@ -118,30 +116,32 @@ Spring writes HSTS only on HTTPS requests. Behind a proxy that ends TLS, the app
 | `Cross-Origin-Opener-Policy` | `same-origin` | Isolates top-level browsing context from cross-origin popups (Spectre/XS-Leak mitigation). |
 | `Cross-Origin-Embedder-Policy` | `require-corp` | Opts into cross-origin isolation (`SharedArrayBuffer`); only enable if all subresources send CORP/CORS. |
 
-## Cloudflare Workers `_headers` & `next.config.mjs` (this repo)
+## `next.config.mjs` on Vercel (this repo)
 
-> **Repo status:** In this repository, `lib/security-headers.mjs` defines the shared `securityHeaders` array used by `next.config.mjs` `headers()` (for HTML, RSC, and route handler responses built by the Worker) and mirrored in `public/_headers` (for static assets served from `.open-next/assets`, enforced by `lib/security-headers.test.ts`).
+> **Repo status:** This site is hosted on Vercel. `lib/security-headers.mjs` defines one `securityHeaders` array, and `next.config.mjs` `headers()` sends it on every path (`/:path*`). On Vercel, `next.config` headers apply to pages **and** static files, so this is the only place they are defined. `lib/security-headers.test.ts` checks that every path gets exactly these headers.
 
 This site still allows `'unsafe-inline'` scripts, because a static Next.js page has no per-request nonce. A bank app that renders each response should use a nonce instead ([XSS and CSP](/docs/security/xss-csp)).
 
 ```text
-# public/_headers (excerpt of the real file; service-worker rules left out)
-/_next/static/*
-  Cache-Control: public, max-age=31536000, immutable
+# Headers on every response (from lib/security-headers.mjs)
+Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+Strict-Transport-Security: max-age=31536000; includeSubDomains
+X-Content-Type-Options: nosniff
+Referrer-Policy: strict-origin-when-cross-origin
+Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+X-Frame-Options: DENY
+```
 
-/*
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://cloudflareinsights.com; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
-  Strict-Transport-Security: max-age=31536000; includeSubDomains
-  X-Content-Type-Options: nosniff
-  Referrer-Policy: strict-origin-when-cross-origin
-  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
-  X-Frame-Options: DENY
+```js title="next.config.mjs (excerpt; service-worker rules left out)"
+async headers() {
+  return [{ source: '/:path*', headers: securityHeaders }];
+}
 ```
 
 ## Gotchas
 - **HSTS `preload` is hard to undo:** Submitting to the HSTS preload list bakes your domain into browser binaries. If a legacy internal subdomain still uses plain HTTP, `includeSubDomains` + `preload` will break it for months.
 - **COEP breaks third-party embeds:** Adding `Cross-Origin-Embedder-Policy: require-corp` blocks third-party images/iframes that lack `Cross-Origin-Resource-Policy: cross-origin` or CORS headers.
-- **`_headers` does not apply to Worker-rendered routes or `next dev`:** On Cloudflare Workers with Static Assets, `public/_headers` only applies to static asset responses—Worker-rendered HTML/RSC routes must also return headers from `next.config.mjs` `headers()`. Verify both with `curl -I`.
+- **Each host applies headers differently:** on Vercel, `next.config.mjs` `headers()` covers pages and static files. Other hosts may need a second config for static files. Check a page and a static file with `curl -I` after every hosting change.
 
 ## Production checklist
 - [ ] `X-Content-Type-Options: nosniff` and `Referrer-Policy` are set on all responses.
@@ -218,7 +218,6 @@ This site still allows `'unsafe-inline'` scripts, because a static Next.js page 
 ## Sources
 - [OWASP HTTP Headers Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html)
 - [OWASP ASVS 5.0 (GitHub)](https://github.com/OWASP/ASVS)
-- [Cloudflare Workers: Static Assets Headers](https://developers.cloudflare.com/workers/static-assets/headers/)
 - [Next.js Docs: headers()](https://nextjs.org/docs/app/api-reference/config/next-config-js/headers)
 - [MDN: Strict-Transport-Security](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Strict-Transport-Security)
 - [MDN: Content-Security-Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy)

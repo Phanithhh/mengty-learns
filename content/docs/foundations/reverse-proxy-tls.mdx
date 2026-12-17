@@ -117,7 +117,7 @@ server {
 </Tabs>
 
 ## When you DON'T need this
-- **Static sites on a managed edge (like this site):** Cloudflare Workers/Pages or Vercel already terminate TLS, issue certificates, and compress assets—running Nginx in front would add a redundant hop and a VM to patch.
+- **Static sites on a managed edge (like this site):** Platforms like Vercel (this site's host) or Cloudflare already terminate TLS, issue certificates, and compress assets—running Nginx in front would add a redundant hop and a VM to patch.
 - **Internal cluster-only services:** If a service is only called by other Pods inside a private VPC or service mesh, you don't need a public-facing Nginx/Caddy instance on every node.
 - **Cost / complexity trade-off:** Running your own Caddy/Nginx on a VM is cheap ($5–$10/mo), but you own OS patching, firewall rules (`80`/`443` open, `3000` blocked externally), and certificate renewal alerts. A managed load balancer or edge eliminates VM maintenance in exchange for per-hour or per-request pricing.
 

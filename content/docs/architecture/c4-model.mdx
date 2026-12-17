@@ -103,12 +103,12 @@ Think of **Google Maps**: Level 1 is the **country view** (Context), Level 2 is 
 ### Level 1 — System Context (Mengty Learns)
 <Diagram
   id="c4-mt-context"
-  ariaLabel="C4 Level 1 System Context for Mengty Learns: Learner, Author, GitHub Actions, and Static Host"
+  ariaLabel="C4 Level 1 System Context for Mengty Learns: Learner, and GitHub with Vercel, which deploys the site"
   caption="Level 1 (Context): Who uses Mengty Learns and what external systems it touches."
   nodes={[
     { id: 'learner', label: 'Learner', subtitle: 'Reads & reviews', icon: 'user', category: 'client', rank: 0, order: 0 },
     { id: 'mt', label: 'Mengty Learns', subtitle: 'Static learning app', icon: 'gateway', category: 'service', rank: 1, order: 0 },
-    { id: 'gh', label: 'GitHub + Actions', subtitle: 'Git & CI/CD', icon: 'git', category: 'external', rank: 2, order: 0 },
+    { id: 'gh', label: 'GitHub + Vercel', subtitle: 'Git, CI & hosting', icon: 'git', category: 'external', rank: 2, order: 0 },
   ]}
   edges={[
     { from: 'learner', to: 'mt', kind: 'request', label: 'HTTPS' },

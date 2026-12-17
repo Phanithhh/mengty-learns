@@ -145,7 +145,7 @@ containers:
 ```
 
 ## When you DON'T need this
-- **Non-Kubernetes platforms:** Cloudflare Workers (this site), serverless functions and plain Docker Compose (which uses `HEALTHCHECK`) don't use Kubernetes probes.
+- **Non-Kubernetes platforms:** Vercel (this site), serverless functions and plain Docker Compose (which uses `HEALTHCHECK`) don't use Kubernetes probes.
 - **Kubernetes `Job` / `CronJob` batch Pods:** Batch jobs run to completion and exit; they don't serve Service traffic and shouldn't have `readinessProbe` or `livenessProbe`.
 - **Cost / complexity trade-off:** Probes cost almost nothing in CPU (a lightweight `/healthz` handler returning `200 OK` takes microseconds), but poorly tuned timeouts (`timeoutSeconds: 1` on a GC-pausing app) or DB-coupled liveness probes can cause self-inflicted outages. Keep `/healthz` cheap and local to the process.
 

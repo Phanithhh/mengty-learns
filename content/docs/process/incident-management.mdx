@@ -56,7 +56,7 @@ On a **2-person team**, Person A is **IC + Comms** and Person B is **Operations*
 ## 3. Mitigation-first timeline
 1. **Detect & Acknowledge:** Alert fires or user reports issue.
 2. **Triage & Declare:** Assign severity + IC + Comms; open a single incident channel/thread.
-3. **Mitigate first:** Roll back the last deploy (`wrangler rollback` / `git revert`), disable a feature flag, or fail over. **Do not** spend 45 minutes live-debugging a bad deploy when a 60-second rollback restores users.
+3. **Mitigate first:** Roll back the last deploy (Instant Rollback in Vercel, `kubectl rollout undo`, or `git revert`), disable a feature flag, or fail over. **Do not** spend 45 minutes live-debugging a bad deploy when a 60-second rollback restores users.
 4. **Verify & Resolve:** Confirm error rates and key user journeys are green for 10–15 minutes before declaring resolved.
 5. **Postmortem (within 48 hours):** Write while memories and logs are fresh.
 
@@ -97,7 +97,7 @@ Technical explanation of the trigger and the underlying systemic gap.
 
 - **Scenario:** `[Training] SEV2 — Static search index returns 404 after build script refactor`
 - **What happened:** A fictional refactor renamed the generated search index path without updating the client fetch URL. `next build` succeeded, so the bug reached production.
-- **Mitigation:** At `T+9 min`, the on-call responder ran `wrangler rollback` to restore the previous Worker version while investigating.
+- **Mitigation:** At `T+9 min`, the on-call responder used **Instant Rollback** in the Vercel dashboard to put the last good production deployment back while investigating.
 - **Root cause (systemic, not "dev forgot"):** CI verified `next build` exited `0`, but had no post-build check asserting that the search endpoint returned `200` and non-empty JSON.
 - **Owned action items:**
   1. Add a Playwright/fetch assertion in `quality.yml` checking search returns results (`Owner: Lead`, `Due: +5 days`).
