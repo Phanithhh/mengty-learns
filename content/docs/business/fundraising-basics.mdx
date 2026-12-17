@@ -6,7 +6,7 @@ type: explanation
 level: beginner
 tags: [business, fundraising, bootstrapping, decision]
 status: stable
-updated: "2026-11-28"
+updated: "2026-12-17"
 verified: "2026-11-28"
 cards:
   - q: "What does raising money actually buy?"
@@ -24,6 +24,8 @@ related:
   - business/unit-economics
   - business/product-market-fit
 sources:
+  - title: "Y Combinator: SAFE documents"
+    url: https://www.ycombinator.com/documents
   - title: "Paul Graham: How to Fund a Startup"
     url: https://paulgraham.com/startupfunding.html
   - title: "Paul Graham: Default Alive or Default Dead?"
@@ -45,6 +47,17 @@ Raising money buys speed, not validation. Bootstrap when revenue can fund the ne
     "Explain dilution and use of funds in plain numbers",
   ]}
 />
+
+## Key terms
+
+| Term | Meaning in plain words | Source |
+|---|---|---|
+| **Pre-money valuation** | The value of the company just before new money comes in, so that you can work out the price of the shares sold | Y Combinator, SAFE documents |
+| **Post-money valuation** | Pre-money valuation plus the new investment, so that investor ownership = investment ÷ post-money | Y Combinator, SAFE documents |
+| **Dilution** | The drop in existing owners' share when new shares are issued, so that you see the ownership price of a cheque | Y Combinator, SAFE documents |
+| **SAFE** | A simple agreement for future equity: money now, shares later at a priced round, so that early rounds need less paperwork | Y Combinator, SAFE documents |
+| **Default alive** | A company that reaches profit with the money it has, at current growth and costs, so that you know if you must raise | Paul Graham, "Default Alive or Default Dead?" |
+
 
 ## 1. What fundraising is
 
@@ -173,6 +186,54 @@ Timelines vary. A round can take weeks or months. Plan for the longer case.
 - Comparing valuations without comparing terms.
 - Signing a term sheet without a lawyer.
 
+## Practice: solve it, then explain it
+
+**Problem.** Two founders own 100% between them. An investor offers $300,000 at a $1,200,000 pre-money valuation. Separately: the company has $90,000 in the bank, spends $15,000 a month, and earns $6,000 a month in gross profit, flat. Compute the investor's ownership and the runway without the raise.
+
+<details>
+<summary>Show a model answer</summary>
+
+- Post-money = 1,200,000 + 300,000 = **$1,500,000**
+- Investor ownership = 300,000 ÷ 1,500,000 = **20%**; founders keep **80%** between them (before any option pool).
+- Net burn = 15,000 − 6,000 = **$9,000 a month**
+- Runway = 90,000 ÷ 9,000 = **10 months**
+
+With flat profit the company is default dead in 10 months. The question is whether $300,000 buys a milestone, for example growth that makes the next round or profit reachable.
+
+**Say it:** "The raise costs 20% of the company. Without it we have ten months, so I would raise only if the money funds a clear milestone, not just more months of the same burn."
+
+</details>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "$250,000 at a $750,000 pre-money valuation. What share does the investor get?",
+    options: [
+      { label: "25%", description: "Post-money = 1,000,000; 250,000 ÷ 1,000,000 = 25%.", correct: true },
+      { label: "33%", description: "That divides by the pre-money, not the post-money." },
+      { label: "20%", description: "That would need a post-money of 1,250,000." }
+    ]
+  },
+  {
+    question: "$120,000 in the bank, net burn $10,000 a month. What is the runway?",
+    options: [
+      { label: "12 months", description: "120,000 ÷ 10,000 = 12.", correct: true },
+      { label: "10 months", description: "That divides by 12,000." },
+      { label: "120 months", description: "That divides by 1,000." }
+    ]
+  },
+  {
+    question: "When is raising money a weak idea?",
+    options: [
+      { label: "When you cannot say what the money will prove", description: "Money then buys a bigger burn, not progress.", correct: true },
+      { label: "When revenue already funds the next step", description: "That is a good reason to bootstrap, but raising can still buy speed." },
+      { label: "When the company is default alive", description: "Default alive gives you leverage; raising can still make sense." }
+    ]
+  }
+]} />
+
+
 ## Key takeaways
 
 <KeyTakeaways
@@ -196,3 +257,4 @@ Timelines vary. A round can take weeks or months. Plan for the longer case.
 - [Paul Graham: Default Alive or Default Dead?](https://paulgraham.com/aord.html)
 - [Y Combinator Startup Library](https://www.ycombinator.com/library)
 - [Y Combinator Startup School](https://www.startupschool.org/)
+- [Y Combinator: SAFE documents](https://www.ycombinator.com/documents)

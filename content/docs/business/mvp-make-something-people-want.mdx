@@ -6,7 +6,7 @@ type: explanation
 level: beginner
 tags: [business, mvp, experiments, product]
 status: stable
-updated: "2026-11-28"
+updated: "2026-12-17"
 verified: "2026-11-28"
 cards:
   - q: "What is an MVP?"
@@ -43,6 +43,17 @@ An MVP is the smallest test that can prove or kill the riskiest assumption. Ship
     "Write a decision rule before you ship",
   ]}
 />
+
+## Key terms
+
+| Term | Meaning in plain words | Source |
+|---|---|---|
+| **MVP** | The version of a product that gives the most validated learning about customers for the least effort, so that you test before you build | Eric Ries, *The Lean Startup* |
+| **Leap-of-faith assumption** | A belief the whole plan depends on that has not been tested yet, so that you test the riskiest one first | Eric Ries, *The Lean Startup* |
+| **Validated learning** | Progress shown by real customer behaviour, not by features shipped, so that you measure learning, not output | Eric Ries, *The Lean Startup* |
+| **Do things that don't scale** | Doing work by hand for early users, so that you learn fast before you automate | Paul Graham, "Do Things that Don't Scale" |
+| **Make something people want** | Y Combinator's motto, so that you judge an MVP by use and payment, not by praise | Paul Graham; Y Combinator |
+
 
 ## 1. What an MVP is not
 
@@ -98,7 +109,7 @@ The smallest test is a script that builds the report for one client. The manager
 - Did the manager ask to use it for another client?
 - Did the client notice a change in quality?
 
-The decision rule: if three of five managers send it twice with only minor edits, build the product. If not, change the data source or the output before writing more code.
+The decision rule: if three of five managers send it twice with only minor edits, build the product. If not, change the data source or the output before writing more code. Check it as a count: 4 of 5 managers sent it twice = 4 ≥ 3, so build; 2 of 5 = 2 is less than 3, so change the test.
 
 ## 5. Write the experiment down
 
@@ -153,6 +164,52 @@ The snippet is illustrative and is not run by this site. The important part is t
 Some products cannot be tested on real users without consent, safety review, or legal review. Health, finance, and children's products need more care.
 
 In those cases, use a prototype, a closed pilot, or a concierge test with clear consent. The principle stays the same: test the riskiest assumption as cheaply as is safe.
+
+## Practice: solve it, then explain it
+
+**Problem.** You test the weekly report script with 5 account managers for 2 weeks. Rule, written before: "Build if at least 3 of 5 send it to a client twice with only minor edits." Results: manager A sent 2 reports, B sent 2, C sent 1, D sent 0, E sent 2 but rewrote both. Total reports sent: 7. Build or not?
+
+<details>
+<summary>Show a model answer</summary>
+
+- Count only managers who sent **twice with minor edits**: A and B. E rewrote both, so E does not count.
+- 2 is less than 3, so the rule says **do not build yet**.
+- 7 reports sent sounds good, but the rule is about repeat trust, not volume.
+- Next step: ask E what they rewrote. If the data source is the problem, fix it and run the test again.
+
+**Say it:** "The test failed by one manager. I don't move the goalposts; I learn why E rewrote the report and rerun the test with the fix."
+
+</details>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "What is an MVP for?",
+    options: [
+      { label: "Testing the riskiest assumption with the least effort", description: "It is a learning tool, not a small product.", correct: true },
+      { label: "Shipping version 1 with fewer features", description: "A cut-down product can still test nothing." },
+      { label: "Impressing investors with a demo", description: "A demo is not evidence of demand." }
+    ]
+  },
+  {
+    question: "Rule: build if 4 of 10 users return in week 2. 3 return. What do you do?",
+    options: [
+      { label: "Don't build yet; find out why and change the test", description: "3 is less than 4, so the rule failed.", correct: true },
+      { label: "Build, because 3 is close", description: "Changing the rule after the result makes it useless." },
+      { label: "Lower the rule to 3 of 10", description: "That is moving the goalposts." }
+    ]
+  },
+  {
+    question: "Which signal is strongest for an MVP?",
+    options: [
+      { label: "A stranger pays for it", description: "Payment costs the user something real.", correct: true },
+      { label: "Many sign-ups on launch day", description: "Sign-ups do not show value." },
+      { label: "A long feature request list", description: "Requests are opinions until people use or pay." }
+    ]
+  }
+]} />
+
 
 ## Key takeaways
 

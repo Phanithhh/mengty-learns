@@ -6,24 +6,26 @@ type: explanation
 level: beginner
 tags: [business, side-project, product, validation]
 status: stable
-updated: "2026-11-28"
+updated: "2026-12-17"
 verified: "2026-11-28"
 cards:
   - q: "What turns a side project into a product?"
     a: "When users repeatedly return, pay, or ask for more, the project has product signals worth formalising."
-  - q: "Why do most side projects stay side projects?"
+  - q: "What keeps a side project from becoming a product?"
     a: "They solve the founder's problem, not a broader pain, and there is no test for demand."
   - q: "What is the first signal to look for?"
     a: "A user who completes the core job and wants to use it again or pay for it."
   - q: "When should you stop iterating and start building?"
-    a: "When the same strong signal appears from three or more independent users."
+    a: "When the signal meets the rule you wrote in advance, from users outside your own circle."
   - q: "What belongs in a productisation checklist?"
-    a: "Problem clarity, customer segment, value promise, pricing, channels, and a decision rule for go/no-go."
+    a: "Problem clarity, customer segment, value proposition, pricing, channels, and a decision rule for go/no-go."
 related:
   - business/idea-to-problem
   - business/mvp-make-something-people-want
   - business/product-market-fit
 sources:
+  - title: "The Mom Test (Rob Fitzpatrick)"
+    url: https://www.momtestbook.com/
   - title: "Y Combinator: YC's essential startup advice"
     url: https://www.ycombinator.com/library/4D-yc-s-essential-startup-advice
   - title: "Paul Graham: Do Things that Don't Scale"
@@ -40,6 +42,15 @@ A side project becomes a product when users repeatedly return, pay, or ask for m
     "Write a go/no‑go decision rule before scaling",
   ]}
 />
+
+## Key terms
+
+| Term | Meaning in plain words | Source |
+|---|---|---|
+| **Make something people want** | Y Combinator's motto, so that the test of a product is use and payment by others, not your own need | Y Combinator, "YC's essential startup advice" |
+| **Do things that don't scale** | Recruiting and serving the first users by hand, so that you learn before you automate | Paul Graham, "Do Things that Don't Scale" |
+| **Commitment** | A step that costs the user time, reputation or money (a prepayment, a pilot), so that you can tell real demand from politeness | Rob Fitzpatrick, *The Mom Test* |
+
 
 ## 1. From hobby to product
 Many side projects solve the creator's own need. To cross the gap, you need a signal that someone else feels the pain strongly enough to pay.
@@ -59,26 +70,77 @@ Many side projects solve the creator's own need. To cross the gap, you need a si
     { edge: 'ideation->prototype', title: 'Build the smallest version', text: 'Focus on the core job, not all features.' },
     { edge: 'prototype->user-test', title: 'Give it to strangers', text: 'Ask people outside your circle to try it.' },
     { edge: 'user-test->feedback', title: 'Measure the signal', text: 'Track repeat use, payment, or feature requests.' },
-    { edge: 'feedback->decide', title: 'Apply the rule', text: 'Go if three+ users show strong signal; otherwise pivot.' },
+    { edge: 'feedback->decide', title: 'Apply the rule', text: 'Go if strangers meet the rule you set; else pivot.' },
   ]}
  />
 
 ## 3. Productisation checklist
 <Template
   title="Productisation checklist"
-  text={"Problem: ...\nWho feels it: ...\nCore job: ...\nFirst test: ...\nSignal: repeat / pay / request\nThreshold: 3 independent users\nDecision: go / pivot / stop"}
+  text={"Problem: ...\nWho feels it: ...\nCore job: ...\nFirst test: ...\nSignal: repeat / pay / request\nThreshold (set before the test): ... strangers\nDecision: go / pivot / stop"}
  />
 
 A checklist keeps the team honest and gives the next person a clear starting point.
 
 ## 4. Worked example: the weekly report tool
-Imagine a developer who wrote a script that formats weekly reports in plain text. Three friends used it regularly and asked if they could pay $10 a month for a polished version. That is a strong signal. The developer wrote a decision rule: if five strangers outside the friend group also request the tool, build the product. If not, open‑source the script and move on.
+Imagine a developer who wrote a script that formats weekly reports. Three friends use it and say they would pay $10 a month. That is encouraging but weak: friends are polite, and "would pay" is a promise. The developer writes a rule first: "Build if at least 5 strangers prepay $10 for the first month within 30 days." Then they post a landing page in two online communities for report writers.
+
+- 400 visitors, 24 sign-ups: 24 ÷ 400 = 6% sign-up rate.
+- 6 strangers prepay: 6 ≥ 5, so the rule says build.
+- First revenue: 6 × $10 = $60 a month. Small, but it is money from people who owe the developer nothing.
+
+The numbers are illustrative, not benchmarks. If only 2 had prepaid, the plan was to open-source the script and move on.
 
 ## 5. Common mistakes
 - Building all features before asking anyone to pay.
 - Counting compliments from friends as demand.
 - Skipping the decision rule and iterating endlessly.
 - Ignoring the buyer who is not the user.
+
+## Practice: solve it, then explain it
+
+**Problem.** Your rule: "Go if at least 10 of the first 50 trial users outside my network use the tool in 3 different weeks." After 6 weeks: 50 trial users, 7 used it in 3 different weeks, 15 told you it is "really cool", 2 asked about a team plan. Go or not?
+
+<details>
+<summary>Show a model answer</summary>
+
+- Repeat users = 7 ÷ 50 = **14%**. The rule needs 10 ÷ 50 = **20%**. 7 is less than 10, so **not yet**.
+- "Really cool" from 15 people is praise, not use.
+- The 2 team-plan questions are a lead: talk to them. Maybe the real customer is a team, not a single user.
+
+**Say it:** "My rule said 10 repeat users and I got 7, so I won't scale yet. The team-plan questions suggest a different buyer, so my next test targets teams."
+
+</details>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "Which is the strongest signal that a side project could be a product?",
+    options: [
+      { label: "A stranger prepays", description: "Money from someone who owes you nothing is a commitment.", correct: true },
+      { label: "Friends say they would pay", description: "Friends are polite and 'would pay' is a promise." },
+      { label: "Many GitHub stars", description: "Stars are attention, not use or payment." }
+    ]
+  },
+  {
+    question: "500 visitors, 15 sign-ups. What is the sign-up rate?",
+    options: [
+      { label: "3%", description: "15 ÷ 500 = 0.03.", correct: true },
+      { label: "15%", description: "That treats the count as a percentage." },
+      { label: "33%", description: "That divides visitors by sign-ups." }
+    ]
+  },
+  {
+    question: "Why write the go/no-go rule before the test?",
+    options: [
+      { label: "So you cannot reinterpret the result to match your hopes", description: "A rule after the fact is a rationalisation.", correct: true },
+      { label: "Because tools require it", description: "No tool requires it; it protects your judgement." },
+      { label: "So you can skip measuring", description: "The rule only works if you measure against it." }
+    ]
+  }
+]} />
+
 
 ## Key takeaways
 <KeyTakeaways
@@ -97,3 +159,4 @@ Imagine a developer who wrote a script that formats weekly reports in plain text
 ## Sources
 - [Y Combinator: YC's essential startup advice](https://www.ycombinator.com/library/4D-yc-s-essential-startup-advice)
 - [Paul Graham: Do Things that Don't Scale](https://paulgraham.com/ds.html)
+- [The Mom Test (Rob Fitzpatrick)](https://www.momtestbook.com/)

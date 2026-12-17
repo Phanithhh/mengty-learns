@@ -1,14 +1,12 @@
 ---
 title: "Difficult Conversations"
-description: Navigate tense technical disagreements, missed commitments, and performance issues using a calm four-step structure.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Handle missed deadlines, tense disagreements and hard news with four calm steps (Prepare, Open, Listen, Agree) and SBI for the facts.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: concept
 type: explanation
 level: intermediate
-tags: [communication, conflict, alignment, listening]
-tested_with:
-  framework: "Prepare -> Open -> Listen -> Agree"
+tags: [communication, conflict, alignment, listening, interview]
 cards:
   - q: "What is the goal of the Prepare step before a difficult conversation?"
     a: "Separate verified facts from assumptions, clarify the shared goal, and decide what outcome you need."
@@ -22,16 +20,42 @@ related:
   - communication/giving-and-receiving-feedback
   - communication/team-conflict-and-trust
   - leadership/communication-and-listening
+  - career/story-bank
 sources:
-  - title: "Google re:Work: Guide to Understanding Team Effectiveness"
-    url: https://rework.withgoogle.com/en/guides/understanding-team-effectiveness
-  - title: "Center for Creative Leadership: Difficult Conversations"
-    url: https://www.ccl.org/
+  - title: "Center for Creative Leadership: Use Situation-Behavior-Impact (SBI) to Understand Intent"
+    url: https://www.ccl.org/articles/leading-effectively-articles/closing-the-gap-between-intent-vs-impact-sbii/
+  - title: "Google re:Work: Understand team effectiveness (Project Aristotle)"
+    url: https://rework.withgoogle.com/intl/en/guides/understand-team-effectiveness
+  - title: "Amy C. Edmondson (1999), Psychological Safety and Learning Behavior in Work Teams, Administrative Science Quarterly 44(2)"
+    url: https://doi.org/10.2307/2666999
 ---
 
 ## TL;DR
 
-Avoiding a hard conversation—about a missed deadline, a recurring outage, or a tense PR deadlock—lets small friction turn into team-wide resentment. A clear four-step structure—**Prepare -> Open -> Listen -> Agree**—keeps the talk respectful and productive.
+Avoiding a hard talk (a missed deadline, a repeated outage, a stuck PR) lets small friction grow. Use four steps: **Prepare, Open, Listen, Agree**.
+State the facts with SBI, listen until the other person feels heard, and end with one written owner and date.
+
+## Key terms
+
+| Term | Meaning (category, difference, purpose) | Source |
+|---|---|---|
+| **SBI** | A feedback model that names one Situation, the observable Behavior and its Impact, so that the talk starts from facts, not blame | [CCL](https://www.ccl.org/articles/leading-effectively-articles/closing-the-gap-between-intent-vs-impact-sbii/) |
+| **Psychological safety** | A shared belief held by members of a team that the team is safe for interpersonal risk taking, so that people raise bad news early | [Edmondson (1999)](https://doi.org/10.2307/2666999), quoted by [Google re:Work](https://rework.withgoogle.com/intl/en/guides/understand-team-effectiveness) |
+
+<MyTake>
+Prepare, Open, Listen, Agree is this site's own checklist, not a named model from a study. It puts SBI (to open) and paraphrasing (to listen) in an order you can remember under stress.
+</MyTake>
+
+## Example first: a missed date at a software house
+
+Dara promised the core-banking API mock to QA by Tuesday. It is Thursday, and the bank's UAT starts on Monday.
+
+| | What the team lead says |
+|---|---|
+| **Weak** (team channel) | "@Dara why is the mock STILL not done?? Second time this month." |
+| **Strong** (private call) | "Thanks for joining. We both want Monday's UAT to go well. We agreed Tuesday for the mock, and today is Thursday with no PR, so QA can't start. What's getting in the way?" |
+
+The weak one is public and blames. The strong one is private, opens with the shared goal, states facts and asks.
 
 <YouWillLearn
   items={[
@@ -106,6 +130,49 @@ Move the conversation to a private 1:1 call or room and follow four stages: **Pr
   ]}
 />
 
+## Use it in a behavioural interview
+
+**Likely question:** "Tell me about a difficult conversation you had with a colleague." (or "…a time someone missed a commitment")
+
+<Callout title="Model STAR answer (about 60 seconds)">
+**Situation:** "At a software house, I owned the integration with a bank's core system. A teammate had promised the API mock by Tuesday, and on Thursday there was still no PR. UAT started on Monday."
+
+**Task:** "I needed the mock in time, and I didn't want to blame him in front of the team."
+
+**Action:** "I asked him for a short private call. I started with the shared goal, a smooth UAT, then the facts: the date we agreed, no PR yet, QA waiting. Then I asked what was in the way and just listened. The bank had changed the message format and he'd also been pulled into a production issue. I repeated that back to check I understood. We cut the mock to the three happy-path calls QA needed first and agreed he'd post a PR by 16:00. I wrote the owner and time in our channel."
+
+**Result:** "QA started on Friday morning and UAT began on time. I also asked our lead to tell us earlier when people get pulled into production work."
+</Callout>
+
+| Weak answer | Strong answer |
+|---|---|
+| "I told him he had to finish it." | "I opened with our shared goal and the facts, then asked." |
+| "He had excuses." | "I learned two real blockers and repeated them back." |
+| "We sorted it out." | "We cut scope, agreed a time, and I wrote it down." |
+
+**Follow-ups to expect**
+
+| Question | Short answer |
+|---|---|
+| What if he had denied it was late? | "I'd go back to the written agreement and ask what changed. Facts, not opinions." |
+| When would you escalate? | "If it repeats after we agreed a fix, or at once for harassment or a security breach." |
+| What would you do differently? | "Check in on Tuesday, the day it was due, instead of waiting two days." |
+
+Save your own version in the [story bank](/docs/career/story-bank).
+
+## Practice: solve it, then explain it
+
+**Problem.** A tester keeps reopening your tickets with only "not working" as the comment. Three tickets this week. Write your opening (two or three sentences) for a private call. Say it aloud first.
+
+<details>
+<summary>Show a model answer</summary>
+
+"Thanks for making time. We both want these fixes to pass UAT quickly. This week three of my tickets came back with only 'not working', and I couldn't tell what failed, so each one took an extra day. Can you walk me through how you test them, so we can agree what a reopen comment should include?"
+
+**Say it:** "I open with the shared goal, give one clear fact and its impact, and then ask a question instead of making a demand."
+
+</details>
+
 ## Check yourself
 
 <Quiz questions={[
@@ -123,6 +190,14 @@ Move the conversation to a private 1:1 call or room and follow four stages: **Pr
       { label: "In a private 1:1 call or meeting, never a public Slack channel", description: "Private settings protect dignity and encourage honest dialogue.", correct: true },
       { label: "In the #engineering-general channel", description: "Public callouts trigger defensiveness and damage trust." },
       { label: "Only in a quarterly survey", description: "Waiting months lets the problem compound." }
+    ]
+  },
+  {
+    question: "Which opening sentence is best for a private talk about a missed deadline?",
+    options: [
+      { label: "\"We both want Monday's UAT to go well. We agreed Tuesday, and there's no PR yet. What's in the way?\"", description: "Shared goal, then SBI-style facts, then an open question.", correct: true },
+      { label: "\"Why are you always late?\"", description: "'Always' generalises and the question attacks the person." },
+      { label: "\"No worries, take your time.\"", description: "It avoids the problem, so UAT slips and nothing changes." }
     ]
   }
 ]} />

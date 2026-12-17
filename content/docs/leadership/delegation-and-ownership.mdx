@@ -1,107 +1,168 @@
 ---
 title: "Delegation and Ownership"
-description: How to delegate outcomes instead of micro-tasks, match autonomy levels to experience, and avoid delegating accountability without authority.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: "Hand over outcomes, not micro-tasks. Match how closely you check to the person's experience, and never give accountability without authority."
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: beginner
-tags: [leadership, delegation, ownership, autonomy, management]
-tested_with:
-  rework_guide: "Google re:Work (Manager Actions: Empower & Don't Micromanage)"
-  raci_playbook: "Atlassian Team Playbook (RACI)"
+tags: [leadership, delegation, ownership, autonomy, interview]
 cards:
-  - q: "What is the difference between delegating a task and delegating an outcome?"
-    a: "Task delegation dictates 'build this endpoint'; outcome delegation defines context, success criteria, constraints, decision boundaries, and a check-in date—letting the owner choose how."
-  - q: "Why should you never delegate accountability without authority?"
-    a: "Holding someone accountable for a result when they lack the access, decision rights, or resources to influence it creates helplessness and burnout."
-  - q: "What are the four progressive levels of delegation?"
-    a: "Direct (lead defines method), Guided (owner proposes, lead approves), Consultative (owner decides after consulting), and Autonomous (owner decides and owns outcome)."
-  - q: "What should a lead do when a delegated deliverable has a minor imperfection?"
-    a: "Coach the owner to fix or improve it rather than taking the work back—taking work back destroys ownership."
+  - q: "What is the difference between delegating a task and an outcome?"
+    a: "A task says 'build this endpoint'. An outcome gives context, success criteria, constraints, decision boundaries and a check-in date, and lets the owner choose how."
+  - q: "Why never give accountability without authority?"
+    a: "Holding someone responsible for a result they have no access or decision rights to change sets them up to fail."
+  - q: "What should you do when delegated work has a small flaw?"
+    a: "Coach the owner to fix it. Taking it back teaches them you are still the real owner."
+  - q: "In RACI, how many people are Accountable for one activity?"
+    a: "One. Many can be Responsible, but one person answers for the result."
 related:
   - process/raci
   - process/code-review
-  - leadership/clarity-and-alignment
+  - career/growing-mid-to-senior
+  - leadership/coaching-feedback-growth
 sources:
-  - title: "Google re:Work: Guide to Developing and Supporting Your Team"
-    url: https://rework.withgoogle.com/en/guides/managers-develop-and-support-your-team
   - title: "Atlassian Team Playbook: RACI Chart"
     url: https://www.atlassian.com/team-playbook/plays/raci
-  - title: "key-learning: Delegation and Ownership (author's notes)"
-    url: https://github.com/limme-learning/key-learning/blob/main/management-playbook/06-delegation-and-ownership.md
+  - title: "Camille Fournier, The Manager's Path (O'Reilly, 2017), ch. 3 Tech Lead (book)"
+    url: https://www.oreilly.com/library/view/the-managers-path/9781491973882/
+  - title: "Google re:Work: Guide to Developing and Supporting Your Team"
+    url: https://rework.withgoogle.com/en/guides/managers-develop-and-support-your-team
 ---
 
 ## TL;DR
-Delegate **outcomes, constraints, and decision boundaries**—not step-by-step instructions. Match your involvement to the engineer's readiness across four levels (**Direct → Guided → Consultative → Autonomous**), and never assign accountability without matching authority.
+Delegate **outcomes, constraints and decision boundaries**, not step-by-step instructions.
+Check more closely when someone is new, less as they grow. Never give **accountability without authority**.
 
-## Why it exists
-Google's Project Oxygen research highlighted that effective managers **empower their team and avoid micromanaging**. When a lead delegates only tiny tasks ("create this DTO, write this SQL query"), they remain the single brain in the room, and engineers never build system-level judgment.
+## Key terms
 
-## Mental model: four levels of delegation
+| Term | Meaning (category, difference, purpose) | Source |
+|---|---|---|
+| **Delegation** | The handover of a piece of work together with the authority to decide how to do it, so that the owner can act without waiting for you | Common management practice |
+| **Accountable (RACI "A")** | The single role that answers for an activity's result and signs it off, so that ownership is never shared and unclear | Atlassian RACI; see [RACI](/docs/process/raci) |
+| **Responsible (RACI "R")** | A role that does the work for an activity, so that the doing is separate from the signing off | Atlassian RACI |
 
-| Level | Lead involvement | Best fit | Example |
+## Example first: the junior and the CSV export
+
+You are the senior developer next to a junior, Sokha. The team needs a CSV export of failed transfers for the operations team.
+
+**Weak delegation:** "Make a controller, call `findFailed()`, write the columns id, amount, date." Sokha types it. She learns nothing about why ops needs it, and she asks you about every edge case.
+
+**Strong delegation:**
+
+```text
+"You own the failed-transfers CSV for ops, on staging by Thursday.
+Why: ops reconciles failed transfers by hand each morning.
+Must: only users with the ops role can download it; no full account numbers
+(mask all but the last 4); it must handle 50,000 rows.
+You decide: the module structure and the query.
+Check-in: show me your design on Tuesday, or ping me if blocked."
+```
+
+Now Sokha can make good choices alone, and you know when you'll see a risk.
+
+## Mental model: four levels of involvement (our working model)
+
+These levels are a working model for this site, not a formal standard. The idea, matching your involvement to the person's readiness, is common in leadership training.
+
+| Level | Your involvement | Fits | Example |
 |---|---|---|---|
-| **1. Direct** | Lead defines method and checks closely | New hire or high-risk first-time task | Junior engineer fixing their first production bug |
-| **2. Guided** | Owner proposes approach; lead reviews before build | Mid-level engineer stretching into design | Engineer designing a new service endpoint |
-| **3. Consultative** | Owner decides after consulting lead/peers | Experienced engineer on cross-cutting work | Engineer choosing a caching or retry strategy |
-| **4. Autonomous** | Owner owns decision, execution, and outcome | Senior engineer in an established domain | Senior engineer driving CI/CD reliability |
+| **1. Direct** | You define the method and check closely | First-time or high-risk task | A junior's first production bug fix |
+| **2. Guided** | They propose; you review before build | Stretching into design | A junior designing their first endpoint |
+| **3. Consultative** | They decide after asking you or peers | Experienced, cross-cutting work | Choosing a retry strategy |
+| **4. Autonomous** | They own decision, build and result | Known domain, proven track record | A senior owning CI reliability |
 
 ## Do it: 6-step outcome delegation
 
-1. **Pick a meaningful outcome:** Frame the deliverable, not just an activity.
-2. **Share the "why":** Explain the business context and who depends on it.
-3. **State non-negotiable constraints:** Security, auditability, latency, or release dates.
-4. **Define the decision boundary:** Clarify what the owner can decide alone vs what needs review.
-5. **Agree on check-in points:** Set a risk-check date *before* the deadline (e.g., *"Flag blockers by Tuesday"*).
-6. **Review and recognize:** Debrief what went well and credit the owner publicly.
-
-### Weak vs strong delegation
-
-```text
-Weak:
-"Build the stock-adjustment API."
-
-Strong:
-"You own delivering the stock-adjustment API to staging by Thursday.
-It must enforce role permissions, write an immutable audit log, pass
-unit and integration tests, and include OpenAPI docs for QA. You choose
-the internal module structure; flag any schema blockers by Tuesday."
-```
+1. **Pick a real outcome,** not just an activity.
+2. **Share the why:** who depends on it and what for.
+3. **State the must-haves:** security, audit, performance, date.
+4. **Draw the decision boundary:** what they decide alone, what needs review.
+5. **Set a check-in before the deadline:** "Flag blockers by Tuesday."
+6. **Review and give credit** in public.
 
 ## Gotchas
-- **Accountability without authority:** Asking someone to "own release quality" while denying them permission to block an untested PR sets them up to fail.
-- **Stealing ownership back:** If you rewrite their PR yourself at the first imperfection, you teach them that *you* are still the real owner. Coach and pair instead.
-- **Silent abdication:** "Autonomous" does not mean disappearing. Keep lightweight check-ins and remove organizational blockers.
+- **Accountability without authority:** "Own release quality" while they can't block an untested PR.
+- **Taking it back:** rewriting their PR at the first flaw. Pair instead.
+- **Disappearing:** autonomous doesn't mean no contact. Keep light check-ins.
+- **Backup lead limit:** when you cover for the lead, you delegate work on the sprint board, not new priorities. Priorities stay with the lead and PO.
 
-## Production checklist
-- [ ] Every delegated item has a clear **outcome**, **constraints**, and **risk-escalation date**.
-- [ ] The owner has the repo, environment, and decision authority required to succeed.
-- [ ] Ownership is visible in the issue tracker and team RACI (`process/raci`).
-- [ ] You use delegation deliberately to grow people one level up, not just to offload chores.
+## Use it in a behavioural interview
+
+**Likely question:** "Tell me about a time you delegated work or helped someone take ownership."
+
+<Callout title="Model STAR answer (about 60 seconds)">
+**Situation:** "Ops needed a CSV of failed transfers, and I was the senior developer next to a junior who had only done small bug fixes."
+
+**Task:** "I could build it in a day myself, but I wanted her to own a whole feature."
+
+**Action:** "I gave her the outcome, not steps: why ops needs it, the must-haves (ops role only, masked account numbers, 50,000 rows), what she could decide, and a design check on Tuesday. On Tuesday her query loaded everything into memory, so I asked how it would behave at 50,000 rows instead of fixing it. She switched to streaming the rows. I reviewed her PR like anyone else's."
+
+**Result:** "She shipped on Thursday and demoed it to ops herself. Two months later she owned the next ops report with no design check at all."
+</Callout>
+
+| Weak answer | Strong answer |
+|---|---|
+| "I gave her a ticket." | "I gave her the why, the must-haves and what she could decide." |
+| "Her query was wrong, so I fixed it." | "I asked how it would behave at 50,000 rows, and she fixed it." |
+| "It went fine." | "She demoed it herself, and owned the next report alone." |
+
+**Follow-ups to expect**
+
+| Question | Short answer |
+|---|---|
+| What if she had missed the deadline? | "The Tuesday check-in was there to catch that early. I'd cut scope with her before I'd take it over." |
+| When do you NOT delegate? | "During an incident with no time to coach, or for a one-way-door decision she can't yet judge." |
+
+## Practice: solve it, then explain it
+
+**Problem.** Rewrite "Fix the slow login" as an outcome delegation to a mid-level colleague.
+
+<details>
+<summary>Show a model answer</summary>
+
+```text
+"You own getting login p95 back under 800 ms before the payday peak next Friday.
+Why: support had many complaints last payday.
+Must: no change to password hashing settings without security review.
+You decide: where to profile and what to fix.
+Check-in: Wednesday, share what you found. Ping me any time you're blocked."
+```
+
+**Say it:** "I hand over a measurable outcome, the must-haves and a check-in, so they can own the how."
+
+</details>
 
 ## Check yourself
 
 <Quiz questions={[
   {
-    question: "An engineer is designing their first public API endpoint. Which delegation level fits best?",
+    question: "A junior is designing their first public API endpoint. Which level fits?",
     options: [
-      { label: "Guided: the engineer proposes the design and trade-offs, and the lead reviews before implementation", description: "Guided delegation builds design judgment while catching structural issues early.", correct: true },
-      { label: "Direct: the lead writes the exact file structure and SQL queries for them to type", description: "Over-specifying every line prevents the engineer from learning API design." },
-      { label: "Autonomous with zero check-ins until production", description: "Public APIs are hard to change later; a design review checkpoint protects both the team and the engineer." }
+      { label: "Guided: they propose the design, you review before build", description: "They build design judgment, and you catch problems before they are expensive.", correct: true },
+      { label: "Direct: you write the file layout and SQL for them to type", description: "Over-specifying stops them learning design." },
+      { label: "Autonomous, no check-in until production", description: "Public APIs are hard to change later: a review checkpoint protects everyone." }
     ]
   },
   {
-    question: "Why is 'taking the task back and finishing it yourself' harmful when a teammate struggles?",
+    question: "Why is taking a struggling teammate's task back usually harmful?",
     options: [
-      { label: "It destroys their sense of ownership and teaches the team that the lead will always rescue them", description: "Coaching them through the fix builds capability for next time.", correct: true },
-      { label: "It violates Git branching rules", description: "The harm is cultural and developmental, not a Git constraint." },
-      { label: "It always takes longer than pairing", description: "Even when doing it yourself feels faster today, it guarantees you remain the bottleneck tomorrow." }
+      { label: "It removes their ownership and keeps you as the bottleneck", description: "Coaching them through it builds capability for next time.", correct: true },
+      { label: "It breaks Git branching rules", description: "The harm is to learning and trust, not to Git." },
+      { label: "It is always slower than pairing", description: "It may be faster today; the cost comes tomorrow." }
+    ]
+  },
+  {
+    question: "In a RACI chart for 'release to production', how many people are Accountable?",
+    options: [
+      { label: "Exactly one", description: "One person answers for the result; many can be Responsible.", correct: true },
+      { label: "Everyone who touched the code", description: "That's Responsible, at most." },
+      { label: "None; the pipeline is accountable", description: "Tools don't own decisions; a person does." }
     ]
   }
 ]} />
 
 ## Sources
-- [Google re:Work: Guide to Developing and Supporting Your Team](https://rework.withgoogle.com/en/guides/managers-develop-and-support-your-team)
 - [Atlassian Team Playbook: RACI Chart](https://www.atlassian.com/team-playbook/plays/raci)
-- [key-learning: Delegation and Ownership (author's notes)](https://github.com/limme-learning/key-learning/blob/main/management-playbook/06-delegation-and-ownership.md)
+- Camille Fournier, *The Manager's Path* (O'Reilly, 2017). Book; chapter 3, Tech Lead. [Publisher page](https://www.oreilly.com/library/view/the-managers-path/9781491973882/)
+- [Google re:Work: Guide to Developing and Supporting Your Team](https://rework.withgoogle.com/en/guides/managers-develop-and-support-your-team)

@@ -1,39 +1,60 @@
 ---
 title: "Writing to Be Read: Bottom Line First"
-description: Put your conclusion, decision, or ask in the first two lines using the Pyramid Principle and plain language.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Put your conclusion, decision or ask in the first two lines (BLUF, from US Army writing rules), then reasons, then details.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: beginner
-tags: [communication, writing, pyramid-principle, clarity]
-tested_with:
-  guide: "Google Technical Writing"
+tags: [communication, writing, bluf, pyramid-principle, clarity, interview]
 cards:
+  - q: "Where does the term BLUF come from, and what does it ask for?"
+    a: "US Army writing rules (AR 25-50): put the main point at the beginning of the correspondence, the bottom line up front."
   - q: "What is the Pyramid Principle in technical writing?"
     a: "Lead with the main answer or recommendation first, then group supporting arguments underneath, and put raw data or details last."
   - q: "Why do busy engineers and leads prefer 'Bottom Line Up Front' (BLUF)?"
     a: "Readers immediately know why the message matters and what action is needed, even if they only read the first three lines."
-  - q: "How long should paragraphs and sentences be in technical writing?"
-    a: "Keep sentences short (under ~25 words) and paragraphs focused on one idea (3–4 lines max) with scannable headings or lists."
   - q: "What should replace 'I have a quick question' in an async message?"
     a: "Include the actual question, relevant context, and what you already tried in the very first message."
 related:
   - communication/async-status-updates
   - communication/writing-a-one-page-proposal
   - craft/writing-a-good-pr
+  - career/story-bank
 sources:
+  - title: "US Army Regulation 25-50, Preparing and Managing Correspondence (10 October 2020), paras 1-38 and 1-39"
+    url: https://armypubs.army.mil/epubs/DR_pubs/DR_a/ARN42124-AR_25-50-007-WEB-13.pdf
   - title: "Google Technical Writing One: Clear Sentences and Lists"
     url: https://developers.google.com/tech-writing/one
-  - title: "The Pyramid Principle (Barbara Minto, cited)"
-    url: https://en.wikipedia.org/wiki/Barbara_Minto
   - title: "digital.gov Plain Language Guidelines"
     url: https://digital.gov/guides/plain-language/
 ---
 
 ## TL;DR
 
-Busy readers skim from the top down. Put your **conclusion, ask, or decision** in the first two lines, group supporting reasons beneath it, and save background logs or history for the bottom.
+Busy readers skim from the top. Put your **conclusion, ask or decision** in the first two lines (**BLUF**).
+Then 2–3 reasons, then links and history at the bottom.
+
+## Key terms
+
+| Term | Meaning (category, difference, purpose) | Source |
+|---|---|---|
+| **BLUF** (bottom line up front) | A writing rule that puts the main point (recommendation, conclusion or ask) at the start of a message, so that the reader gets it in one quick read | US Army [AR 25-50](https://armypubs.army.mil/epubs/DR_pubs/DR_a/ARN42124-AR_25-50-007-WEB-13.pdf), para 1-38 |
+| **Pyramid Principle** | A way to order a document that starts with the answer and groups the supporting reasons under it, so that each level summarises the one below | Barbara Minto, *The Pyramid Principle* (book) |
+| **Plain language** | Writing that the intended reader can find, understand and use the first time, so that they can act without asking | [digital.gov](https://digital.gov/guides/plain-language/) |
+
+AR 25-50 says Army writing should be understood "in a single rapid reading", and that one of two essential requirements is to put the main point at the beginning (the other is active voice). For a memo it says: a short purpose sentence, then the recommendation or conclusion.
+
+## Example first: an email to your manager
+
+You found why the bank's mobile app shows "transfer failed" for some users.
+
+| | Email to your manager |
+|---|---|
+| **Weak** | "Hi bong, yesterday I started looking at the logs. First I checked the gateway, then the database, then I talked to the network team. It looks like maybe the timeout is 5 seconds and the partner bank is slow sometimes. So I think…" |
+| **Strong** | "**Ask:** Please approve raising the partner-API timeout from 5 s to 15 s, in tonight's release. **Why:** About 3% of yesterday's transfers failed on that timeout, and the partner said 15 s is safe. **Risk:** low, it's a config value and we can roll back in minutes. Logs and ticket: [link]." |
+
+The numbers here are illustrative. The point is the order: ask, why, risk, details.
 
 <YouWillLearn
   items={[
@@ -70,9 +91,9 @@ Engineers often write the way they investigated: *"First I checked the logs, the
 Compare two Slack messages about a slow database query:
 
 <Example
-  wrong="Hey team, I was looking at the dashboard this morning and noticed checkout latency spiked around 09:15. I checked the API pods and CPU was fine, so I looked at Postgres slow query logs and saw an unindexed lookup on orders.customer_id. Adding an index takes 2 seconds with CONCURRENTLY. Should I ship that?"
-  right="Proposal: Add a concurrent index on orders(customer_id) today at 14:00 to fix the 09:15 checkout latency spike. Impact: drops p95 from 1.8s to ~40ms with zero table lock. Need: +1 from @db-owner before 13:30."
-  reason="The revised message states the proposal, impact, and ask in the first three lines."
+  wrong="Hey team, I was looking at the dashboard this morning and noticed checkout latency spiked around 09:15. I checked the API pods and CPU was fine, so I looked at Postgres slow query logs and saw an unindexed lookup on orders.customer_id. Adding the index with CONCURRENTLY should be quick. Should I ship that?"
+  right="Proposal: Add a concurrent index on orders(customer_id) today at 14:00 to fix the 09:15 checkout latency spike. Impact: expected to bring p95 back under 100 ms; CONCURRENTLY builds the index without blocking reads or writes. Need: +1 from @db-owner before 13:30."
+  reason="The revised message states the proposal, impact, and ask in the first three lines. (The latency target is illustrative.)"
 />
 
 ## Template: bottom-line-first message
@@ -111,6 +132,49 @@ Compare two Slack messages about a slow database query:
   ]}
 />
 
+## Use it in a behavioural interview
+
+**Likely question:** "Tell me about a time you had to explain something complex to a busy manager." (or "How do you communicate in writing?")
+
+<Callout title="Model STAR answer (about 60 seconds)">
+**Situation:** "Some users of our bank's mobile app saw 'transfer failed', but the money had actually left their account. My manager had ten minutes between meetings."
+
+**Task:** "I needed her approval for a fix that night, so I had to be clear in one short message."
+
+**Action:** "I wrote the ask in the first line: approve a timeout change in tonight's release. Under it I put two reasons, how many transfers were affected and that the partner bank confirmed the new value, then the risk and the rollback. The full log analysis was a link at the bottom."
+
+**Result:** "She approved it from her phone in a few minutes, and the 'failed but debited' tickets stopped after the release. Our team now uses the same 'Ask, Why, Risk, Links' order for release approvals."
+</Callout>
+
+| Weak answer | Strong answer |
+|---|---|
+| "I wrote a detailed email explaining everything I found." | "I put the ask in the first line and the details in a link." |
+| "She understood eventually." | "She approved from her phone in minutes." |
+| "Writing is important." | "The team adopted the same order for release approvals." |
+
+**Follow-ups to expect**
+
+| Question | Short answer |
+|---|---|
+| What if the reader needs the background? | "It's still there, below the line or in a link. BLUF changes the order, not the content." |
+| When is BLUF a bad idea? | "When the reader may react badly to the bottom line. Then I'd talk first, live, and write after." |
+| How do you write a Slack question? | "The full question in one message: what I need, what I tried, by when." |
+
+## Practice: solve it, then explain it
+
+**Problem.** Rewrite this stand-up message so the bottom line comes first. Say your version aloud, then compare.
+
+> "Yesterday I worked on the loan calculator. I found the rounding was different from the Excel sheet the credit team uses. I talked to Srey Mom. Our code uses banker's rounding and Excel's ROUND doesn't. I think we should match Excel, but I'm not sure. Also I need someone to decide by tomorrow because the UAT is Friday."
+
+<details>
+<summary>Show a model answer</summary>
+
+"**Need a decision by tomorrow 12:00:** should the loan calculator round like the credit team's Excel sheet (half away from zero) or keep banker's rounding? UAT is Friday. I recommend matching Excel. Details: the two differ only when a value ends in exactly half a riel; examples in the ticket."
+
+**Say it:** "I put the decision and the deadline first, my recommendation second, and the detail last, so the reader can act from the first line."
+
+</details>
+
 ## Check yourself
 
 <Quiz questions={[
@@ -128,6 +192,14 @@ Compare two Slack messages about a slow database query:
       { label: "The worker retries failed jobs three times.", description: "Subject performs the action directly.", correct: true },
       { label: "Failed jobs are retried three times by the worker.", description: "Passive voice adds words and hides the actor." },
       { label: "Retries of failed jobs occur three times.", description: "Nominalization weakens the verb." }
+    ]
+  },
+  {
+    question: "According to US Army writing rules (AR 25-50), what comes right after the short purpose sentence in a memo?",
+    options: [
+      { label: "The recommendation, conclusion or most important information", description: "That is the 'main point' the regulation puts first.", correct: true },
+      { label: "A full timeline of what happened", description: "History goes below the main point, or in a link." },
+      { label: "A list of all the people involved", description: "Names don't help the reader act; the main point does." }
     ]
   }
 ]} />

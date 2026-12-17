@@ -7,7 +7,7 @@ level: intermediate
 cefr: B1
 tags: [english, grammar, g3, past-continuous, past-simple, incidents]
 status: stable
-updated: 2026-11-27
+updated: "2026-12-17"
 related:
   - english/g3/past-simple-regular
   - english/g3/past-perfect
@@ -26,6 +26,11 @@ cards:
   - q: "What if two short past actions happened one after another?"
     a: "Use past simple for both: We rolled back the release and restarted the pods."
 ---
+
+## TL;DR
+
+Use was/were + -ing for the background action and past simple for the short event: "I was deploying when the alert fired."
+This shape tells an incident story clearly.
 
 <YouWillLearn
   items={[
@@ -108,6 +113,27 @@ cards:
   ]}
 />
 
+## Practice: fix it, then say it
+
+**1. Rewrite.** Each sentence has one mistake. Write the correct sentence.
+
+- I deployed when the alert was firing.
+- We was testing the API at 3 p.m.
+- While I reviewed, the build was failing suddenly.
+
+**2. Say it aloud.** In an interview: "Tell me about a production incident." Start with past continuous, then the event. Speak first, then open the answers.
+
+<details>
+<summary>Show the answers</summary>
+
+1. I was deploying when the alert fired.
+2. We were testing the API at 3 p.m.
+3. While I was reviewing, the build suddenly failed.
+
+**Model answer:** "We were running a big batch import on a Friday night when the database ran out of disk space. I stopped the import, added storage and restarted it."
+
+</details>
+
 <KeyTakeaways
   items={[
     "Use was/were + -ing for the background action in progress.",
@@ -115,6 +141,8 @@ cards:
     "Use past simple for sequential steps that happened one after another.",
   ]}
 />
+
+## Check yourself
 
 <Quiz
   questions={[

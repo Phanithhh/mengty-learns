@@ -6,7 +6,7 @@ type: how-to
 level: beginner
 tags: [business, founder, rhythm, productivity]
 status: stable
-updated: "2026-11-28"
+updated: "2026-12-17"
 verified: "2026-11-28"
 cards:
   - q: "What is a founder weekly rhythm?"
@@ -14,7 +14,7 @@ cards:
   - q: "Why does a rhythm help a founder?"
     a: "It prevents the urgent from crowding out the important and gives a steady flow of small decisions rather than occasional panic."
   - q: "What are the core components?"
-    a: "Plan the week, review metrics, focus on the top outcome, reflect on what worked, and adjust the next plan."
+    a: "Review last week, plan three priorities, pick the top outcome, reflect on what worked, and adjust the next plan."
   - q: "How long should each part take?"
     a: "Plan: 10 min; Review: 15 min; Focus: 10 min; Reflect: 10 min; Adjust: 5 min."
   - q: "When should you skip a week?"
@@ -31,43 +31,55 @@ sources:
 ---
 
 ## TL;DR
-A weekly rhythm gives the founder a repeatable 50‑minute cycle of plan‑review‑focus‑reflect‑adjust so the most important work gets done without daily chaos.
+A weekly rhythm is one short sitting: review last week, plan three priorities, pick the top one, reflect, adjust.
+The 50 minutes are a suggestion, not a standard. Track one growth number in it.
 
 <YouWillLearn
   items={[
-    "Run a 50‑minute weekly cycle without skipping steps",
+    "Run a short weekly review without skipping steps",
     "Identify the one top outcome for the week",
     "Adjust the next plan based on what the review revealed",
   ]}
 />
+
+## Key terms
+
+| Term | Meaning in plain words | Source |
+|---|---|---|
+| **Maker's schedule** | A day split into half-days or longer for deep work, so that one meeting does not break a whole block | Paul Graham, "Maker's Schedule, Manager's Schedule" |
+| **Manager's schedule** | A day split into one-hour slots for meetings, so that it suits coordination, not building | Paul Graham, "Maker's Schedule, Manager's Schedule" |
+| **Weekly growth rate** | The percentage change in one key number (often revenue) from one week to the next, so that the founder has one number to steer by | Paul Graham, "Startup = Growth" |
+
 
 ## 1. The five blocks
 The rhythm is five short blocks that fit into a single sitting.
 
 | Block | Time | Question |
 |---|---|---|
-| Plan | 10 min | What are the three most important things I will finish this week? |
-| Review | 15 min | What did I finish last week? What did I learn? |
-| Focus | 10 min | What is the single outcome I want to move today? |
-| Reflect | 10 min | What worked? What felt forced? |
-| Adjust | 5 min | What will I start, stop, or change next week? |
+| Review | 15 min | What did I finish last week? What did I learn? |
+| Plan | 10 min | What are the three most important things I will finish this week? |
+| Focus | 10 min | Which one of the three matters most, and when is its protected time? |
+| Reflect | 10 min | What worked? What felt forced? |
+| Adjust | 5 min | What will I start, stop, or change next week? |
+
+The times are a suggestion, not a standard: 15 + 10 + 10 + 10 + 5 = 50 minutes a week.
 
 ## 2. A concrete weekly cycle
 <Flow
   id="founder-rhythm-flow"
   title="Founder weekly rhythm flow"
   nodes={[
-    { id: 'plan', label: 'Plan', subtitle: 'Three priorities', icon: 'user', category: 'concrete', rank: 0, order: 0 },
-    { id: 'review', label: 'Review', subtitle: 'Last week', icon: 'class', category: 'concrete', rank: 1, order: 0 },
-    { id: 'focus', label: 'Focus', subtitle: 'Today outcome', icon: 'service', category: 'concrete', rank: 2, order: 0 },
+    { id: 'review', label: 'Review', subtitle: 'Last week', icon: 'class', category: 'concrete', rank: 0, order: 0 },
+    { id: 'plan', label: 'Plan', subtitle: 'Three priorities', icon: 'user', category: 'concrete', rank: 1, order: 0 },
+    { id: 'focus', label: 'Focus', subtitle: 'Top outcome', icon: 'service', category: 'concrete', rank: 2, order: 0 },
     { id: 'reflect', label: 'Reflect', subtitle: 'What worked', icon: 'db', category: 'concrete', rank: 3, order: 0 },
     { id: 'adjust', label: 'Adjust', subtitle: 'Next plan', icon: 'gateway', category: 'concrete', rank: 4, order: 0 },
   ]}
   steps={[
-    { edge: 'plan->review', title: 'Review the prior week', text: 'Spend 15 min on what finished and what didn’t.' },
-    { edge: 'review->focus', title: 'Set today’s focus', text: 'Pick the one outcome that moves the business forward.' },
-    { edge: 'focus->reflect', title: 'End‑of‑day reflect', text: 'Note what felt easy, what felt forced.' },
-    { edge: 'reflect->adjust', title: 'Weekly adjust', text: 'Decide what to start, stop, or change for the next week.' },
+    { edge: 'review->plan', title: 'Plan from the review', text: 'Pick three priorities based on what last week showed.' },
+    { edge: 'plan->focus', title: 'Choose the top outcome', text: 'Book protected time for the one that matters most.' },
+    { edge: 'focus->reflect', title: 'Reflect', text: 'Note what felt easy and what felt forced.' },
+    { edge: 'reflect->adjust', title: 'Adjust', text: 'Decide what to start, stop, or change for the next week.' },
   ]}
  />
 
@@ -94,10 +106,65 @@ The rhythm is five short blocks that fit into a single sitting.
 - Measuring activity (hours worked) instead of outcomes (decisions made, users reached).
 - Ignoring the adjust block and repeating the same plan every week.
 
+## Worked example: one number in the review
+
+The founder tracks weekly revenue in the Review block.
+
+- Last week: $400. This week: $440.
+- Weekly growth = (440 − 400) ÷ 400 = 40 ÷ 400 = **10%**.
+- If 10% held for four weeks: 400 × 1.10⁴ = 400 × 1.4641 ≈ **$586**.
+
+The numbers show how compounding works; they are not a target. Graham's point is to pick one number and watch its rate, not to hit a set figure.
+
+## Practice: solve it, then explain it
+
+**Problem.** Your review notes say: weekly active teams went 50 → 52 → 53 → 53 over four weeks. Your plan had three priorities: a new dashboard, a pricing page, and calling 10 churned teams. You finished the dashboard and the pricing page, but made no calls. Compute the growth from week 1 to week 4 and choose next week's top outcome.
+
+<details>
+<summary>Show a model answer</summary>
+
+- Growth = (53 − 50) ÷ 50 = 3 ÷ 50 = **6% over three weeks**, and 0% in the last week.
+- Growth is stalling, and the only priority that would explain why (calling churned teams) was skipped.
+- Top outcome next week: **10 calls with churned teams**, booked in a protected half-day (maker's schedule), before any new feature.
+
+**Say it:** "My review showed growth flattening and that I had skipped the one task that would tell me why. So I made the calls the top outcome and protected a block for them."
+
+</details>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "Revenue went from $500 to $550 in a week. What is the weekly growth rate?",
+    options: [
+      { label: "10%", description: "(550 − 500) ÷ 500 = 0.10.", correct: true },
+      { label: "9.1%", description: "That divides by the new value: 50 ÷ 550." },
+      { label: "50%", description: "That treats the $50 change as a percentage." }
+    ]
+  },
+  {
+    question: "Why does the Review block come before the Plan block?",
+    options: [
+      { label: "So the plan uses what last week taught you", description: "Planning first repeats last week's mistakes.", correct: true },
+      { label: "Because review takes longer", description: "Length does not decide order." },
+      { label: "It does not matter", description: "Order matters: you plan from evidence." }
+    ]
+  },
+  {
+    question: "A founder has meetings every hour and cannot finish code. What does Paul Graham suggest?",
+    options: [
+      { label: "Group meetings so building time comes in half-day blocks", description: "A maker needs long blocks; one meeting can break a half-day.", correct: true },
+      { label: "Work longer evenings", description: "That hides the schedule problem." },
+      { label: "Add more short meetings to stay aligned", description: "That makes the maker's schedule worse." }
+    ]
+  }
+]} />
+
+
 ## Key takeaways
 <KeyTakeaways
   items={[
-    "A 50‑minute weekly cycle keeps the founder focused on outcomes, not output.",
+    "A short weekly review keeps the founder focused on outcomes, not output.",
     "Protect the focus block; treat it as the most important meeting of the week.",
     "Use the adjust block to course‑correct before the next week starts.",
   ]}

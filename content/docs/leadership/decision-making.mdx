@@ -1,114 +1,182 @@
 ---
 title: "Decision-Making for Engineering Leads"
-description: How to make timely, evidence-based decisions using DACI/RACI ownership, reversible vs irreversible trade-offs, and lightweight decision logs.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: "Decide fast on two-way doors and carefully on one-way doors. Name one Approver (DACI), separate facts from assumptions, and write the decision down."
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: intermediate
-tags: [leadership, decision-making, daci, adr, strategy]
-tested_with:
-  atlassian_daci: "Atlassian Team Playbook (DACI)"
+tags: [leadership, decision-making, daci, adr, interview]
 cards:
-  - q: "In the DACI decision framework, what is the difference between Driver (D) and Approver (A)?"
-    a: "The Driver gathers context, options, and input to keep the decision moving; the single Approver makes the final call."
-  - q: "Why should a lead distinguish reversible decisions from hard-to-reverse decisions?"
-    a: "Reversible choices can be decided quickly by the closest engineer or tested with a small experiment, saving heavy review for irreversible choices."
-  - q: "What belongs in a decision record beyond the chosen option?"
-    a: "Context, facts vs assumptions, 2–3 evaluated options with trade-offs, ownership (RACI/DACI), and a follow-up review date."
-  - q: "When should a Team Lead escalate a decision instead of deciding locally?"
-    a: "When the choice crosses budget, legal/compliance exposure, customer SLA commitments, or company-wide architecture."
+  - q: "In DACI, what is the difference between the Driver and the Approver?"
+    a: "The Driver gathers facts and options and keeps the decision moving; the single Approver makes the final call."
+  - q: "What are one-way and two-way doors (Amazon, 2015 letter)?"
+    a: "One-way doors are consequential and hard to reverse, so decide slowly and carefully. Two-way doors are reversible, so decide quickly with a small group."
+  - q: "What mistake does Bezos say large organisations make?"
+    a: "Using the heavy, careful process for most decisions, including reversible ones, which makes them slow and risk-averse."
+  - q: "What belongs in a decision record besides the choice?"
+    a: "Context, facts vs assumptions, 2–3 options with trade-offs, who decided, and a review date."
 related:
   - process/adr
   - process/raci
+  - process/incident-management
+  - career/growing-mid-to-senior
   - leadership/delegation-and-ownership
 sources:
+  - title: "Amazon 2015 Letter to Shareholders (Type 1 and Type 2 decisions), SEC filing"
+    url: https://www.sec.gov/Archives/edgar/data/1018724/000119312516530910/d168744dex991.htm
   - title: "Atlassian Team Playbook: DACI Decision-Making Framework"
     url: https://www.atlassian.com/team-playbook/plays/daci
-  - title: "key-learning: Decision-Making and Strategy (author's notes)"
-    url: https://github.com/limme-learning/key-learning/blob/main/management-playbook/08-decision-making-and-strategy.md
+  - title: "Michael Nygard: Documenting Architecture Decisions"
+    url: https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions
 ---
 
 ## TL;DR
-Good engineering decisions are **timely, evidence-based, and owned by one Approver**. Push **reversible** choices down to the engineer closest to the work, reserve **ADRs and DACI** for hard-to-reverse choices, and always separate **facts** from **assumptions** before picking an option.
+First ask: **can we undo this?** Reversible (two-way door): decide fast, close to the work. Hard to reverse (one-way door): slow down, write an ADR.
+Every decision has **one Approver**, separates **facts from assumptions**, and is **written down**.
 
-## Why it exists
-Teams stall in two opposite ways: **analysis paralysis** (everyone debates for three weeks because nobody knows who the single Approver is) or **unrecorded gut calls** (six months later nobody remembers why a risky database or vendor choice was made).
+## Key terms
 
-## Mental model: DACI + Reversibility
-Atlassian's **DACI** framework prevents committee gridlock:
-- **Driver (D):** Moves the decision forward—collects facts, drafts options, sets the deadline.
-- **Approver (A):** **One person** with final sign-off authority.
-- **Contributors (C):** Subject-matter experts (Security, Ops, QA, Product) whose input shapes the options.
-- **Informed (I):** Stakeholders notified once the decision is made.
+| Term | Meaning (category, difference, purpose) | Source |
+|---|---|---|
+| **One-way door (Type 1 decision)** | A decision that is consequential and irreversible or nearly so, so that it deserves slow, careful thought and consultation | Amazon 2015 shareholder letter |
+| **Two-way door (Type 2 decision)** | A decision that can be changed or reversed, so that a person or small group with good judgment should make it quickly | Amazon 2015 shareholder letter |
+| **DACI** | A decision framework that names a Driver, one Approver, Contributors and Informed people, so that a group decision has a clear owner | Atlassian Team Playbook |
+| **ADR** | A short record of one architecture decision with its context and consequences, so that later readers know why | Nygard (2011); see [ADR](/docs/process/adr) |
 
-Pair DACI with **reversibility**: if a choice is easy to undo (e.g., an internal helper module), let the responsible developer decide in a PR. If it is costly to undo (e.g., public API contract, auth model, database engine), write a short **ADR** (`process/adr`).
+## Example first: Redis or a read replica?
+
+You are backup lead on a bank's statement service. Monthly statements load slowly. Two options come up: add a Redis cache, or point statement reads at a PostgreSQL read replica.
+
+- **Which door?** The replica is a config change you can remove in a day: a **two-way door**. Changing how the core ledger stores balances would be a **one-way door**.
+- **So:** you let the developer who knows the code best try the replica behind a flag for a week, with one metric (p95 load time). No three-week debate.
+- If the debate drifts to "let's redesign the ledger", you stop and say: "That's a one-way door. It needs an ADR and the lead as Approver."
+
+## Mental model: reversibility + DACI
+
+In his 2015 letter, Jeff Bezos says most decisions are two-way doors and should be made quickly. He warns that as organisations grow, they tend to use the heavy one-way-door process on most decisions, which makes them slow and afraid of risk.
+
+Pair this with Atlassian's **DACI** for decisions that involve several people:
+
+- **Driver:** moves it forward: collects facts, drafts options, sets the deadline.
+- **Approver:** **one person** with the final call.
+- **Contributors:** experts whose input shapes the options (security, ops, QA).
+- **Informed:** told once it's decided.
+
+A mid-level developer is often the **Driver**, rarely the Approver. Driving well is a leadership skill in itself.
 
 ## Do it: 8-step decision process
 
-1. **Frame the problem & outcome:** What must be true after this decision?
-2. **Separate facts from assumptions:** List verified metrics/constraints separately from guesses.
-3. **List hard constraints:** Budget, deadline, compliance, latency, team skills.
-4. **Draft 2–3 real options:** Include *"do nothing / defer"* when relevant.
-5. **Compare trade-offs:** Value, delivery time, operational cost, risk, maintainability, and reversibility.
-6. **Consult only essential experts:** Keep Contributors small (`process/raci`).
-7. **Assign one Approver and decide:** Pick an owner and set a decision deadline.
-8. **Log and revisit:** Document in an ADR/ticket with a metric and review date.
+1. **Frame the problem and outcome.** What must be true after this decision?
+2. **Which door?** Reversible or not? This sets how much process you need.
+3. **Facts vs assumptions.** List measured facts apart from guesses.
+4. **Hard constraints.** Budget, deadline, compliance, team skills.
+5. **2–3 real options,** including "do nothing / defer".
+6. **Compare trade-offs:** value, time, run cost, risk, reversibility.
+7. **One Approver and a deadline.**
+8. **Write it down and set a review date.**
 
-### Compact decision record template
+### Compact decision record
 
 ```markdown
-# Decision: [Short Title]
+# Decision: Faster monthly statements
 
-## Context & Constraints
-What problem are we solving, and what deadlines or limits apply?
+## Context and constraints
+Statement page p95 is slow at month-end. Must not touch the ledger schema.
 
-## Facts vs Assumptions
-- **Fact:** Current p95 query latency is 1.8s at 2k req/min.
-- **Assumption:** Adding a read replica cuts p95 under 300ms.
+## Facts vs assumptions
+- Fact: statement reads are about 80% of month-end DB load (from our dashboard).
+- Assumption: a read replica brings p95 under 1 s. Test it for one week.
 
 ## Options
-1. **Option A (Read replica):** Fast to ship (2 days); adds replica lag handling.
-2. **Option B (Redis cache):** Sub-50ms reads; requires cache invalidation rules.
+1. Read replica (two-way door): 2 days; must handle replica lag.
+2. Redis cache (two-way door): faster reads; needs invalidation rules.
 
-## Decision & Ownership (DACI)
-- **Driver:** @backend-dev · **Approver:** @team-lead
-- **Contributors:** @ops, @qa · **Informed:** @pm
-- **Chosen:** Option A, with a 2-week latency review.
+## Decision (DACI)
+- Driver: backend dev · Approver: team lead
+- Contributors: ops, QA · Informed: PO
+- Chosen: option 1 behind a flag, review p95 on the 5th of next month.
 ```
 
 ## Gotchas
-- **Multiple Approvers:** Two Approvers means neither owns the risk and the decision stalls.
-- **Treating assumptions as facts:** Validating a 2-day spike assumption before committing saves weeks of rework.
-- **Escalating everything (or nothing):** Push local implementation choices down; escalate budget, customer commitments, legal exposure, and cross-team architecture.
+- **Two Approvers:** neither owns the risk, and the decision stalls.
+- **Assumptions dressed as facts:** a two-day spike to test one saves weeks.
+- **Heavy process for everything:** this is exactly the trap the 2015 letter describes.
+- **Escalate the right things:** budget, customer commitments, legal or compliance, cross-team architecture.
 
-## Production checklist
-- [ ] Hard-to-reverse technical decisions have a written ADR (`process/adr`) with ≥ 2 options.
-- [ ] Every major decision names **one Approver** and a decision deadline.
-- [ ] Unvalidated assumptions are flagged for a time-boxed spike before full build.
-- [ ] Decisions include a follow-up metric or review date to verify the outcome.
+## Use it in a behavioural interview
+
+**Likely question:** "Tell me about a time you had to make a decision without all the information." (or "…a difficult technical decision")
+
+<Callout title="Model STAR answer (about 60 seconds)">
+**Situation:** "Month-end statements in our banking app were slow, and the team had argued Redis versus a read replica for a week."
+
+**Task:** "My lead asked me to drive the decision and bring a recommendation by Friday."
+
+**Action:** "I wrote a one-page decision record. I split facts from guesses: we knew statement reads were most of the month-end load, but we only guessed that a replica would fix it. Both options were easy to undo, so I proposed a one-week trial of the replica behind a flag, with one metric, p95 load time. My lead approved it in one meeting."
+
+**Result:** "The replica cut the month-end p95 enough that we didn't need Redis. The record also stopped the same debate coming back two months later, because anyone could read why we chose it."
+</Callout>
+
+| Weak answer | Strong answer |
+|---|---|
+| "We discussed it and agreed." | "I drove it with a one-page record and got one Approver to decide." |
+| "I picked Redis because it's faster." | "Both were reversible, so I proposed a cheap one-week test with one metric." |
+| "I decided for the team." | "I recommended; the lead approved. I was the Driver, not the Approver." |
+
+**Follow-ups to expect**
+
+| Question | Short answer |
+|---|---|
+| When would you slow down? | "For one-way doors: public API contracts, data model, auth, vendor lock-in. Then I write an ADR." |
+| What if the trial had failed? | "Remove the flag, record the result, and try the cache. That's why we chose a reversible step first." |
+| What if two seniors disagree? | "Get both views in writing, compare trade-offs, and let the one Approver decide." |
+
+## Practice: solve it, then explain it
+
+**Problem.** Classify each as a one-way or two-way door, and say how you would decide: (a) the name of an internal helper class, (b) the field names in a payments API used by three partner banks, (c) turning on a new log format behind a flag.
+
+<details>
+<summary>Show a model answer</summary>
+
+- **(a) Two-way:** the developer decides in the PR.
+- **(b) One-way (nearly):** partners code against it, so changing it later needs versioning and their work. Write an ADR, ask partners and security, one Approver.
+- **(c) Two-way:** turn it on for one service, watch it, roll back by flag if needed.
+
+**Say it:** "I match the process to how hard the decision is to undo, so we're quick on most things and careful on the few that matter."
+
+</details>
 
 ## Check yourself
 
 <Quiz questions={[
   {
-    question: "In the DACI framework, what happens if a decision has three Approvers listed?",
+    question: "A DACI chart lists three Approvers. What is the problem?",
     options: [
-      { label: "Accountability splits and the decision risks stalling—there must be exactly one Approver", description: "DACI intentionally limits Approver to one person while allowing multiple Contributors.", correct: true },
-      { label: "It speeds up the decision because three people can approve in parallel", description: "Multiple approvers create conflicting vetoes and ambiguity." },
-      { label: "It turns the Approvers into Informed stakeholders", description: "Informed stakeholders only receive the outcome after the decision is made." }
+      { label: "Accountability splits and the decision may stall; DACI has exactly one Approver", description: "Many Contributors are fine; one Approver owns the call.", correct: true },
+      { label: "None: three people can approve in parallel", description: "Three vetoes create conflict and delay." },
+      { label: "The Approvers become Informed people", description: "Informed people only hear the outcome." }
     ]
   },
   {
-    question: "When should a Team Lead push a technical decision down to the implementing engineer instead of requiring a DACI review?",
+    question: "According to the 2015 Amazon letter, how should two-way-door decisions be made?",
     options: [
-      { label: "When the choice is easily reversible and contained within the team's local boundary", description: "Local, reversible choices move fastest when decided by the engineer with the most context.", correct: true },
-      { label: "When the choice changes public API contracts or compliance boundaries", description: "Hard-to-reverse or cross-cutting choices need an ADR and stakeholder consultation." },
-      { label: "Whenever the lead is busy, regardless of blast radius", description: "High-blast-radius decisions still need proper review and ownership." }
+      { label: "Quickly, by a person or small group with good judgment", description: "Reversible decisions don't need the heavy process.", correct: true },
+      { label: "Slowly, with wide consultation, like every decision", description: "The letter warns this is the mistake large organisations make." },
+      { label: "Always by the CEO", description: "The point is to push reversible decisions down, not up." }
+    ]
+  },
+  {
+    question: "Which decision most needs an ADR?",
+    options: [
+      { label: "The field names of an API used by partner banks", description: "Hard to reverse once others depend on it: a one-way door.", correct: true },
+      { label: "Renaming a private method", description: "Reversible in minutes; decide in the PR." },
+      { label: "A feature flag for a new log format", description: "Reversible by flipping the flag." }
     ]
   }
 ]} />
 
 ## Sources
-- [Atlassian Team Playbook: DACI Decision-Making Framework](https://www.atlassian.com/team-playbook/plays/daci)
-- [key-learning: Decision-Making and Strategy (author's notes)](https://github.com/limme-learning/key-learning/blob/main/management-playbook/08-decision-making-and-strategy.md)
+- [Amazon 2015 Letter to Shareholders (SEC filing)](https://www.sec.gov/Archives/edgar/data/1018724/000119312516530910/d168744dex991.htm)
+- [Atlassian Team Playbook: DACI](https://www.atlassian.com/team-playbook/plays/daci)
+- [Michael Nygard: Documenting Architecture Decisions](https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions)

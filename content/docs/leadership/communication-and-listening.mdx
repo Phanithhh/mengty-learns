@@ -1,127 +1,189 @@
 ---
 title: "Communication and Active Listening"
-description: Practical frameworks for engineering leads—active listening, the 7 Cs of clear writing, and RAG status updates that state risks and decisions needed.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: "Listen to understand before you answer, paraphrase to check, and write RAG status updates that name the risk, the decision needed and its owner."
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: beginner
-tags: [leadership, communication, listening, status-updates, alignment]
-tested_with:
-  rework_guide: "Google re:Work (Manager Communication)"
+tags: [leadership, communication, listening, status-updates, interview]
 cards:
-  - q: "What is the primary goal of paraphrasing during active listening?"
-    a: "To verify you understood the speaker's actual problem, constraints, and assumptions before proposing a solution."
-  - q: "What makes a 'Yellow' or 'Red' RAG status update actionable for stakeholders?"
-    a: "Pairing the risk and its impact with a specific 'Decision needed' (owner + deadline) and a concrete 'Recommendation'."
-  - q: "When should an engineering team use a synchronous meeting instead of an async written update?"
-    a: "Reserve meetings for decisions, discovery, conflict resolution, and live pairing—keep routine status updates asynchronous."
-  - q: "What should a lead say when they do not know the answer to a stakeholder question?"
-    a: "State clearly what you know, what you do not know yet, and the exact time you will follow up with an answer."
+  - q: "What is the goal of paraphrasing while you listen?"
+    a: "To check you understood the speaker's real problem and constraints before you propose a solution."
+  - q: "What makes an Amber or Red status update useful?"
+    a: "It pairs the risk and its impact with a decision needed (owner and deadline) and your recommendation."
+  - q: "When is a live meeting better than a written update?"
+    a: "For decisions, discovery, conflict and pairing. Routine status should be written and async."
+  - q: "What do you say when you don't know the answer?"
+    a: "What you know, what you don't know yet, and the exact time you will follow up."
 related:
-  - process/adr
-  - process/raci
+  - leadership/stakeholder-communication
   - leadership/clarity-and-alignment
+  - career/story-bank
+  - process/incident-management
 sources:
   - title: "Google re:Work: Guide to Developing and Supporting Your Team"
     url: https://rework.withgoogle.com/en/guides/managers-develop-and-support-your-team
-  - title: "key-learning: Communication and Active Listening (author's notes)"
-    url: https://github.com/limme-learning/key-learning/blob/main/management-playbook/04-communication-and-active-listening.md
-  - title: "key-learning: Communication Patterns for Team Leads (author's notes)"
-    url: https://github.com/limme-learning/key-learning/blob/main/team-lead-growth/01-becoming-a-team-lead/03-communication-patterns.md
+  - title: "Google SRE Book, ch. 14 Managing Incidents (regular status updates)"
+    url: https://sre.google/sre-book/managing-incidents/
+  - title: "Atlassian Team Playbook: DACI (decision owner)"
+    url: https://www.atlassian.com/team-playbook/plays/daci
 ---
 
 ## TL;DR
-Great technical leads listen to **understand before replying**, write using the **7 Cs** (clear, concise, correct, complete, concrete, coherent, courteous), and replace vague "everything is fine" updates with **RAG status reports** that name the risk, decision needed, and recommended option.
+**Listen to understand** before you reply, and **paraphrase** to check. Write status updates in **RAG** form:
+status, risk, impact, **decision needed with owner and date**, and your recommendation. Never hide Amber until launch day.
 
-## Why it exists
-Most delivery surprises are communication failures, not coding failures. Engineers often report "90% done" while hiding an unconfirmed requirement, or hold status meetings that end without owners or deadlines.
+## Key terms
 
-## Mental model: Listen → Separate → Confirm
-1. **Listen without rehearsing:** Do not draft your counter-argument while the other person is talking.
-2. **Ask open questions:** *"Can you walk me through an example?"* or *"Which constraint matters most?"*
-3. **Paraphrase back:** *"So the core issue is that finance needs a reconciled CSV before 09:00—did I get that right?"*
-4. **Separate facts from assumptions:** Distinguish observed logs/metrics from guesses.
-5. **Confirm next action:** End with one owner and one date.
+| Term | Meaning (category, difference, purpose) | Source |
+|---|---|---|
+| **Active listening** | A listening practice in which you give full attention, ask open questions and reflect back what you heard, so that the speaker feels understood and you catch misunderstandings | Term from Rogers and Farson (1957); common communication practice |
+| **Paraphrase** | A restatement of the other person's point in your own words, ending with a check question, so that both sides confirm the same meaning | Common communication practice |
+| **RAG status** | A status report that labels work Red, Amber (or Yellow) or Green, so that readers see at a glance where help is needed | Common project-management practice |
 
-## Do it: Templates you can reuse
+## Example first: "finance needs the file by 9"
 
-### 1. Actionable RAG status update
+A finance analyst messages you: "The reconciliation file is useless." You could defend the code. Instead you ask: "Can you show me one row that's wrong?" She shows a transfer listed twice. You paraphrase: "So the real problem is duplicate rows when a transfer is retried, and you need a clean file before 09:00 to close the day. Did I get that right?" She says yes, and adds: "Only the 09:00 file matters."
+
+Two minutes of listening turned "useless" into one clear bug and one deadline.
+
+## Mental model: listen, separate, confirm (our checklist)
+
+1. **Listen without rehearsing.** Don't plan your reply while they talk.
+2. **Ask open questions.** "Can you walk me through an example?" "Which constraint matters most?"
+3. **Paraphrase back.** End with "Did I get that right?"
+4. **Separate facts from assumptions.** Logs and numbers vs guesses.
+5. **Confirm the next action.** One owner, one time.
+
+## Do it: templates you can reuse
+
+### 1. RAG status update
 
 ```text
-Status: YELLOW
+Status: AMBER
 
-Completed:
-- Inventory adjustment API and audit log merged to staging.
-- Automated integration tests passing.
+Done:
+- Fee-waiver API and audit log merged to staging.
+- Integration tests passing.
 
 In progress:
-- Staging QA verification.
+- QA on staging.
 
 Risk / blocker:
-- Product has not confirmed whether cancelled orders restore stock automatically.
+- The PO hasn't confirmed whether the monthly waiver limit resets on the 1st
+  or on the account's opening day.
 
 Impact:
-- Delays production release by 1 day per day of delay.
+- Each day without a decision delays the release by one day.
 
 Decision needed:
-- Confirm cancellation restock rule (Owner: PO, by Today 16:00).
+- Reset rule (Owner: PO, by today 16:00).
 
 Recommendation:
-- Restore stock only after manager approval, matching our audit policy.
+- Reset on the 1st: simpler to explain to customers and to audit.
 
-Next milestone / ETA:
-- Staging sign-off: Thursday · Production release: Friday (if decided today).
+Next milestone:
+- Staging sign-off Thursday, production Friday (if decided today).
 ```
 
-### 2. Meeting decision summary
+### 2. Meeting decision note
 
 ```markdown
-# Decision Notes: [Topic] — [YYYY-MM-DD]
+# Decision notes: [topic], [YYYY-MM-DD]
 
 ## Decisions
-- [Decision] — Owner: [Role/Name]
+- [Decision], Owner: [name]
 
 ## Actions
-- [Action] — Owner: [Role/Name] — Due: [YYYY-MM-DD]
+- [Action], Owner: [name], Due: [YYYY-MM-DD]
 
 ## Open risks
-- [Risk] — Decision needed by: [YYYY-MM-DD]
+- [Risk], Decision needed by: [YYYY-MM-DD]
 ```
 
 ## Gotchas
-- **Raising a problem with zero options:** Escalating *"the third-party API is slow"* forces managers to guess. Always bring 1–2 options and your recommendation.
-- **Meeting without written notes:** If a decision isn't written in the ticket or doc right after the call, each attendee leaves with a different memory.
-- **Hiding Yellow/Red until the deadline:** Surfacing a Yellow risk three days early gives stakeholders options; surfacing it on launch day creates a crisis.
+- **A problem with no options:** "The partner API is slow" forces others to guess. Bring 1–2 options and your recommendation.
+- **No written notes:** if a decision isn't in the ticket right after the call, everyone remembers it differently.
+- **Hiding Amber:** three days' warning gives people options; launch-day warning gives them a crisis.
 
-## Production checklist
-- [ ] Routine status updates are sent asynchronously in writing (RAG format).
-- [ ] Every escalation includes **Impact**, **Decision needed (owner + date)**, and **Recommendation**.
-- [ ] Important meetings end with a 5-line **Decision & Action** summary posted in the shared channel/ticket.
-- [ ] Unknowns are answered honestly with a follow-up timestamp.
+## Use it in a behavioural interview
+
+**Likely question:** "Tell me about a time you had a misunderstanding with a colleague or another team."
+
+<Callout title="Model STAR answer (about 60 seconds)">
+**Situation:** "A finance analyst told me our daily reconciliation file was 'useless'. It's a file they use to close the books each morning."
+
+**Task:** "I owned the export job, so I needed to find the real problem fast."
+
+**Action:** "Instead of defending the code, I asked her to show me one wrong row. It was a transfer listed twice. I paraphrased: 'So the problem is duplicates on retried transfers, and you need a clean file before nine.' She confirmed and added that only the nine o'clock file mattered. I wrote that in the ticket, fixed the duplicate with the transfer's unique id, and sent her a short note with the fix date."
+
+**Result:** "The next morning's file had no duplicates, and finance stopped fixing it by hand. I now start every complaint with 'Can you show me one example?'"
+</Callout>
+
+| Weak answer | Strong answer |
+|---|---|
+| "I explained that the code was correct." | "I asked for one example before I explained anything." |
+| "We had a call and sorted it out." | "I paraphrased the problem and the deadline, and she confirmed." |
+| "It got better." | "The next morning's file had no duplicates." |
+
+**Follow-ups to expect**
+
+| Question | Short answer |
+|---|---|
+| What if she had been wrong? | "I'd still show her the data calmly. Listening first makes people more open to facts." |
+| How do you keep stakeholders updated? | "Written RAG updates, with a decision-needed line when I'm blocked." |
+
+## Practice: solve it, then explain it
+
+**Problem.** Rewrite this update so a manager can act on it: "Still working on the KHQR refund feature, some issues with the partner, should be OK soon."
+
+<details>
+<summary>Show a model answer</summary>
+
+```text
+Status: AMBER
+Done: refund API built and tested on staging.
+Blocker: the partner hasn't confirmed the refund callback format.
+Impact: if we don't hear by Wednesday, the release moves from Friday to next Tuesday.
+Decision needed: can you escalate to the partner's account manager? (Owner: you, by Wednesday)
+Recommendation: ship refunds as "manual review" on Friday if the format isn't confirmed.
+```
+
+**Say it:** "I replace 'should be OK soon' with a status, an impact in days, one decision with an owner and a fallback."
+
+</details>
 
 ## Check yourself
 
 <Quiz questions={[
   {
-    question: "A feature is blocked because a third-party webhook format is undocumented. What should your status update include?",
+    question: "A feature is blocked by an undocumented partner webhook. What must the status update include?",
     options: [
-      { label: "Impact on the timeline, the specific decision needed, and your recommended workaround or fallback", description: "Actionable updates pair the blocker with impact, a decision owner, and a proposed option.", correct: true },
-      { label: "Mark status Green until the day before launch in case it resolves itself", description: "Hiding risks until the deadline removes everyone's ability to adjust scope or help." },
-      { label: "Schedule a 60-minute status meeting with the whole company", description: "Async written escalation to the right decision-maker is faster and clearer." }
+      { label: "The impact on the date, the decision needed with an owner, and your recommended fallback", description: "A blocker with impact, owner and option lets someone act.", correct: true },
+      { label: "Green until the day before launch, in case it resolves itself", description: "Hiding risk removes everyone's chance to adjust." },
+      { label: "A 60-minute meeting with the whole department", description: "A written escalation to the right person is faster." }
     ]
   },
   {
-    question: "What is the purpose of paraphrasing during a tense requirement discussion?",
+    question: "Why paraphrase in a tense requirement talk?",
     options: [
-      { label: "To confirm shared understanding and separate facts from assumptions before debating solutions", description: "Paraphrasing catches misunderstandings early and lowers defensiveness.", correct: true },
-      { label: "To repeat your own opinion louder", description: "Paraphrasing reflects the other person's point accurately, not your own." },
-      { label: "To avoid writing meeting notes afterward", description: "You still document the agreed decisions and action items." }
+      { label: "To confirm you share the same understanding before debating solutions", description: "It catches misunderstandings early and lowers defensiveness.", correct: true },
+      { label: "To repeat your own opinion more firmly", description: "A paraphrase reflects their point, not yours." },
+      { label: "So you don't need meeting notes", description: "You still write down decisions." }
+    ]
+  },
+  {
+    question: "An incident call is running. Which habit from the SRE book also makes everyday status updates better?",
+    options: [
+      { label: "Regular updates at a time you announce in advance", description: "Predictable updates stop people from interrupting the responders; see incident leadership.", correct: true },
+      { label: "Only updating once the root cause is known", description: "Silence causes panic and pings." },
+      { label: "Letting every responder post their own update", description: "One voice for communication avoids mixed messages." }
     ]
   }
 ]} />
 
 ## Sources
 - [Google re:Work: Guide to Developing and Supporting Your Team](https://rework.withgoogle.com/en/guides/managers-develop-and-support-your-team)
-- [key-learning: Communication and Active Listening (author's notes)](https://github.com/limme-learning/key-learning/blob/main/management-playbook/04-communication-and-active-listening.md)
-- [key-learning: Communication Patterns for Team Leads (author's notes)](https://github.com/limme-learning/key-learning/blob/main/team-lead-growth/01-becoming-a-team-lead/03-communication-patterns.md)
+- [Google SRE Book, ch. 14 Managing Incidents](https://sre.google/sre-book/managing-incidents/)
+- [Atlassian Team Playbook: DACI](https://www.atlassian.com/team-playbook/plays/daci)

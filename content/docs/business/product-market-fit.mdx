@@ -6,7 +6,7 @@ type: explanation
 level: intermediate
 tags: [business, product-market-fit, retention, metrics]
 status: stable
-updated: "2026-11-28"
+updated: "2026-12-17"
 verified: "2026-11-28"
 cards:
   - q: "What is the strongest early sign of product-market fit?"
@@ -24,6 +24,12 @@ related:
   - business/mvp-make-something-people-want
   - business/unit-economics
 sources:
+  - title: "Lean Analytics (Alistair Croll and Benjamin Yoskovitz)"
+    url: https://leananalyticsbook.com/
+  - title: "Marc Andreessen: The only thing that matters"
+    url: https://pmarchive.com/guide_to_startups_part4.html
+  - title: "First Round Review: How Superhuman built an engine to find product-market fit"
+    url: https://review.firstround.com/how-superhuman-built-an-engine-to-find-product-market-fit/
   - title: "Paul Graham: Startup = Growth"
     url: https://paulgraham.com/growth.html
   - title: "The Lean Startup (Eric Ries)"
@@ -43,6 +49,16 @@ Product-market fit is when the market pulls the product: users keep coming back,
     "Choose the next fix from what the numbers show",
   ]}
 />
+
+## Key terms
+
+| Term | Meaning in plain words | Source |
+|---|---|---|
+| **Product-market fit** | A state in which a product satisfies a good market, so that demand pulls the product instead of the team pushing it | Marc Andreessen, "The only thing that matters" |
+| **Cohort** | A group of users who started in the same period, so that you can compare groups instead of one average | Lean Analytics (Croll and Yoskovitz) |
+| **Retention curve** | A chart of the share of a cohort still active over time, so that you see whether usage flattens or falls to zero | Lean Analytics |
+| **Sean Ellis test** | A survey that asks "How would you feel if you could no longer use the product?", so that you can track the share who answer "very disappointed" | Sean Ellis, as described by First Round Review |
+
 
 ## 1. What fit feels like
 
@@ -96,13 +112,17 @@ Avoid one blended average. A large old cohort can hide a small new cohort that i
 
 ## 5. The disappointment question
 
-A common fit survey asks users how they would feel if the product disappeared:
+Sean Ellis's survey asks users: "How would you feel if you could no longer use the product?"
 
 - Very disappointed
 - Somewhat disappointed
 - Not disappointed
 
-The share of "very disappointed" users is a useful signal, especially when paired with retention. It is not a substitute for behaviour. Someone can say they would be disappointed and still cancel next month.
+Ellis benchmarked about a hundred startups and reported that those with strong growth usually had **40% or more** "very disappointed" answers ([First Round Review](https://review.firstround.com/how-superhuman-built-an-engine-to-find-product-market-fit/)). Treat 40% as his benchmark, not a law.
+
+Example: 30 of 80 answers are "very disappointed". 30 ÷ 80 = 37.5%, just under the line.
+
+The share is a useful signal, especially when paired with retention. It is not a substitute for behaviour. Someone can say they would be disappointed and still cancel next month.
 
 Ask the question after users have used the product, not on the sign-up page.
 
@@ -133,6 +153,52 @@ This table is a starting point, not an algorithm. Use it to ask a better questio
 - Ignoring the buyer when the user is not the payer.
 - Calling a spike "fit" before the launch traffic stops.
 
+## Practice: solve it, then explain it
+
+**Problem.** You ran the Sean Ellis survey with active users. 60 people answered: 27 "very disappointed", 21 "somewhat", 12 "not". Week-4 retention for the last three cohorts was 38%, 31%, 25%. What is the "very disappointed" share, and what do you do next?
+
+<details>
+<summary>Show a model answer</summary>
+
+- Share = 27 ÷ 60 = **45%**. That is above the 40% line Ellis reported.
+- But retention falls with every new cohort: 38% → 31% → 25%.
+- The survey only reached people who stayed. Newer users are leaving faster, so something changed: the audience, the onboarding, or the channel.
+- Next step: segment the 27 "very disappointed" users. Find who they are and how they came. Then point acquisition and onboarding at that group before you spend more on growth.
+
+**Say it:** "The survey looks good, but it is biased toward survivors. Falling cohort retention is behaviour, and behaviour wins. I would find the segment that loves the product and narrow to it."
+
+</details>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "50 users answer the Sean Ellis survey and 18 say 'very disappointed'. What is the share?",
+    options: [
+      { label: "36%", description: "18 ÷ 50 = 0.36. Below the 40% line Ellis reported.", correct: true },
+      { label: "18%", description: "That treats the count as a percentage." },
+      { label: "64%", description: "That is the share who did not say 'very disappointed'." }
+    ]
+  },
+  {
+    question: "Total sign-ups grow every month, but each new cohort's week-4 retention is lower. What does this suggest?",
+    options: [
+      { label: "Growth is hiding a retention problem", description: "New sign-ups fill a leaking bucket. Fix activation first.", correct: true },
+      { label: "You have product-market fit", description: "Fit shows up as retention that holds or improves, not as sign-ups." },
+      { label: "Nothing, because averages are fine", description: "A blended average hides the worsening newer cohorts." }
+    ]
+  },
+  {
+    question: "What is the 40% Sean Ellis line?",
+    options: [
+      { label: "A benchmark from his survey of about a hundred startups, not a law", description: "Use it as one signal, together with retention.", correct: true },
+      { label: "A legal standard for investors", description: "No such standard exists." },
+      { label: "The share of users who must pay", description: "It is about the 'very disappointed' answer, not payment." }
+    ]
+  }
+]} />
+
+
 ## Key takeaways
 
 <KeyTakeaways
@@ -155,3 +221,6 @@ This table is a starting point, not an algorithm. Use it to ask a better questio
 - [Paul Graham: Startup = Growth](https://paulgraham.com/growth.html)
 - [The Lean Startup (Eric Ries)](https://theleanstartup.com/)
 - [Y Combinator Startup Library](https://www.ycombinator.com/library)
+- [First Round Review: How Superhuman built an engine to find product-market fit](https://review.firstround.com/how-superhuman-built-an-engine-to-find-product-market-fit/)
+- [Marc Andreessen: The only thing that matters](https://pmarchive.com/guide_to_startups_part4.html)
+- [Lean Analytics (Alistair Croll and Benjamin Yoskovitz)](https://leananalyticsbook.com/)

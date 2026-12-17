@@ -1,121 +1,175 @@
 ---
 title: "Clarity and Alignment"
-description: How engineering leads eliminate rework by aligning teams on business outcomes, scope boundaries, acceptance criteria, constraints, and Definition of Done before coding starts.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: "Stop rework before it starts: agree on outcome, scope, acceptance criteria and open decisions in a one-page brief before anyone codes."
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: beginner
-tags: [leadership, alignment, scope, requirements, clarity]
-tested_with:
-  rework_guide: "Google re:Work (Structure & Clarity)"
-  atlassian_playbook: "Atlassian Team Playbook (Project Poster)"
+tags: [leadership, alignment, scope, requirements, interview]
 cards:
-  - q: "Why does 'Structure & Clarity' directly affect engineering velocity?"
-    a: "When goals, roles, and acceptance criteria are explicit, engineers make good local decisions without waiting to ask permission on every detail."
-  - q: "What must every feature brief include alongside 'In scope'?"
-    a: "An explicit 'Out of scope' list, so deferred work does not silently creep into the current release."
-  - q: "How should a team treat unresolved business ambiguity before implementation?"
-    a: "Treat ambiguity as concrete work with a decision owner and deadline—never guess and hope QA catches it."
-  - q: "What are the core parts of a one-page feature brief?"
-    a: "Business outcome, target user and pain point, in/out of scope, testable acceptance criteria, constraints, risks, and decision deadline."
+  - q: "Why does structure and clarity speed a team up?"
+    a: "When goals, roles and acceptance criteria are explicit, engineers make good local decisions without waiting or guessing."
+  - q: "What must a feature brief have next to 'In scope'?"
+    a: "An explicit 'Out of scope' list, so deferred work doesn't silently creep into this release."
+  - q: "What do you do with an open business rule before build starts?"
+    a: "Treat it as work: give it a decision owner and a deadline. Never guess in code."
+  - q: "What are the parts of a one-page feature brief?"
+    a: "Outcome, user and pain, in and out of scope, testable acceptance criteria, constraints, risks, and open decisions with owner and date."
 related:
   - process/prd-and-user-stories
   - process/dor-dod-quality-gates
-  - process/raci
+  - career/growing-mid-to-senior
+  - leadership/stakeholder-communication
 sources:
-  - title: "Google re:Work: Guide to Understanding Team Effectiveness"
+  - title: "Google re:Work: Guide to Understanding Team Effectiveness (structure and clarity)"
     url: https://rework.withgoogle.com/en/guides/understanding-team-effectiveness
   - title: "Atlassian Team Playbook: Project Poster"
     url: https://www.atlassian.com/team-playbook/plays/project-poster
-  - title: "key-learning: Build Clarity and Alignment (author's notes)"
-    url: https://github.com/limme-learning/key-learning/blob/main/management-playbook/03-clarity-and-alignment.md
+  - title: "Scrum Guide 2020 (Definition of Done)"
+    url: https://scrumguides.org/scrum-guide.html
 ---
 
 ## TL;DR
-Teams rarely stall from lack of coding speed—they stall because people hold different mental models of the **goal, scope, constraints, or Definition of Done**. Start every initiative with a **one-page feature brief** that makes scope boundaries, testable acceptance criteria, and decision deadlines explicit.
+Teams rarely stall on coding speed. They stall because people hold **different pictures** of the goal, scope or "done".
+Write a **one-page brief** with in/out of scope, testable acceptance criteria and **open decisions with an owner and date**.
 
-## Why it exists
-In Google's Project Aristotle research, **Structure & Clarity**—clear goals, roles, and execution plans—is one of the five pillars of effective teams. Without it, engineers either block on micro-questions ("Should cancelled orders restock automatically?") or guess silently, leading to painful rework during QA or demo.
+## Key terms
 
-## Mental model
-Alignment is **front-loaded autonomy**:
-- **Outcome** tells the team *why* the work matters (so they can make smart trade-offs).
-- **Boundaries** (In scope / Out of scope + constraints) tell them *where* the guardrails sit.
-- **Acceptance criteria + DoD** define *what finished looks like* before a single line of code is written.
+| Term | Meaning (category, difference, purpose) | Source |
+|---|---|---|
+| **Acceptance criteria** | Conditions written for one backlog item that can be tested as pass or fail, so that everyone agrees when that item works | Common agile practice; see [PRD and user stories](/docs/process/prd-and-user-stories) |
+| **Definition of Done** | A formal description of the quality an increment must meet, shared by the whole team, so that "done" means the same for everyone | Scrum Guide 2020 |
+| **Scope creep** | Growth of a project's work without a matching change in time or people, so that dates slip silently | Common project-management term |
 
-## Do it: 8-step feature alignment checklist
+Not the same as: acceptance criteria are per item; the Definition of Done applies to **every** item.
 
-1. **Define the measurable business outcome:** State the target change (e.g., *"Cut inventory transfer discrepancies by 50% across warehouses this quarter"*).
-2. **Name the user and pain point:** Who struggles today, and what exact friction do they hit?
-3. **Lock In-Scope and Out-of-Scope:** Write what ships now and what is explicitly deferred.
-4. **Write testable acceptance criteria:** Use observable rules (permissions, state transitions, idempotency).
-5. **Surface constraints:** Deadlines, latency budgets, compliance rules, legacy data quality, or team capacity.
-6. **List risks and external dependencies:** Unconfirmed business rules, third-party APIs, UX sign-off, or migrations.
-7. **Confirm Definition of Done:** Tests, review, staging verification, monitoring, and demo acceptance (`process/dor-dod-quality-gates`).
-8. **Get explicit sign-off:** Ask PM, PO, QA, and ops to confirm the brief—do not rely on silent nods.
+## Example first: the fee waiver that was built twice
 
-### Worked example: One-page feature brief
+A bank team builds "no transfer fee for student accounts". The developer codes a waiver for **all** transfers. In the demo, the product owner says: "Only local transfers, and only up to 10 per month." Two days of rework, and the schema changes.
+
+Nobody was lazy. The rule was never written down. A mid-level developer who asks two questions in refinement, "Which transfer types?" and "Is there a limit?", and writes the answers as acceptance criteria, saves those two days. That is leadership without a title.
+
+## Mental model: alignment is front-loaded autonomy
+
+- **Outcome** says *why*, so the team can make smart trade-offs.
+- **Boundaries** (in/out of scope, constraints) say *where* the guardrails are.
+- **Acceptance criteria and DoD** say *what finished looks like* before the first line of code.
+
+Google's re:Work lists **structure and clarity** (clear goals, roles and plans) as one of five dynamics of effective teams.
+
+## Do it: the 8-step alignment checklist
+
+1. **Outcome:** state the change you want, for example "students stop calling support about fees".
+2. **User and pain:** who struggles today, and with what?
+3. **In and out of scope:** what ships now and what is deferred.
+4. **Acceptance criteria:** observable rules (permissions, states, limits, idempotency).
+5. **Constraints:** deadlines, compliance rules, data quality, team capacity.
+6. **Risks and dependencies:** open business rules, partner APIs, migrations.
+7. **Definition of Done:** tests, review, staging check, monitoring ([DoR and DoD](/docs/process/dor-dod-quality-gates)).
+8. **Explicit sign-off:** ask PO, QA and ops to confirm. Silence is not agreement.
+
+### Worked example: one-page brief
 
 ```markdown
-# Feature Brief: Warehouse Stock Transfer
+# Feature brief: Student transfer fee waiver
 
-## Business outcome
-Eliminate manual spreadsheet errors and give warehouse leads real-time visibility.
-
-## User & pain point
-Warehouse staff cannot verify in-transit stock before approving new transfers.
+## Outcome
+Students pay no fee on everyday local transfers; fee complaints drop.
 
 ## In scope
-- Create transfer request
-- Manager approval step
-- Dispatch and receive confirmation
-- Immutable stock-movement audit log
+- Waive the fee on local transfers for accounts of type STUDENT
+- Show "Fee: 0" on the confirm screen
 
 ## Out of scope (deferred)
-- Offline mobile sync
-- Cross-company billing
-- Automated reorder forecasting
+- International transfers
+- Changing fees for other account types
 
 ## Acceptance criteria
-- Only users with `warehouse:approve` permission can approve a transfer.
-- Stock cannot transition to `RECEIVED` before `DISPATCHED`.
-- Every state change records actor, timestamp, and reason.
-- Duplicate submit requests create at most one stock movement (idempotent).
+- A STUDENT account's local transfer shows and charges fee 0.
+- The waiver applies to at most 10 transfers per calendar month; the 11th is charged.
+- Every waived fee is written to the audit log with the rule id.
+- A retried request charges at most once (idempotent).
 
-## Key risks & decision deadline
-- Approval threshold for high-value items is unconfirmed.
-- **Decision needed from PO by Wednesday 15:00.**
+## Open decisions
+- Does the monthly limit reset on the 1st or on the account's opening day?
+  Owner: PO. Decide by Wednesday 15:00.
 ```
 
 ## Gotchas
-- **"We'll figure it out during sprint":** Unresolved business rules turn into mid-sprint blockers or wrong database schemas.
-- **Missing "Out of scope":** Stakeholders assume deferred features are included unless you write down what is *not* being built.
-- **Jargon in business briefs:** Keep outcome and acceptance criteria in plain domain language so non-engineers can spot gaps.
+- **"We'll figure it out in the sprint":** open rules become mid-sprint blockers or a wrong schema.
+- **No "Out of scope":** people assume deferred work is included unless you write it down.
+- **Jargon in the brief:** write in business language, so non-engineers can spot gaps.
 
-## Production checklist
-- [ ] Every multi-day feature has a 1-page brief with **In scope** and **Out of scope**.
-- [ ] Acceptance criteria cover happy paths, permissions, and failure/state rules.
-- [ ] Unresolved questions have a named decision owner and deadline.
-- [ ] The brief is linked from the ticket/epic and revisited at planning and demo.
+## Use it in a behavioural interview
+
+**Likely question:** "Tell me about a time requirements were unclear. What did you do?"
+
+<Callout title="Model STAR answer (about 60 seconds)">
+**Situation:** "We were asked to waive transfer fees for student accounts. The ticket was one line."
+
+**Task:** "I was the developer on it, and I didn't want to guess a money rule."
+
+**Action:** "In refinement I asked which transfer types and whether there was a limit. The PO wasn't sure about the limit, so I wrote it as an open decision with her name and a Wednesday deadline. I drafted a one-page brief with in and out of scope and four testable acceptance criteria, and asked QA and the PO to confirm it in writing."
+
+**Result:** "The PO decided on a 10-per-month limit before we started coding, and the feature passed QA on the first try. The team now uses the same brief template for every multi-day feature."
+</Callout>
+
+| Weak answer | Strong answer |
+|---|---|
+| "I built what the ticket said." | "I asked two questions that changed the design before coding." |
+| "The PO kept changing her mind." | "I wrote the open rule down with an owner and a date, so it got decided." |
+| "We clarified it in the demo." | "We clarified it before build, so there was no rework." |
+
+**Follow-ups to expect**
+
+| Question | Short answer |
+|---|---|
+| What if the PO couldn't decide in time? | "I'd build the part that doesn't depend on it first, and say in the status update which date is at risk." |
+| Isn't that the PO's job? | "Yes, deciding is. Spotting the gap early is everyone's job." |
+
+## Practice: solve it, then explain it
+
+**Problem.** In planning, the PO says: "Add a daily transfer limit for new customers." Write three clarifying questions and two acceptance criteria.
+
+<details>
+<summary>Show a model answer</summary>
+
+**Questions:** What is the limit amount, and in which currency (KHR, USD, both)? How long is a customer "new": 30 days from opening? Does the limit include transfers between the customer's own accounts?
+
+**Acceptance criteria:**
+- A customer within 30 days of account opening cannot send more than the daily limit; the transfer that would exceed it is refused with a clear message.
+- Own-account transfers do not count towards the limit.
+
+**Say it:** "I turn a one-line request into questions with owners, then into pass/fail criteria, before anyone codes."
+
+</details>
 
 ## Check yourself
 
 <Quiz questions={[
   {
-    question: "Why is an explicit 'Out of scope' section essential in a feature brief?",
+    question: "Why does a feature brief need an explicit 'Out of scope' list?",
     options: [
-      { label: "It prevents unstated expectations from turning into mid-sprint scope creep", description: "Writing down what is deferred aligns stakeholders early and protects the delivery date.", correct: true },
-      { label: "It guarantees the deferred features will never be built", description: "Out-of-scope items are simply deferred to a later iteration, not banned forever." },
-      { label: "It replaces the need for acceptance criteria", description: "You still need testable acceptance criteria for everything that is in scope." }
+      { label: "It stops unstated expectations from becoming mid-sprint scope creep", description: "Writing down what is deferred aligns people early and protects the date.", correct: true },
+      { label: "It guarantees the deferred features will never be built", description: "Out of scope means deferred, not banned." },
+      { label: "It replaces acceptance criteria", description: "In-scope items still need testable criteria." }
     ]
   },
   {
-    question: "A critical business rule (e.g. refund policy) is still unclear during planning. What should the lead do?",
+    question: "A money rule (the monthly fee-waiver limit) is still unclear in planning. What should you do?",
     options: [
-      { label: "Assign a decision owner and deadline as an explicit blocker before build starts", description: "Treat ambiguity as work to resolve with an owner and date rather than guessing in code.", correct: true },
-      { label: "Pick whichever rule is easiest to code and change it later if needed", description: "Guessing core business rules often requires schema and API rework." },
-      { label: "Skip writing a brief and let QA decide during testing", description: "QA verifies against agreed criteria; they should not invent product rules." }
+      { label: "Record it as an open decision with an owner and a deadline before build starts", description: "Ambiguity is work: it needs an owner and a date.", correct: true },
+      { label: "Pick the easiest rule to code and change it later", description: "Guessing money rules causes schema and audit rework." },
+      { label: "Let QA decide during testing", description: "QA checks against agreed criteria; they don't invent product rules." }
+    ]
+  },
+  {
+    question: "What is the difference between acceptance criteria and the Definition of Done?",
+    options: [
+      { label: "Acceptance criteria are per item; the DoD applies to every item", description: "The Scrum Guide defines the DoD as a shared quality bar for the increment.", correct: true },
+      { label: "They are two names for the same thing", description: "One is item-specific behaviour; the other is a team-wide quality bar." },
+      { label: "The DoD is written by QA only", description: "The whole Scrum team owns the DoD." }
     ]
   }
 ]} />
@@ -123,4 +177,4 @@ Warehouse staff cannot verify in-transit stock before approving new transfers.
 ## Sources
 - [Google re:Work: Guide to Understanding Team Effectiveness](https://rework.withgoogle.com/en/guides/understanding-team-effectiveness)
 - [Atlassian Team Playbook: Project Poster](https://www.atlassian.com/team-playbook/plays/project-poster)
-- [key-learning: Build Clarity and Alignment (author's notes)](https://github.com/limme-learning/key-learning/blob/main/management-playbook/03-clarity-and-alignment.md)
+- [Scrum Guide 2020](https://scrumguides.org/scrum-guide.html)

@@ -1,64 +1,63 @@
 ---
 title: "Becoming a Team Lead"
-description: How an individual contributor transitions into a Team Lead—shifting from personal task output to team outcomes, technical alignment, and people growth.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: "How a mid-level developer leads before the title: backup lead, feature owner, mentor. The shift from my tickets to the team's outcome."
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: concept
 type: explanation
 level: beginner
-tags: [leadership, team-lead, career, ownership, transition]
-tested_with:
-  rework_guide: "Google re:Work (Team Effectiveness & Manager Guides)"
-  dora: "DORA Research (2024)"
+tags: [leadership, team-lead, career, ownership, interview]
 cards:
-  - q: "What is the core mindset shift when moving from Senior IC to Team Lead?"
-    a: "Shifting from 'my tasks and my code' to 'the team's outcome, reliability, and capability.'"
-  - q: "What are the five leadership areas of a Team Lead role?"
-    a: "Technical leadership, delivery leadership, people leadership, stakeholder leadership, and process leadership."
-  - q: "How can an IC practice Team Lead skills before holding the formal title?"
-    a: "Own a feature end to end, unblock teammates via reviews and pairing, write an ADR, and run a stakeholder status update with decision notes."
-  - q: "Why does Google's Project Aristotle matter to a new Team Lead?"
-    a: "It found that how a team interacts—especially psychological safety, dependability, and clarity—matters more than individual talent alone."
+  - q: "What is the core mindset shift from developer to lead?"
+    a: "From 'my ticket and my PR' to 'the team's outcome, production health and people's growth'."
+  - q: "What is a tech lead, in Camille Fournier's description?"
+    a: "An engineer who still writes code but also owns the technical direction and project of a team, often without managing people."
+  - q: "How can a mid-level developer practise leadership without the title?"
+    a: "Cover for the lead, own one feature end to end, mentor a junior, write an ADR, and send a written status update with decisions needed."
+  - q: "What is the classic mistake of a new or backup lead?"
+    a: "Taking the hardest tickets and becoming the review bottleneck, instead of unblocking others."
 related:
+  - career/growing-mid-to-senior
+  - career/story-bank
+  - process/incident-management
   - process/adr
   - process/raci
-  - process/idea-to-production
 sources:
+  - title: "Camille Fournier, The Manager's Path (O'Reilly, 2017), ch. 2 Mentoring and ch. 3 Tech Lead (book)"
+    url: https://www.oreilly.com/library/view/the-managers-path/9781491973882/
   - title: "Google re:Work: Guide to Understanding Team Effectiveness"
     url: https://rework.withgoogle.com/en/guides/understanding-team-effectiveness
-  - title: "DORA: Software Delivery and Operational Performance"
-    url: https://dora.dev/research/
-  - title: "key-learning: Becoming a Team Lead (author's notes)"
-    url: https://github.com/limme-learning/key-learning/blob/main/team-lead-growth/01-becoming-a-team-lead/01-process-flow.md
+  - title: "Amy Edmondson (1999), Psychological Safety and Learning Behavior in Work Teams, Administrative Science Quarterly 44(2)"
+    url: https://doi.org/10.2307/2666999
 ---
 
-## 1. Intent
+## TL;DR
+Leading is a **role change**, not "coding faster". You move from your own PRs to the **team's outcome**.
+A mid-level developer practises it **before** the title: covering for the lead, mentoring a junior, owning a feature end to end.
 
-<Intent>
-Becoming a Team Lead is a **role change, not a promotion for writing faster code**. You move from optimizing your own pull requests to multiplying the team across technical direction, delivery, people growth, stakeholders, and process.
-</Intent>
+## Key terms
 
-## 2. Problem
+| Term | Meaning (category, difference, purpose) | Source |
+|---|---|---|
+| **Tech lead** | An engineer role that keeps writing code but also owns a team's technical direction and project delivery, so that the team ships coherent work | Fournier, *The Manager's Path*, ch. 3 |
+| **Mentoring** | A one-to-one working relationship in which a more experienced engineer guides a newer one, so that the newer one grows faster than alone | Fournier, ch. 2 |
+| **Backup lead** | An informal role in which a team member takes over the lead's duties while the lead is away, so that decisions and unblocking don't stop | Common team practice (not a formal standard) |
+| **Psychological safety** | A shared team belief that it is safe to take interpersonal risks, so that people raise problems early | Edmondson (1999) |
 
-Many new leads fail in their first months because they keep working like a Senior IC who also attends extra meetings. They grab the hardest tickets themselves, become a bottleneck in code review, and leave teammates without clear context or growth paths.
+Not the same as: **engineering manager**. A manager owns hiring, performance reviews and careers. This page skips those; they are not mid-level work.
 
-## 3. Solution
+## Example first: two weeks as backup lead
 
-Treat the transition as a deliberate progression across four stages—**Feature Owner** → **Force Multiplier** → **Acting Lead** → **Team Lead**—while balancing five core areas:
+Your lead is on leave for two weeks. The team is building a bill-payment screen for a bank's mobile app.
 
-1. **Technical:** architecture, ADRs, review standards, and technical risk.
-2. **Delivery:** scope, dependencies, release readiness, and early risk flags.
-3. **People:** 1:1s, coaching, onboarding, and healthy conflict resolution.
-4. **Stakeholder:** clear written updates, options, and trade-offs for PM, PO, and ops.
-5. **Process:** CI/CD improvements, runbooks, and blameless retrospectives.
+- **Day 1, old habit:** you take the hardest ticket (the payment-status poller) and code all day. Three PRs from others wait for review. The QA engineer doesn't know whether "pending" bills should show a retry button. Nobody asks the product owner.
+- **Day 2, lead habit:** you review the three PRs before lunch, ask the PO about the "pending" rule and write the answer in the ticket, and pair with the junior on the poller so she can finish it.
 
-## 4. Real-world analogy
+You wrote less code on day 2, and the team shipped more. That is the shift.
 
-<Analogy>
-Think of moving from lead violinist to conductor. A great violinist plays their own part flawlessly; a conductor rarely plays an instrument on stage, yet ensures every section enters on time, hears each other, and delivers one coherent performance.
-</Analogy>
+## The four stages
 
-## 5. Flow: watch it work
+Leadership grows in stages. Each one earns trust for the next.
 
 <Flow
   id="ic-to-lead-transition"
@@ -71,94 +70,141 @@ Think of moving from lead violinist to conductor. A great violinist plays their 
     { id: 'lead', label: 'Team Lead', subtitle: 'Team outcome & growth', icon: 'db', category: 'data', rank: 4, order: 0 },
   ]}
   steps={[
-    { edge: 'ic->owner', title: 'Own a feature end to end', text: 'Move from picking up isolated tickets to owning discovery, rollout, and production support.' },
-    { edge: 'owner->unblock', title: 'Multiply teammates', text: 'Unblock peers through thorough code reviews, pairing, and written ADRs.' },
-    { edge: 'unblock->acting', title: 'Coordinate delivery and risks', text: 'Facilitate planning, run stakeholder status updates, and surface risks early.' },
-    { edge: 'acting->lead', title: 'Step into formal leadership', text: 'Own team health, 1:1 coaching, process improvements, and hiring or career growth.' },
+    { edge: 'ic->owner', title: 'Own a feature end to end', text: 'Move from isolated tickets to owning discovery, rollout and production support.' },
+    { edge: 'owner->unblock', title: 'Multiply teammates', text: 'Unblock peers through code reviews, pairing and written ADRs.' },
+    { edge: 'unblock->acting', title: 'Cover for the lead', text: 'Run stand-up, send the status update and surface risks early while the lead is away.' },
+    { edge: 'acting->lead', title: 'Step into the role', text: 'Own team health, planning and technical direction over months, not weeks.' },
   ]}
 />
 
-## 6. Structure: IC vs Team Lead focus
+A mid-level developer usually lives in the middle two stages. That is enough for a strong interview story.
 
-| Dimension | Individual Contributor | Team Lead |
+## Five areas a lead balances
+
+| Area | What a mid-level "informal lead" does | Related page |
 |---|---|---|
-| **Primary unit of work** | My ticket and my PR | Team's sprint goal and production health |
-| **Technical impact** | Writing clean modules | Setting standards, ADRs, and unblocking architecture |
-| **When blocked** | Escalate or ask for context | Clarify scope, align stakeholders, remove obstacles |
-| **Measure of a good week** | Features I shipped | Risks caught early, teammates unblocked, reliable release |
+| **Technical** | Reviews, writes an ADR, flags technical risk | [ADR](/docs/process/adr) |
+| **Delivery** | Tracks scope and blockers, raises risks early | [Clarity](/docs/leadership/clarity-and-alignment) |
+| **People** | Mentors a junior, gives specific feedback | [Coaching](/docs/leadership/coaching-feedback-growth) |
+| **Stakeholders** | Sends a short written status with decisions needed | [Stakeholders](/docs/leadership/stakeholder-communication) |
+| **Operations** | Runs or supports an incident call | [Incident leadership](/docs/leadership/incident-leadership) |
 
-## 7. When to use / when to avoid
+## Developer vs lead focus
+
+| Question | Developer | Lead |
+|---|---|---|
+| **Unit of work** | My ticket and my PR | The sprint goal and production health |
+| **When blocked** | Ask for context | Get the decision made and written down |
+| **A good week** | Features I shipped | Risks caught early, people unblocked, a calm release |
 
 <Checklist
   use={[
-    "You enjoy unblocking teammates, clarifying messy problems, and improving how a group works together.",
-    "You want to multiply impact through architecture, coaching, and delivery systems."
+    "You enjoy unblocking people, clarifying messy problems and improving how the team works.",
+    "You want more impact through reviews, mentoring and delivery, not only your own code."
   ]}
   avoid={[
-    "You only want the role for a title or pay bump while disliking 1:1s, feedback, and stakeholder alignment.",
-    "You plan to keep 100% of your calendar for heads-down coding—consider a Staff/Principal IC track instead."
+    "You want the title but dislike feedback, ambiguity and talking to stakeholders.",
+    "You want 100% heads-down coding. The staff or principal engineer track may suit you better."
   ]}
 />
 
-## 8. How to implement
+## How to practise now
 
 <Steps>
-  <Step title="Own one vertical slice end to end">
-    Take one feature from requirements clarification through staging, release checklist, and production monitoring.
+  <Step title="Own one feature end to end">
+    From clarifying requirements to release checklist and watching production after launch.
   </Step>
   <Step title="Lead one technical decision">
-    Write an Architecture Decision Record (`process/adr`) comparing at least two options and their trade-offs.
+    Write an [ADR](/docs/process/adr) that compares two options and their trade-offs.
   </Step>
-  <Step title="Run one stakeholder update">
-    Send a concise Status / Risk / Decision-needed update after planning or demo so expectations stay aligned.
+  <Step title="Mentor one person">
+    Pair with a junior weekly on real tickets. Let them drive; you ask questions.
   </Step>
-  <Step title="Ship one team-wide improvement">
-    Fix a recurring friction point—flaky CI, missing runbook, or unclear PR checklist—so everyone moves faster.
+  <Step title="Cover for the lead once">
+    Ask your lead to hand you stand-up and the weekly status for one sprint.
   </Step>
 </Steps>
 
-## 9. Pros / Cons
+## Gotchas
+- **Hero coding:** you take the hard tickets, work late, and the others wait for your reviews.
+- **Acting like a manager:** as a backup lead you don't change priorities or people's goals alone. Write down decisions you made, and hand them back to the lead when they return.
+- **No handover:** before the lead leaves, agree what you may decide alone and what waits.
 
-<ProsCons
-  pros={[
-    "Greater leverage: a healthy 5-person team ships far more than one heroic coder.",
-    "Builds durable skills in systems thinking, communication, and people development."
-  ]}
-  cons={[
-    "Less uninterrupted coding time; context switching between tech, delivery, and people.",
-    "Feedback loops are slower—you measure success over quarters, not per commit."
-  ]}
-/>
+## Use it in a behavioural interview
 
-## 10. Relations
+**Likely question:** "Tell me about a time you led a team or project without formal authority."
 
-- **Technical decisions:** Pair with [Architecture Decision Records](/docs/process/adr) to make design choices transparent.
-- **Role clarity:** Use [RACI Matrix](/docs/process/raci) to separate who executes (`R`) from who signs off (`A`).
-- **Delivery loop:** See [Idea to Production](/docs/process/idea-to-production) for the full lifecycle a lead stewards.
+<Callout title="Model STAR answer (about 60 seconds)">
+**Situation:** "Our team lead was on leave for two weeks during the last sprint before a bill-payment release."
 
-## 11. Check yourself
+**Task:** "I was asked to be backup lead: keep the release on track without changing the scope."
+
+**Action:** "On day one I made a list of open PRs, blockers and decisions. I reviewed PRs every morning before writing my own code, so nobody waited more than half a day. I got the product owner to decide how 'pending' bills should look, and wrote the answer in the ticket. I paired with our junior on the status poller instead of taking it over."
+
+**Result:** "We released on the planned date. The junior shipped her first production feature. When my lead came back, I gave her a one-page handover of every decision I made. Since then I cover for her every time she is away."
+</Callout>
+
+| Weak answer | Strong answer |
+|---|---|
+| "We all worked hard and delivered." | "I reviewed PRs every morning, so no one waited more than half a day." |
+| "I took the hardest tickets myself." | "I paired with the junior on the hard ticket, so she could own it." |
+| "I was in charge, so I decided everything." | "I agreed with my lead what I could decide, and handed decisions back in writing." |
+
+**Follow-ups to expect**
+
+| Question | Short answer |
+|---|---|
+| What would you do differently? | "Agree the decision rights before the lead leaves, not on day one." |
+| How did you handle someone who disagreed? | Link to a conflict story; see [trust and conflict](/docs/leadership/trust-safety-conflict). |
+| Do you want to be a manager? | "I want to grow as a strong engineer who multiplies the team. I'll decide on management after I've done more tech-lead work." |
+
+Put your story in your [story bank](/docs/career/story-bank). For how this fits your growth to senior, read [growing from mid-level to senior](/docs/career/growing-mid-to-senior).
+
+## Practice: solve it, then explain it
+
+**Problem.** You are backup lead for one week. On Monday: two PRs have waited three days, the PO asks you to "just add" an export button to the current sprint, and the junior has been stuck on a failing test since Friday. You have your own ticket too. What do you do first, and what do you say to the PO?
+
+<details>
+<summary>Show a model answer</summary>
+
+1. **Unblock others first.** Spend 30 minutes with the junior on the failing test, then review the two PRs. Blocked people cost more than your own ticket.
+2. **Don't silently accept new scope.** Tell the PO: "We can add the export, but it pushes out the receipt screen. Shall I check with the lead, or do you want to decide which comes first?" Changing sprint scope is the PO's and lead's call, not yours alone.
+3. **Write it down.** Note the decision in the ticket and in your handover.
+
+**Say it:** "As backup lead I unblock people before I code, and I make scope trade-offs visible instead of saying yes or no alone."
+
+</details>
+
+## Check yourself
 
 <Quiz questions={[
   {
-    question: "A newly promoted Team Lead still takes the hardest coding tasks every sprint and works late to finish them. What is the main risk?",
+    question: "You are backup lead. Three PRs have waited a day, and you have a hard ticket of your own. What should you do first?",
     options: [
-      { label: "The lead becomes a delivery bottleneck and deprives teammates of growth and ownership", description: "A Team Lead's job is to multiply the team's capability, not remain the sole hero coder.", correct: true },
-      { label: "The team will have too many Architecture Decision Records", description: "Hero coding usually reduces documentation and shared context rather than increasing it." },
-      { label: "Code review quality will automatically improve", description: "Overloaded leads rush reviews or skip mentoring." }
+      { label: "Review the PRs, then work on your ticket", description: "Unblocking three people multiplies the team; your ticket is one person's work.", correct: true },
+      { label: "Finish your hard ticket first, because it is the riskiest", description: "This is hero coding: the team waits on you, and risk grows in the queue." },
+      { label: "Ask the PRs' authors to merge without review", description: "That lowers quality and safety; reviews exist for a reason." }
     ]
   },
   {
-    question: "According to Google's Project Aristotle research, what factor mattered most for team effectiveness?",
+    question: "Which of these is NOT normally a backup lead's decision?",
     options: [
-      { label: "Psychological safety—feeling safe to take risks, ask questions, and surface mistakes", description: "How teammates interact and structure clarity/dependability outweighed individual brilliance.", correct: true },
-      { label: "Having only senior engineers on the team", description: "Team dynamics mattered far more than individual seniority mix." },
-      { label: "Eliminating all meetings", description: "Clear structure and dependability require intentional alignment, not zero communication." }
+      { label: "Changing a teammate's performance goals", description: "Correct: performance and career decisions belong to the manager, not a stand-in.", correct: true },
+      { label: "The order in which you review open PRs", description: "This is everyday unblocking work a backup lead should do." },
+      { label: "Asking the PO to clarify an acceptance rule", description: "Getting decisions made and written down is a core lead habit." }
+    ]
+  },
+  {
+    question: "Google's re:Work team research found which factor mattered most for team effectiveness?",
+    options: [
+      { label: "Psychological safety", description: "re:Work reports it as the most important of the five team dynamics it found.", correct: true },
+      { label: "Having only senior engineers", description: "The research found how a team works together mattered more than who was on it." },
+      { label: "Having no meetings", description: "Structure and clarity were among the five dynamics; zero meetings was not." }
     ]
   }
 ]} />
 
-## 12. Sources
-
+## Sources
+- Camille Fournier, *The Manager's Path: A Guide for Tech Leaders Navigating Growth and Change* (O'Reilly, 2017). Book; chapters 2 (Mentoring) and 3 (Tech Lead). [Publisher page](https://www.oreilly.com/library/view/the-managers-path/9781491973882/)
 - [Google re:Work: Guide to Understanding Team Effectiveness](https://rework.withgoogle.com/en/guides/understanding-team-effectiveness)
-- [DORA: Software Delivery and Operational Performance](https://dora.dev/research/)
-- [key-learning: Becoming a Team Lead (author's notes)](https://github.com/limme-learning/key-learning/blob/main/team-lead-growth/01-becoming-a-team-lead/01-process-flow.md)
+- [Edmondson (1999), Psychological Safety and Learning Behavior in Work Teams](https://doi.org/10.2307/2666999)

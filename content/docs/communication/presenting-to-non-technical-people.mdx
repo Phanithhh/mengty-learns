@@ -1,14 +1,12 @@
 ---
 title: "Presenting Technical Ideas to Non-Technical People"
-description: Translate architecture, risk, and technical debt into user impact, cost, and clear trade-offs for product and business stakeholders.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Turn architecture, risk and technical debt into customer impact, cost and clear options that a branch manager or product owner can decide on.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: intermediate
-tags: [communication, stakeholders, presentations, tech-debt]
-tested_with:
-  guide: "Google Technical Writing"
+tags: [communication, stakeholders, presentations, tech-debt, interview]
 cards:
   - q: "What should you lead with when explaining a technical problem to non-technical stakeholders?"
     a: "The user, revenue, or delivery impact—not the internal mechanism or library name."
@@ -22,16 +20,39 @@ related:
   - communication/writing-bottom-line-first
   - communication/saying-no-and-negotiating-scope
   - leadership/stakeholder-communication
+  - career/story-bank
 sources:
   - title: "Google Technical Writing: Audience Analysis"
     url: https://developers.google.com/tech-writing/one/audience
   - title: "Martin Fowler: Technical Debt Quadrant"
     url: https://martinfowler.com/bliki/TechnicalDebtQuadrant.html
+  - title: "US Army Regulation 25-50, Preparing and Managing Correspondence (10 October 2020), para 1-38 (main point first)"
+    url: https://armypubs.army.mil/epubs/DR_pubs/DR_a/ARN42124-AR_25-50-007-WEB-13.pdf
 ---
 
 ## TL;DR
 
-Non-technical stakeholders do not care about Postgres locks or React re-renders—they care about **customer experience, launch dates, cost, and risk**. Translate every technical detail into *"What does this change for users or the business?"* and offer clear options.
+Business people care about **customers, dates, cost and risk**, not Postgres locks.
+Lead with the impact (BLUF), translate each technical fact into "so what for customers?", and offer 2–3 options with your recommendation.
+
+## Key terms
+
+| Term | Meaning (category, difference, purpose) | Source |
+|---|---|---|
+| **Audience analysis** | The step of finding out what your readers already know and need, so that you explain only what they need to decide | [Google Technical Writing](https://developers.google.com/tech-writing/one/audience) |
+| **Technical debt** | The extra cost of future changes caused by shortcuts in today's design or code, so that you can talk about cleanup as an investment | [Martin Fowler](https://martinfowler.com/bliki/TechnicalDebtQuadrant.html) |
+| **BLUF** | A writing rule that puts the main point first, so that a busy reader gets it in one quick read | US Army [AR 25-50](https://armypubs.army.mil/epubs/DR_pubs/DR_a/ARN42124-AR_25-50-007-WEB-13.pdf) |
+
+## Example first: explaining an outage to the head of branch operations
+
+On Monday morning, the teller system was slow for 40 minutes. The head of branch operations asks you what happened.
+
+| | What you say |
+|---|---|
+| **Weak** | "The connection pool was exhausted because a batch job held long transactions, and HikariCP timed out." |
+| **Strong** | "Tellers waited up to a minute per customer for 40 minutes on Monday. A night report ran late into opening hours and took the system's capacity. We've moved it to 2 a.m. To make sure it can't happen again, I recommend a 3-day fix to give reports their own capacity. The other option is to do nothing and watch it closely." |
+
+Same facts, but the strong version starts with what branches felt, then the cause in plain words, then a decision.
 
 <YouWillLearn
   items={[
@@ -68,7 +89,7 @@ When engineers pitch *"We need 2 weeks to decouple the monolith's event bus,"* p
 |---|---|
 | *"We have an N+1 query on the dashboard."* | *"Loading the dashboard makes 200 database calls, so customers wait 6 seconds on login."* |
 | *"Our test suite is flaky and takes 35 minutes."* | *"Every bug fix takes an extra half-day to ship safely because CI fails randomly."* |
-| *"We need to upgrade Node 18 before April."* | *"Security patches end in April; upgrading now avoids an emergency compliance freeze."* |
+| *"We need to upgrade Spring Boot before its free support ends."* | *"After that date, security fixes stop. Upgrading now avoids an emergency freeze before an audit."* |
 | *"We are coupling billing directly to Stripe webhooks."* | *"Adding a second payment provider later will take 4 weeks unless we isolate billing now (3 days)."* |
 
 ## Dialogue: pitching a 3-day refactor
@@ -106,6 +127,51 @@ When engineers pitch *"We need 2 weeks to decouple the monolith's event bus,"* p
   ]}
 />
 
+## Use it in a behavioural interview
+
+**Likely question:** "Tell me about a time you explained a technical issue to a non-technical person." (or "…convinced the business to invest in technical work")
+
+<Callout title="Model STAR answer (about 60 seconds)">
+**Situation:** "Our teller system at the bank slowed down for 40 minutes one Monday morning. The head of branch operations wanted to know what happened and whether it would happen again."
+
+**Task:** "I had to explain the cause without jargon and get approval for three days of fix work that wasn't a new feature."
+
+**Action:** "I started with what branches felt: tellers waited up to a minute per customer. Then the cause in one sentence: a night report ran into opening hours and used up the system's capacity. Then two options: three days to give reports their own capacity, or do nothing and monitor. I recommended the first and said what it cost: one small feature would move a week."
+
+**Result:** "She approved the fix in that meeting. We haven't had a repeat since, and she later asked our team to brief branch managers the same way after incidents."
+</Callout>
+
+| Weak answer | Strong answer |
+|---|---|
+| "I explained the connection pool and the transaction timeouts." | "I started with the impact on tellers and customers." |
+| "I said we needed time to fix technical debt." | "I gave two options, my recommendation, and its cost." |
+| "She agreed." | "She approved in the meeting, and the problem didn't come back." |
+
+**Follow-ups to expect**
+
+| Question | Short answer |
+|---|---|
+| What if they ask a technical question? | "I answer briefly and honestly, then link it back to the impact." |
+| How do you avoid talking down? | "I respect their domain: they know branches, I know systems. Plain words, not simple ideas." |
+| What if they pick the option you didn't recommend? | "I write down the risk we accepted and support the decision." |
+
+## Practice: solve it, then explain it
+
+**Problem.** Translate each sentence for a product owner at a bank. Say your versions aloud first.
+
+1. "The mobile app makes an N+1 query on the transaction history screen."
+2. "Our integration tests are flaky, so CI is red half the time."
+
+<details>
+<summary>Show a model answer</summary>
+
+1. "When customers open their transaction history, the app asks the database one question per transaction instead of one in total. With a long history the screen takes several seconds. A two-day fix makes it load in about the same time for everyone."
+2. "Our automatic checks fail at random, so every fix waits for a re-run, and releases take longer. Fixing the worst tests would let us ship urgent fixes on the same day."
+
+**Say it:** "I say what the customer or the team feels, the cause in one plain sentence, and what the fix buys."
+
+</details>
+
 ## Check yourself
 
 <Quiz questions={[
@@ -123,6 +189,14 @@ When engineers pitch *"We need 2 weeks to decouple the monolith's event bus,"* p
       { label: "It lets stakeholders weigh speed, cost, and risk together instead of feeling forced into one choice", description: "Shared trade-offs build alignment.", correct: true },
       { label: "It hides which option you actually recommend", description: "Always state your recommendation clearly alongside the options." },
       { label: "It makes the slide deck longer", description: "Brevity is still better; keep each option to two lines." }
+    ]
+  },
+  {
+    question: "You must tell a branch manager about a 40-minute slowdown. What do you say first?",
+    options: [
+      { label: "\"Tellers waited up to a minute per customer for 40 minutes on Monday.\"", description: "Impact first (BLUF), in the listener's words.", correct: true },
+      { label: "\"The HikariCP pool was exhausted by long transactions.\"", description: "Accurate, but it starts with the mechanism the listener can't use." },
+      { label: "\"It was the batch team's fault.\"", description: "Blame doesn't help them decide, and it damages trust." }
     ]
   }
 ]} />

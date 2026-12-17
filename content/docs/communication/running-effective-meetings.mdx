@@ -1,14 +1,12 @@
 ---
 title: "Running a Meeting That Ends with Decisions"
-description: Keep engineering meetings short and useful with an explicit decision goal, pre-read context, active facilitation, and written action items.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Keep meetings short and useful with a stated decision, a pre-read, every voice heard, and written owners and dates at the end.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: beginner
-tags: [communication, meetings, facilitation, decisions]
-tested_with:
-  guide: "Google re:Work (Meetings)"
+tags: [communication, meetings, facilitation, decisions, interview]
 cards:
   - q: "What should every meeting invite include before anyone joins the call?"
     a: "The specific goal or decision needed, a short pre-read link, and only the people required to make or execute that decision."
@@ -22,16 +20,41 @@ related:
   - communication/async-status-updates
   - leadership/decision-making
   - process/adr
+  - career/story-bank
 sources:
-  - title: "Google re:Work: Guide to Developing and Supporting Your Team"
-    url: https://rework.withgoogle.com/en/guides/managers-develop-and-support-your-team
-  - title: "Google Engineering Practices: Design Docs and Review"
-    url: https://google.github.io/eng-practices/
+  - title: "Google re:Work: Understand team effectiveness (Project Aristotle; structure and clarity, psychological safety)"
+    url: https://rework.withgoogle.com/intl/en/guides/understand-team-effectiveness
+  - title: "Amy C. Edmondson (1999), Psychological Safety and Learning Behavior in Work Teams, Administrative Science Quarterly 44(2)"
+    url: https://doi.org/10.2307/2666999
 ---
 
 ## TL;DR
 
-If a meeting has no decision to make, replace it with an async message. When you do meet, share a 1-page pre-read first, invite quieter voices early, and end 5 minutes before the hour with **written decisions, owners, and dates**.
+No decision to make? Send an async message instead. If you do meet, send a short pre-read and ask quiet people first.
+End with **written decisions, one owner each, and dates**.
+
+## Key terms
+
+| Term | Meaning (category, difference, purpose) | Source |
+|---|---|---|
+| **Action item** | A task agreed in a meeting with one owner and a due date, so that the decision actually happens | Common team practice |
+| **Structure and clarity** | One of the five dynamics of effective teams in Project Aristotle: members know their goals, roles and plans, so that work doesn't stall on "who decides?" | [Google re:Work](https://rework.withgoogle.com/intl/en/guides/understand-team-effectiveness) |
+| **Psychological safety** | A shared belief that the team is safe for interpersonal risk taking, so that junior people speak up in the meeting, not after it | [Edmondson (1999)](https://doi.org/10.2307/2666999) |
+
+## Example first: the meeting invite
+
+Your team must choose how to send SMS one-time passwords (OTP) for the bank's new app: the current SMS gateway or a second provider as backup.
+
+| | Calendar invite |
+|---|---|
+| **Weak** | "OTP discussion. 1 hour. Everyone in the team invited." |
+| **Strong** | "**Decision needed:** add a backup SMS provider for OTP, yes or no? 30 min. **Pre-read:** 1-page comparison (link). **Required:** Sophea (owner), Kosal (security), Lina (ops). Others optional; notes posted in #mobile-banking." |
+
+The strong invite says what will be decided, gives the context before the call, and keeps the room small.
+
+<MyTake>
+The numbers on this page (25-minute meetings, 5 minutes of silent reading, 3–6 people for a decision) are this site's rules of thumb, not research results. Adjust them for your team.
+</MyTake>
 
 <YouWillLearn
   items={[
@@ -98,6 +121,47 @@ Unstructured meetings drain engineering focus and still end with *"Let's schedul
   ]}
 />
 
+## Use it in a behavioural interview
+
+**Likely question:** "Tell me about a time you made a meeting more effective." (or "…led a discussion to a decision")
+
+<Callout title="Model STAR answer (about 60 seconds)">
+**Situation:** "Our mobile banking team had argued for two weeks, in three meetings, about adding a backup SMS provider for one-time passwords. Each meeting ended with 'let's discuss more'."
+
+**Task:** "I was asked to run the next one and get a decision."
+
+**Action:** "I wrote a one-page comparison: cost, delivery risk, and effort for each option, and sent it a day early. The invite said the exact question and listed only the three people who had to decide. We started with five minutes of quiet reading. I asked our most junior developer first, because she had seen the OTP failure logs. At the end I read back the decision, the owner and the date, and posted them in the channel."
+
+**Result:** "We decided in 25 minutes: add the backup provider behind a switch. Sophea owned it, and it was live three weeks later. The team now uses the same invite format for decisions."
+</Callout>
+
+| Weak answer | Strong answer |
+|---|---|
+| "I made an agenda." | "The invite stated the one question and had a one-page pre-read." |
+| "Everyone shared their opinion." | "I asked the junior who had the data before the seniors spoke." |
+| "We agreed what to do." | "I read back the decision, the owner and the date, and posted them." |
+
+**Follow-ups to expect**
+
+| Question | Short answer |
+|---|---|
+| What if people don't agree at the end? | "I say who makes the final call and by when, and write that down." |
+| How do you stop one person from talking all the time? | "I thank them, then ask a named person who hasn't spoken." |
+| When do you cancel a meeting? | "When there's nothing to decide. A written update is enough." |
+
+## Practice: solve it, then explain it
+
+**Problem.** Your weekly "sync" has 12 people, no agenda and ends with "let's continue next week". Write a better invite for next week's topic: whether to move the loan-scoring job from nightly to hourly. Say it aloud first.
+
+<details>
+<summary>Show a model answer</summary>
+
+"**Decision needed:** move loan scoring from nightly to hourly, yes or no, and if yes, from which date? 30 minutes. **Pre-read:** one page with database load, cost, and what credit officers gain (link). **Required:** Dara (job owner), Vichea (DBA), Srey Neang (credit team). Everyone else optional; I'll post the decision and owners in #lending by 15:00."
+
+**Say it:** "I make the question explicit, share context before the call, invite only the deciders, and promise a written outcome."
+
+</details>
+
 ## Check yourself
 
 <Quiz questions={[
@@ -115,6 +179,14 @@ Unstructured meetings drain engineering focus and still end with *"Let's schedul
       { label: "One named owner, a concrete deliverable, and a due date", description: "Shared ownership ('the team will look into it') usually means nobody does it.", correct: true },
       { label: "Assigning it to 'Engineering'", description: "Group assignments diffuse responsibility." },
       { label: "Leaving off dates so nobody feels pressured", description: "Without a date, follow-ups drift indefinitely." }
+    ]
+  },
+  {
+    question: "In Project Aristotle, which team dynamic does a clear decision, owner and date most directly support?",
+    options: [
+      { label: "Structure and clarity", description: "Members know goals, roles and plans.", correct: true },
+      { label: "Meaning", description: "Meaning is about finding purpose in the work, not about owners and dates." },
+      { label: "Team size", description: "Team size is not one of the five dynamics; Google found how a team works mattered more than who was on it." }
     ]
   }
 ]} />

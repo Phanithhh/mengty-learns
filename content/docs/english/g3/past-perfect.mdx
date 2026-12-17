@@ -7,7 +7,7 @@ level: intermediate
 cefr: B1
 tags: [english, grammar, g3, past-perfect, postmortems]
 status: stable
-updated: 2026-11-27
+updated: "2026-12-17"
 related:
   - english/g3/past-continuous-and-past-simple
   - english/g3/irregular-verbs
@@ -25,7 +25,14 @@ cards:
     a: "'Had drained' means it was already empty before we checked. 'Drained' means it drained after we checked."
   - q: "Do you need past perfect if events are listed in strict chronological order with 'then'?"
     a: "No. In strict time order, past simple is clear enough: First X happened, then Y happened."
+  - q: "Is 'The cache expired before the request arrived' correct?"
+    a: "Yes. 'Before' already shows the order, so past simple is fine. 'Had expired' is also correct."
 ---
+
+## TL;DR
+
+Use had + V3 to look back from a past moment to something even earlier: "When I checked, the job had stopped."
+With before or after, or in simple time order, past simple is fine.
 
 <YouWillLearn
   items={[
@@ -39,18 +46,26 @@ cards:
   Use the <strong>past perfect</strong> (<em>had + past participle</em>) when you are already talking about a past moment and want to show that another action happened <em>before</em> it. If you tell events in exact time order (<em>First A happened, then B happened</em>), plain past simple is enough.
 </Rule>
 
-## Common mistakes
+## When the meaning changes
 
-<Example
-  wrong="The cache expired before the request arrived."
-  right="The cache had expired before the request arrived."
-  reason="Use had expired to make it clear the expiry happened earlier than the request."
-/>
+With **before** or **after**, the order is already clear, so both of these are correct:
+
+- The cache expired before the request arrived. *(OK)*
+- The cache had expired before the request arrived. *(OK, puts more weight on "earlier")*
+
+With **when**, the tense changes the meaning:
+
+| Sentence | Meaning |
+|---|---|
+| When we opened the dashboard, the pods restarted. | We opened it, **then** the pods restarted. |
+| When we opened the dashboard, the pods had restarted. | The pods restarted **first**; we saw the result. |
+
+## Common mistakes
 
 <Example
   wrong="When we opened the dashboard, the pods already restarted."
   right="When we opened the dashboard, the pods had already restarted."
-  reason="Already before a past point (opened) takes past perfect (had already restarted)."
+  reason="You look back from a past moment (opened) to something earlier, so use had + V3."
 />
 
 <Example
@@ -108,6 +123,27 @@ cards:
   ]}
 />
 
+## Practice: fix it, then say it
+
+**1. Rewrite.** Each sentence has one mistake. Write the correct sentence.
+
+- By the time the alert fired, 300 payments failed.
+- We found that someone had forgot the config.
+- Before the outage, someone had delete the old index.
+
+**2. Say it aloud.** In an interview: describe the root cause of an incident. Use had + V3 once. Speak first, then open the answers.
+
+<details>
+<summary>Show the answers</summary>
+
+1. By the time the alert fired, 300 payments had failed.
+2. We found that someone had forgotten the config.
+3. Before the outage, someone had deleted the old index.
+
+**Model answer:** "Users couldn't log in on Monday. When we checked, the TLS certificate had expired on Sunday, because nobody had set up auto-renewal. We renewed it and added an alert."
+
+</details>
+
 <KeyTakeaways
   items={[
     "Use had + past participle for the earlier event when looking back from a past point.",
@@ -115,6 +151,8 @@ cards:
     "Use plain past simple when listing events in strict chronological order.",
   ]}
 />
+
+## Check yourself
 
 <Quiz
   questions={[

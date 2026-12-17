@@ -1,99 +1,160 @@
 ---
 title: "The T-Shaped Technical Leader and 18-Month Roadmap"
-description: Why senior engineers shouldn't choose purely between isolated coding and people management—and how to build working competence across tech lead, project, and product skills in six phases.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: "Keep one deep technical skill and add working skill in leading, delivery and product: a phased plan for a mid-level developer growing toward senior."
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: explanation
 level: intermediate
-tags: [leadership, t-shaped, career, roadmap, technical-leadership]
-tested_with:
-  rework_guide: "Google re:Work (Manager & Team Effectiveness)"
+tags: [leadership, t-shaped, career, roadmap, interview]
 cards:
-  - q: "In the T-shaped technical leader model, what do the vertical and horizontal strokes represent?"
-    a: "The vertical stroke is deep engineering ownership in one domain; the horizontal stroke is working competence across team leadership, project management, and product ownership."
-  - q: "Why does 'working competence' in adjacent disciplines not mean mastering four full-time jobs?"
-    a: "It means producing acceptable-quality charters, risk logs, and user stories, recognizing good ones, and knowing when to hand off to specialists."
-  - q: "Why are the six phases of the 18-month roadmap sequenced rather than tackled all at once?"
-    a: "Each phase earns the credibility the next needs: technical depth earns peer trust, team leadership builds delivery capacity, and delivery credibility earns product influence."
-  - q: "What is the readiness signal that you have genuinely delegated in Phase 2 (Technical Lead)?"
-    a: "A pull request in your domain ships cleanly to production without you writing or rescuing the code."
+  - q: "In the T-shape, what do the vertical and horizontal strokes mean?"
+    a: "Vertical: deep skill in one technical domain. Horizontal: working skill in leading people, delivery and product."
+  - q: "What does 'working competence' in a neighbouring skill mean?"
+    a: "You can produce acceptable work (a risk log, a user story), recognise good work, and know when to hand off to a specialist."
+  - q: "Why are the roadmap phases in order?"
+    a: "Each earns the trust the next needs: depth earns peer trust, which lets you lead a team, which earns delivery and product influence."
+  - q: "What is the sign that you have really delegated?"
+    a: "A PR in your area ships cleanly to production without you writing or rescuing the code."
 related:
+  - career/growing-mid-to-senior
+  - career/story-bank
   - leadership/becoming-a-team-lead
   - leadership/stakeholder-communication
-  - process/adr
+  - process/incident-management
 sources:
+  - title: "Camille Fournier, The Manager's Path (O'Reilly, 2017), ch. 3 Tech Lead (book)"
+    url: https://www.oreilly.com/library/view/the-managers-path/9781491973882/
   - title: "Google re:Work: Guide to Understanding Team Effectiveness"
     url: https://rework.withgoogle.com/en/guides/understanding-team-effectiveness
-  - title: "software-engineering: The T-Shaped Technical Leader (author's notes)"
-    url: https://github.com/limme-learning/software-engineering/blob/main/13-career-and-technical-leadership/01-the-t-shaped-technical-leader.md
-  - title: "software-engineering: The Eighteen-Month Roadmap (author's notes)"
-    url: https://github.com/limme-learning/software-engineering/blob/main/13-career-and-technical-leadership/08-the-eighteen-month-roadmap.md
-  - title: "software-engineering: The First Thirty Days (author's notes)"
-    url: https://github.com/limme-learning/software-engineering/blob/main/13-career-and-technical-leadership/10-the-first-thirty-days.md
+  - title: "DORA: DORA's software delivery performance metrics"
+    url: https://dora.dev/guides/dora-metrics/
 ---
 
 ## TL;DR
-The most durable senior engineers avoid the false choice between "pure coder" and "non-technical manager." Keep **one deep technical domain** (the vertical stroke) and build **working competence** across team leadership, project delivery, and product judgment (the horizontal stroke) through a sequenced 6-phase roadmap.
+You don't have to choose between "pure coder" and "non-technical manager". Keep **one deep technical domain** (the vertical stroke)
+and build **working skill** in leading, delivery and product (the horizontal stroke), one phase at a time, on real work.
 
-## Why it exists
-Pure technical depth without delivery or product awareness leaves great engineers sidelined when roadmap priorities are set. Conversely, stepping completely away from code causes technical judgment to decay within two years. Combining both lets you remove the translation layer between engineering reality and business decisions.
+## Key terms
 
-## Mental model: Vertical depth + Horizontal breadth
-- **Vertical stroke (Mastery):** Architecture, security, data, APIs, and production operations in one core domain. Depth earns your seat in technical reviews.
-- **Horizontal stroke (Working competence):**
-  - **Team leadership:** Mentoring, delegation, code-review culture, conflict resolution.
-  - **Project management:** Scope, milestones, risk logs, honest status updates.
-  - **Product ownership:** User value, acceptance criteria, outcome measurement, saying no with trade-offs.
+| Term | Meaning (category, difference, purpose) | Source |
+|---|---|---|
+| **T-shaped skills** | A skill profile with deep expertise in one area plus broad working knowledge of neighbouring areas, so that you can go deep and also work across roles | Common career term |
+| **Tech lead** | An engineer role that keeps writing code while owning a team's technical direction and project delivery | Fournier, *The Manager's Path*, ch. 3 |
+| **Working competence** | A level of skill at which you produce acceptable work and recognise good work, but don't replace a specialist | This site's working definition |
 
-## Do it: Six-phase roadmap (with readiness signals)
+## Example first: two developers, same years
 
-| Phase | Focus | Key artefact | Readiness signal |
+Two mid-level developers on a bank's payments team have the same years of experience.
+
+- **Developer A** is the best Java developer on the team. She waits for tickets and doesn't join planning. When the roadmap is set, nobody asks her view, and she's surprised by deadlines.
+- **Developer B** is strong in one area, payments integration, and also writes the status update when the lead is away, mentors the junior, and asks the PO "what problem are we solving?". When a partner integration goes wrong, people come to her.
+
+B isn't a manager. She's T-shaped. That is what "senior" often looks like in practice. See [growing from mid-level to senior](/docs/career/growing-mid-to-senior).
+
+## Mental model: vertical depth + horizontal breadth
+
+- **Vertical stroke (depth):** architecture, security, data, APIs and production operations in one domain. Depth earns your seat in design reviews and incidents.
+- **Horizontal stroke (working competence):**
+  - **Leading people:** mentoring, delegation, review culture, handling conflict.
+  - **Delivery:** scope, milestones, risks, honest status.
+  - **Product:** user value, acceptance criteria, measuring outcomes, saying no with trade-offs.
+
+Fournier describes the tech lead as an engineer who still codes. Keeping your depth is what makes your breadth credible to other engineers.
+
+## Do it: an 18-month roadmap (our model)
+
+This roadmap is a planning tool for this site, not a standard. Phases overlap; adjust the months to your job.
+
+| Phase | Focus | Proof you produce | Readiness signal |
 |---|---|---|---|
-| **1. Engineering depth** *(Mo 1–3)* | Consolidate vertical stroke | End-to-end owned design + durable ADR | Peers bring design questions to you early |
-| **2. Technical lead** *(Mo 3–7)* | Multiply the team | Delegated outcome + improved team practice | PRs ship in your area without you coding them |
-| **3. Project leadership** *(Mo 6–10)* | Defensible delivery | Charter, milestone plan, risk log, RAG updates | Written status trusted without follow-up calls |
-| **4. Product capability** *(Mo 9–13)* | Build the right thing | User story + measured post-launch outcome | You said "no" in writing and it stuck |
-| **5. Combined leadership** *(Mo 12–16)* | Hold all lenses at once | Cross-functional initiative led end to end | Execs and engineers both come to you directly |
-| **6. Evidence portfolio** *(Mo 15–18)* | Assemble real proof | Outcome-framed portfolio + 360 feedback | Promotion panel already knows your artefacts |
+| **1. Depth** (months 1–3) | Own one domain | A design you own end to end, an ADR | Peers bring design questions to you |
+| **2. Multiply** (3–7) | Help the team | A delegated outcome, a mentee's shipped feature | PRs in your area ship without your code |
+| **3. Delivery** (6–10) | Predictable delivery | Brief, risk list, written status | Your status is trusted without a follow-up call |
+| **4. Product** (9–13) | Build the right thing | A user story with a measured outcome | A "not now" you wrote stuck |
+| **5. Combine** (12–16) | All lenses at once | One cross-team initiative led | Both the PO and engineers come to you |
+| **6. Evidence** (15–18) | Collect proof | A portfolio of real artefacts and feedback | Your interview stories have numbers |
 
-### Start in week one on real work
-Do not invent fake side projects to practice leadership. Pick **one real, funded workstream**, agree on a short personal charter with your manager, and produce one real artefact per week (an ADR, a properly scoped story, a written RAG update, and a delegated task).
+### Start this week on real work
+Don't invent side projects. Pick **one real workstream**, agree a short growth goal with your lead, and produce one real artefact a week: an ADR, a well-scoped story, a written status, a delegated task.
 
 ## Gotchas
-- **Skipping Phase 1:** Trying to lead delivery before peers trust your engineering judgment creates a lead nobody follows.
-- **Trying to master all four tracks at once:** Working competence means *good enough to unblock and align*, not replacing a full-time PM or PO.
-- **Collecting anecdotes instead of artefacts:** Save your ADRs, risk logs, and post-launch metrics as you go so promotion or role transitions rely on evidence, not memory.
+- **Skipping depth:** leading delivery before peers trust your engineering creates a lead nobody follows.
+- **Trying to master everything:** working competence means "good enough to unblock and align", not replacing a PM.
+- **Stories without proof:** save ADRs, status notes and post-launch numbers as you go. Your [story bank](/docs/career/story-bank) needs them.
 
-## Production checklist
-- [ ] You have one clear technical domain where you still review designs and production behavior.
-- [ ] You have a written 1-paragraph growth charter agreed with your manager against a real workstream.
-- [ ] Each phase's artefacts (ADR, charter, risk log, delegated outcome) live in shared team docs.
-- [ ] You measure progress by **team independence** (can they ship without you?), not personal heroics.
+## Use it in a behavioural interview
+
+**Likely question:** "Where do you see yourself in two or three years?" or "Tell me about a time you went beyond your role."
+
+<Callout title="Model STAR answer (about 60 seconds)">
+**Situation:** "On my last project I was a mid-level developer, strong in payment integrations, and twice I was backup lead when our lead was away."
+
+**Task:** "I wanted to grow beyond writing code in my area without losing that depth."
+
+**Action:** "I kept owning the integration design and wrote our ADRs for it. At the same time I took on the weekly written status when the lead was out, mentored our junior on real tickets, and started asking the PO what outcome each feature should change. I kept every ADR and status note in a folder."
+
+**Result:** "The junior shipped a partner integration with only my reviews, and the PO started inviting me to planning. In two or three years I want to be a senior engineer or tech lead in banking systems: still deep in backend Java, and trusted to lead delivery."
+</Callout>
+
+| Weak answer | Strong answer |
+|---|---|
+| "I want to be a manager soon." | "I want to be a senior engineer or tech lead: deep in one area, trusted to lead delivery." |
+| "I want to learn everything." | "I keep one deep domain and add leading, delivery and product step by step." |
+| "I'm a fast learner." | "Here are the ADRs, status notes and the mentee's shipped feature." |
+
+**Follow-ups to expect**
+
+| Question | Short answer |
+|---|---|
+| Management or IC track? | "IC-leaning for now: tech lead first, decide later with real experience." |
+| How do you keep up technically? | "I keep owning designs and reviews in my domain, and I code every week." |
+
+## Practice: solve it, then explain it
+
+**Problem.** List one real artefact you could produce next month for each of phases 1–3, from your current work.
+
+<details>
+<summary>Show a model answer</summary>
+
+- **Depth:** an ADR for the retry design of the partner transfer client.
+- **Multiply:** the junior ships the CSV export with a design check and reviews from me only.
+- **Delivery:** a one-page brief and a weekly written status for the next feature.
+
+**Say it:** "My growth plan is built on real work, so every step leaves proof I can show."
+
+</details>
 
 ## Check yourself
 
 <Quiz questions={[
   {
-    question: "Why does the T-shaped technical leader model warn against abandoning technical depth completely?",
+    question: "Why keep technical depth while you grow as a leader?",
     options: [
-      { label: "Without current technical judgment, authority during incidents, design reviews, and vendor decisions erodes quickly", description: "Technical depth is what makes your horizontal leadership credible to engineers.", correct: true },
-      { label: "Because Team Leads must write 100% of the production code", description: "Leads multiply through reviews, ADRs, and delegation—they don't hoard all coding." },
-      { label: "Because project managers forbid leaders from reading architecture docs", description: "Cross-functional leaders bridge technical and business context." }
+      { label: "It makes your leadership credible in design reviews, incidents and technical decisions", description: "Depth earns engineers' trust; breadth builds on it.", correct: true },
+      { label: "Because leads must write all the production code", description: "Leads multiply through reviews, ADRs and delegation, not hoarding code." },
+      { label: "Because PMs forbid leaders from reading design docs", description: "Cross-role leaders connect technical and business context." }
     ]
   },
   {
-    question: "What is the best test that you have succeeded in Phase 2 (Technical Lead delegation)?",
+    question: "What best shows you've succeeded at the 'Multiply' phase?",
     options: [
-      { label: "A feature or PR in your domain ships cleanly through another engineer's ownership without you writing the code", description: "Real delegation transfers ownership through review and shipping, not just small subtasks.", correct: true },
-      { label: "You worked overtime to finish the hardest module yourself", description: "Hero coding is an IC habit, not Team Lead delegation." },
-      { label: "You attended more status meetings", description: "Meeting count does not measure team capability." }
+      { label: "A feature in your area ships through someone else's ownership without your code", description: "Real delegation transfers ownership.", correct: true },
+      { label: "You worked late to finish the hardest module", description: "Hero coding is a developer habit, not multiplying." },
+      { label: "You joined more meetings", description: "Meeting count doesn't measure team capability." }
+    ]
+  },
+  {
+    question: "Which pair of DORA metrics would show your delivery work is both fast and stable?",
+    options: [
+      { label: "Change lead time and change fail rate", description: "One throughput, one instability metric.", correct: true },
+      { label: "Lines of code and commits per day", description: "Activity counts, not DORA metrics." },
+      { label: "Story points and meeting hours", description: "Neither is a DORA metric." }
     ]
   }
 ]} />
 
 ## Sources
+- Camille Fournier, *The Manager's Path* (O'Reilly, 2017). Book; chapter 3, Tech Lead. [Publisher page](https://www.oreilly.com/library/view/the-managers-path/9781491973882/)
 - [Google re:Work: Guide to Understanding Team Effectiveness](https://rework.withgoogle.com/en/guides/understanding-team-effectiveness)
-- [software-engineering: The T-Shaped Technical Leader (author's notes)](https://github.com/limme-learning/software-engineering/blob/main/13-career-and-technical-leadership/01-the-t-shaped-technical-leader.md)
-- [software-engineering: The Eighteen-Month Roadmap (author's notes)](https://github.com/limme-learning/software-engineering/blob/main/13-career-and-technical-leadership/08-the-eighteen-month-roadmap.md)
-- [software-engineering: The First Thirty Days (author's notes)](https://github.com/limme-learning/software-engineering/blob/main/13-career-and-technical-leadership/10-the-first-thirty-days.md)
+- [DORA: DORA's software delivery performance metrics](https://dora.dev/guides/dora-metrics/)

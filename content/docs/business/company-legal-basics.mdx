@@ -6,7 +6,7 @@ type: reference
 level: beginner
 tags: [business, legal, company, contracts, tax]
 status: stable
-updated: "2026-11-28"
+updated: "2026-12-17"
 verified: "2026-11-28"
 cards:
   - q: "What is the first legal question for a new software business?"
@@ -24,6 +24,10 @@ related:
   - business/side-project-to-product
   - security/compliance-pci-gdpr-soc2
 sources:
+  - title: "Cambodia Ministry of Commerce: Online Business Registration"
+    url: https://www.businessregistration.moc.gov.kh/
+  - title: "Y Combinator Startup Library"
+    url: https://www.ycombinator.com/library
   - title: "U.S. Small Business Administration: Choose a business structure"
     url: https://www.sba.gov/business-guide/launch-your-business/choose-business-structure
   - title: "IRS: Business structures"
@@ -36,7 +40,8 @@ sources:
 
 ## TL;DR
 
-Choose a structure that matches your risk, taxes, and funding plan. Then get the boring basics right: registration, tax, contracts, IP, data, and insurance. This is a map of questions, not legal advice.
+Choose a structure that matches your risk, taxes, and funding plan, then get registration, tax, contracts, IP and data right.
+In Cambodia, registration is online with the Ministry of Commerce. This is a map of questions, not legal advice: check with a local lawyer.
 
 <YouWillLearn
   items={[
@@ -45,6 +50,17 @@ Choose a structure that matches your risk, taxes, and funding plan. Then get the
     "Prepare the right questions for a local lawyer or accountant",
   ]}
 />
+
+## Key terms
+
+| Term | Meaning in plain words | Source |
+|---|---|---|
+| **Sole proprietorship** | A business owned by one person with no separate legal entity, so that the owner is personally liable for its debts | U.S. SBA, Choose a business structure |
+| **Limited liability company** | A company that is a separate legal person, so that owners usually risk only what they put in | U.S. SBA, Choose a business structure |
+| **Vesting** | A schedule that grants founder or employee shares over time, so that someone who leaves early does not keep a full share | Y Combinator, Startup Library |
+| **IP assignment** | A written transfer of ownership of code, designs or content to the company, so that the company owns what it paid for | Stripe Atlas, Guides |
+| **Data processing agreement** | A contract that sets out how a vendor handles personal data for a customer, so that both sides know their duties | GDPR, Article 28 |
+
 
 ## 1. Start with the shape of the business
 
@@ -68,6 +84,16 @@ This page is general education. Ask a local professional before you register or 
 | Corporation (C-corp or local equivalent) | Limited | Company and personal | Higher | Venture funding and share options |
 
 Names and rules differ by country. The table is a starting map, not a recommendation.
+
+## Cambodia: where to start
+
+**Check every point here with a local lawyer.** Rules, fees and forms change.
+
+- **Who registers companies:** the Ministry of Commerce, through its [Online Business Registration](https://www.businessregistration.moc.gov.kh/) system. The same site also handles annual returns. In December 2025 the Ministry issued a notice (No. 117) on simplifying business registration; check what it changed.
+- **Common forms** (named in law-firm guides, check with a local lawyer): sole proprietorship, partnership, private limited company (including a single-member private limited company), public limited company, and a branch or representative office of a foreign company.
+- **Tax registration** is with the General Department of Taxation, a separate step. Check with a local lawyer or accountant which registrations apply to you and in what order.
+- **Fintech:** payment or lending products may need a licence from the National Bank of Cambodia. Check with a local lawyer before you launch.
+
 
 ## 3. The four basics
 
@@ -161,6 +187,64 @@ Mixing personal and business money makes every later step harder. It also weaken
 - Signing a customer contract without reading the liability terms.
 - Waiting until a funding round to fix the cap table.
 
+## Worked example: founder vesting
+
+Two founders split shares 60/40. Both shares vest monthly over 4 years (48 months), with a 1-year cliff: nothing vests before month 12, then month 12 releases 12 months at once.
+
+Founder B (40%) leaves after 18 months:
+
+- Vested share of B's stake = 18 ÷ 48 = **37.5%**
+- B keeps 40% × 0.375 = **15%** of the company
+- The unvested 40% − 15% = **25%** goes back to the company
+
+If B had left at month 10, the cliff means B keeps **0%**. A 4-year schedule with a 1-year cliff is a common pattern, not a rule. Whether and how vesting works under your country's law is a question for a local lawyer.
+
+## Practice: solve it, then explain it
+
+**Problem.** You hired a freelance developer for $3,000 to build your app's payment screen. You paid by bank transfer and agreed the scope in chat. There is no signed contract. Now an investor asks: "Does the company own all its code?" What is the risk, and what do you do?
+
+<details>
+<summary>Show a model answer</summary>
+
+- **Risk:** without a written IP assignment, the freelancer may still own the code, even though you paid. In many countries, paying for work does not transfer copyright by itself.
+- **Fix:** ask the freelancer to sign an IP assignment (and a contractor agreement for future work) that covers the code already delivered. Keep the signed copy with the payment record.
+- **Prevent:** from now on, no contractor starts work without a signed agreement that includes IP assignment.
+- Check the exact wording with a local lawyer.
+
+**Say it:** "Payment is not ownership. I get a signed IP assignment from every contractor before the first commit, and I fixed the gap retroactively for the old work."
+
+</details>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "A founder with 30% leaves after 24 months of a 48-month vesting schedule (1-year cliff). What does she keep?",
+    options: [
+      { label: "15% of the company", description: "24 ÷ 48 = 50% vested; 30% × 0.5 = 15%.", correct: true },
+      { label: "30% of the company", description: "Only the vested part stays with her." },
+      { label: "0%", description: "She passed the 12-month cliff, so half her stake vested." }
+    ]
+  },
+  {
+    question: "Why keep business and personal money in separate accounts?",
+    options: [
+      { label: "Bookkeeping and tax work, and it supports the company's legal separation", description: "Mixing money makes every later step harder.", correct: true },
+      { label: "Banks require it for every sole trader", description: "It depends on the country and bank; the reason is control, not a universal rule." },
+      { label: "It lowers your tax rate", description: "Separate accounts do not change the tax rate." }
+    ]
+  },
+  {
+    question: "Where do you register a company in Cambodia?",
+    options: [
+      { label: "With the Ministry of Commerce, online, then check other steps with a local lawyer", description: "The Ministry runs online business registration; tax and licences are separate.", correct: true },
+      { label: "Only with the National Bank of Cambodia", description: "The NBC licenses banks and payment firms; it does not register ordinary companies." },
+      { label: "No registration is needed for software", description: "Software businesses still register; check the details with a local lawyer." }
+    ]
+  }
+]} />
+
+
 ## Key takeaways
 
 <KeyTakeaways
@@ -184,3 +268,5 @@ Mixing personal and business money makes every later step harder. It also weaken
 - [IRS: Business structures](https://www.irs.gov/businesses/small-businesses-self-employed/business-structures)
 - [Stripe Atlas: Guides](https://stripe.com/atlas/guides)
 - [GOV.UK: Set up a business](https://www.gov.uk/set-up-business)
+- [Y Combinator Startup Library](https://www.ycombinator.com/library)
+- [Cambodia Ministry of Commerce: Online Business Registration](https://www.businessregistration.moc.gov.kh/)

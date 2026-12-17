@@ -1,14 +1,12 @@
 ---
 title: "Saying No and Negotiating Scope"
-description: Protect quality and timelines by saying yes to the goal while trading off scope, timeline, or resources with clear options.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Say yes to the goal and let the requester choose what moves (scope, date or another task), so you keep your commitments and your quality.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: intermediate
-tags: [communication, scope, negotiation, prioritization]
-tested_with:
-  framework: "Scope / Time / Quality Trade-off"
+tags: [communication, scope, negotiation, prioritization, interview]
 cards:
   - q: "Why is 'Yes, if...' usually more effective than a flat 'No' when negotiating scope?"
     a: "It shows alignment with the requester's goal while making the real cost (delaying another item or cutting scope) explicit."
@@ -22,16 +20,36 @@ related:
   - communication/presenting-to-non-technical-people
   - communication/async-status-updates
   - process/estimation-and-prioritization
+  - career/story-bank
 sources:
-  - title: "Google re:Work: Manager Communication"
-    url: https://rework.withgoogle.com/en/guides/managers-develop-and-support-your-team
+  - title: "Google re:Work: Understand team effectiveness (Project Aristotle; dependability)"
+    url: https://rework.withgoogle.com/intl/en/guides/understand-team-effectiveness
   - title: "Google SRE Book: Service Level Objectives (Error Budgets & Prioritization)"
     url: https://sre.google/sre-book/service-level-objectives/
 ---
 
 ## TL;DR
 
-Saying no to unscheduled work is not being unhelpful—it is protecting existing commitments. Use **"Yes, if..."** to align on the goal and ask the stakeholder to pick which scope or deadline moves.
+Saying no to unplanned work protects the promises you already made. Use **"Yes, if…"**: agree with the goal, show the cost,
+and let the requester choose what moves. Then confirm it in writing.
+
+## Key terms
+
+| Term | Meaning (category, difference, purpose) | Source |
+|---|---|---|
+| **Dependability** | One of the five dynamics of effective teams in Project Aristotle: members finish quality work on time, so that others can plan around them | [Google re:Work](https://rework.withgoogle.com/intl/en/guides/understand-team-effectiveness) |
+| **Scope creep** | Requirements added to a piece of work after it was agreed, without moving the date or dropping anything, so that naming it lets you trade instead of absorb | Common project term |
+| **Error budget** | The amount of unreliability a service's SLO allows, so that the team has a shared rule for choosing features vs reliability work | [Google SRE book](https://sre.google/sre-book/service-level-objectives/) |
+
+## Example first: a Slack request from the business
+
+On Wednesday, the head of cards writes: "Can you add a 'freeze card' button to the app for Friday's release? Customers keep calling the hotline." You are finishing the PIN-change fix that is also due Friday.
+
+| | Your reply |
+|---|---|
+| **Weak** (silent yes) | "OK, I'll try!" (and then you skip tests on both) |
+| **Weak** (flat no) | "Not possible, the sprint is full." |
+| **Strong** | "Good idea, it would cut hotline calls. I can't do both safely by Friday. Option A: freeze card on Friday, PIN fix moves to Tuesday. Option B: PIN fix Friday, freeze card next Wednesday. Which matters more for customers? I'll post the choice in the ticket." |
 
 <YouWillLearn
   items={[
@@ -91,8 +109,8 @@ Quietly accepting extra work without dropping anything looks cooperative on Mond
       note: "Negotiates scope down to a safe MVP",
     },
     {
-      pattern: "I want to say yes, and I also want to be honest that adding this without dropping anything puts [date] at risk.",
-      example: "I want to say yes, and adding custom audit filters puts Tuesday's security release at risk.",
+      pattern: "I want to say yes, but I need to be honest: adding this without dropping anything puts [date] at risk.",
+      example: "I want to say yes, but I need to be honest: adding custom audit filters puts Tuesday's security release at risk.",
       note: "Protects quality and delivery honesty",
     },
   ]}
@@ -120,6 +138,47 @@ Quietly accepting extra work without dropping anything looks cooperative on Mond
   ]}
 />
 
+## Use it in a behavioural interview
+
+**Likely question:** "Tell me about a time you had to say no to a stakeholder." (or "…how you handled a last-minute change in scope")
+
+<Callout title="Model STAR answer (about 60 seconds)">
+**Situation:** "Two days before a mobile banking release, the head of cards asked me to add a 'freeze card' button. I was already finishing a PIN-change fix for the same release."
+
+**Task:** "I couldn't do both safely in two days, and I didn't want to just refuse a request that would help customers."
+
+**Action:** "I replied the same hour. First I agreed with the goal: fewer hotline calls. Then I said clearly that both together would mean skipping tests. I gave two options: freeze card now and the PIN fix next Tuesday, or the PIN fix now and freeze card the following Wednesday. I asked her to choose, because she knew which problem hurt customers more."
+
+**Result:** "She chose the PIN fix first, because it affected more customers. I posted the decision and the new date in the ticket. Both features shipped with full tests, and she started asking me for options earlier in the sprint."
+</Callout>
+
+| Weak answer | Strong answer |
+|---|---|
+| "I said no because the sprint was full." | "I agreed with the goal, then showed the cost." |
+| "I worked late and did both." | "I refused to cut tests and offered two options." |
+| "We agreed on something." | "She chose, and I wrote the decision and date in the ticket." |
+
+**Follow-ups to expect**
+
+| Question | Short answer |
+|---|---|
+| What if she had insisted on both? | "I'd ask her to confirm in writing that she accepts the risk, and tell my lead. I still wouldn't skip the security tests." |
+| Who decides priority, you or the business? | "The business decides priority. I make the cost clear." |
+| How do you say no to your manager? | "The same way: 'Yes, if we move X', and let them choose." |
+
+## Practice: solve it, then explain it
+
+**Problem.** A product owner messages you on Thursday: "Can you add Khmer translations to the new loan screens for tomorrow's UAT?" You are fixing a bug in the repayment schedule that UAT needs. Write your reply (three or four sentences). Say it aloud first.
+
+<details>
+<summary>Show a model answer</summary>
+
+"Good point, the branch testers will want Khmer. I can't finish both safely by tomorrow. Option A: Khmer text tomorrow, and the repayment fix moves to Monday, so UAT can't test repayments yet. Option B: repayment fix tomorrow, Khmer on Tuesday, and testers use English for two days. Which works better for UAT? I'll update the ticket with your choice."
+
+**Say it:** "I agree with the goal, say honestly that both don't fit, give two options with their cost, and let the owner choose."
+
+</details>
+
 ## Check yourself
 
 <Quiz questions={[
@@ -137,6 +196,14 @@ Quietly accepting extra work without dropping anything looks cooperative on Mond
       { label: "Post the updated priority and dates in the ticket or team channel", description: "Written confirmation prevents confusion later.", correct: true },
       { label: "Keep it only in your head until sprint review", description: "Others depending on the dropped task need to know right away." },
       { label: "Delete the old ticket silently", description: "Mark it deferred or moved to the next milestone with context." }
+    ]
+  },
+  {
+    question: "Which sentence is the most natural way to warn about risk while staying positive?",
+    options: [
+      { label: "\"I want to say yes, but I need to be honest: adding this puts Friday's release at risk.\"", description: "'But' marks the contrast clearly and sounds honest.", correct: true },
+      { label: "\"I want to say yes, and adding this puts Friday's release at risk.\"", description: "Grammatical, but 'and' makes the two ideas sound contradictory." },
+      { label: "\"Impossible. The sprint is full.\"", description: "A flat no gives the requester nothing to work with." }
     ]
   }
 ]} />

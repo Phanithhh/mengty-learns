@@ -7,7 +7,7 @@ level: beginner
 cefr: A2
 tags: [english, grammar, g2, pronouns, technical-writing]
 status: stable
-updated: 2026-11-27
+updated: "2026-12-17"
 related:
   - english/g2/possessives
   - english/g1/verb-be
@@ -27,6 +27,11 @@ cards:
     a: "That is a comma splice, and it is unclear whether 'it' means the API or JSON. Split or clarify."
 ---
 
+## TL;DR
+
+Use it for one thing and they/them for many things. Make the reference clear.
+When "this" or "it" could mean two things, add a noun: "this change".
+
 <YouWillLearn
   items={[
     "Match it/its with singular nouns and they/them/their with plural nouns",
@@ -41,6 +46,8 @@ cards:
 
 ## Common mistakes
 
+**Khmer speakers:** Khmer pronouns do not show singular or plural, and context often replaces them. In English, it and they must match the noun.
+
 <Example
   wrong="The tests failed, so I need to rerun it."
   right="The tests failed, so I need to rerun them."
@@ -50,7 +57,7 @@ cards:
 <Example
   wrong="We added a cache to the API. This improved latency."
   right="We added a cache to the API. This change improved latency."
-  reason="Add a noun after this (this change) so the reference is unmistakable."
+  reason="'This improved latency' is not wrong, but it can be unclear. Add a noun (this change) so the listener knows what 'this' means."
 />
 
 <Example
@@ -108,6 +115,27 @@ cards:
   ]}
 />
 
+## Practice: fix it, then say it
+
+**1. Rewrite.** Each sentence has one mistake. Write the correct sentence.
+
+- The tests failed, so I reran it.
+- The service and the database were slow. It needed more memory.
+- My manager, she asked me to fix it.
+
+**2. Say it aloud.** In an interview: describe a change you made and its result. Make every it/this/they clear. Speak first, then open the answers.
+
+<details>
+<summary>Show the answers</summary>
+
+1. The tests failed, so I reran them.
+2. The service and the database were slow. The database needed more memory.
+3. My manager asked me to fix it.
+
+**Model answer:** "We moved the report query to a read replica. This change cut the load on the main database by half, and it made the report page faster."
+
+</details>
+
 <KeyTakeaways
   items={[
     "Match singular nouns with it and plural nouns with they/them.",
@@ -115,6 +143,8 @@ cards:
     "Use I as a subject ('Dara and I') and me after prepositions ('to Dara and me').",
   ]}
 />
+
+## Check yourself
 
 <Quiz
   questions={[

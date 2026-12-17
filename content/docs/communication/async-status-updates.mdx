@@ -1,42 +1,64 @@
 ---
 title: "Async Status Updates"
-description: Write standups, weekly project updates, and blocker alerts that keep teammates aligned without forcing another status meeting.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Write stand-up updates, weekly RAG (Red, Amber, Green) reports and blocker alerts that keep a team aligned without another status meeting.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: beginner
-tags: [communication, async, standup, status-updates]
-tested_with:
-  workflow: "Async Standup / Weekly RAG"
+tags: [communication, async, standup, status-updates, interview]
 cards:
   - q: "What makes an async standup update actually useful to teammates?"
-    a: "Focusing on outcomes completed, the next milestone, and explicit blockers with who is needed—rather than listing every tiny task."
-  - q: "What do Green, Yellow, and Red mean in a RAG project update?"
-    a: "Green = on track for target date; Yellow = risk identified with a mitigation plan; Red = target date or scope will slip without a decision."
+    a: "Outcomes done, the next milestone, and any blocker with the person needed and a time, rather than a list of every small task."
+  - q: "What does RAG stand for in a status update, and what does each colour mean?"
+    a: "Red, Amber, Green (many teams say Yellow for Amber). Green is on track; Amber is at risk but has a plan; Red will slip without a decision."
   - q: "Why should a blocker update name both the impact and the specific person needed?"
-    a: "Saying 'blocked on API' leaves everyone assuming someone else will handle it; naming the owner and deadline unblocks work fast."
-  - q: "When should an async thread switch to a 10-minute call?"
-    a: "After 3 back-and-forth replies fail to resolve a disagreement or ambiguity."
+    a: "'Blocked on API' makes everyone assume someone else will act. Naming the person and the time gets it unblocked."
+  - q: "When should an async thread switch to a short call?"
+    a: "This site's rule of thumb: after 3 replies without agreement, call for 10 minutes, then post the outcome in the thread."
 related:
   - communication/writing-bottom-line-first
   - leadership/communication-and-listening
   - leadership/stakeholder-communication
+  - career/story-bank
 sources:
-  - title: "Google re:Work: Manager Communication"
-    url: https://rework.withgoogle.com/en/guides/managers-develop-and-support-your-team
+  - title: "US Army Regulation 25-50, Preparing and Managing Correspondence (10 October 2020), para 1-38 (main point first)"
+    url: https://armypubs.army.mil/epubs/DR_pubs/DR_a/ARN42124-AR_25-50-007-WEB-13.pdf
+  - title: "Google re:Work: Understand team effectiveness (dependability; structure and clarity)"
+    url: https://rework.withgoogle.com/intl/en/guides/understand-team-effectiveness
   - title: "Google Technical Writing One: Lists and Tables"
     url: https://developers.google.com/tech-writing/one
 ---
 
 ## TL;DR
 
-Good async updates answer three questions in 30 seconds: **what moved, what is next, and where help is needed**. Put blockers and status (`GREEN / YELLOW / RED`) at the top so nobody has to read a wall of text to spot a risk.
+A good async update answers three questions fast: **what moved, what is next, where I need help**.
+Put the status (**RAG**: Red, Amber, Green) and blockers at the top, so nobody has to dig for the risk.
+
+## Key terms
+
+| Term | Meaning (category, difference, purpose) | Source |
+|---|---|---|
+| **Async update** | A written status message that readers can read when they are free, so that the team doesn't need a meeting to share progress | Common team practice |
+| **RAG status** | A three-colour label (Red, Amber, Green; many teams say Yellow) on a project update, so that a reader sees the risk level before the details | Common project practice |
+| **BLUF** | A writing rule that puts the main point first, so that the reader gets it in one quick read | US Army [AR 25-50](https://armypubs.army.mil/epubs/DR_pubs/DR_a/ARN42124-AR_25-50-007-WEB-13.pdf), para 1-38 |
+| **Blocker** | A problem that stops your task until someone else acts, so that naming it early lets that person act in time | Common team practice |
+
+Google's Project Aristotle lists **dependability** and **structure and clarity** among the five dynamics of effective teams. Clear updates support both: people can see who does what, and by when.
+
+## Example first: a stand-up update at a bank
+
+You work on the KYC (know your customer) screen for account opening.
+
+| | Stand-up message in Slack |
+|---|---|
+| **Weak** | "Still working on KYC. Some issues with the test server. Will continue today." |
+| **Strong** | "**Done:** ID-card upload merged and tested in UAT. **Next:** face-match API call, PR by 16:00. **Blocked:** the UAT face-match key expired yesterday. @Rithy can you renew it by 11:00? If not, I'll use the mock and test the real call tomorrow." |
 
 <YouWillLearn
   items={[
     "Write crisp daily standup updates focused on outcomes and blockers",
-    "Use a copyable Green/Yellow/Red weekly update template for stakeholders",
+    "Use a copyable RAG (Red, Amber, Green) weekly update template for stakeholders",
     "Escalate blockers early with owner, impact, and deadline",
   ]}
 />
@@ -46,7 +68,7 @@ Good async updates answer three questions in 30 seconds: **what moved, what is n
   title="Anatomy of an async update"
   caption="Lead with status and blockers; put completed details below."
   nodes={[
-    { id: "stat", label: "Status / RAG", subtitle: "Green, Yellow, Red", category: "edge" },
+    { id: "stat", label: "Status / RAG", subtitle: "Red, Amber, Green", category: "edge" },
     { id: "block", label: "Blockers & asks", subtitle: "Owner + deadline", category: "abstraction" },
     { id: "done", label: "Shipped / Next", subtitle: "Outcomes & ETA", category: "service" },
     { id: "links", label: "Proof links", subtitle: "PRs & dashboards", category: "data" },
@@ -73,7 +95,7 @@ When async updates are vague (*"Working on auth"*), leads schedule daily check-i
 
 <Template
   title="Weekly RAG status update"
-  text={"Status: YELLOW — Checkout v2\n\nRisk / Blocker:\n- Tax webhook sandbox is returning 502s since Tuesday.\n\nDecision / Help needed:\n- Confirm fallback to flat-rate cache for Friday's internal beta (@product-lead by Thu 12:00).\n\nCompleted this week:\n- Cart persistence and Stripe test checkout merged.\n\nNext week:\n- Load test checkout endpoint and finish error alerts.\n\nTarget launch: Nov 30 (at risk by 2 days if sandbox stays down)."}
+  text={"Status: AMBER — Loan origination v2\n\nRisk / Blocker:\n- The credit-bureau UAT API has returned 502 errors since Tuesday.\n\nDecision / Help needed:\n- Approve using the bureau mock for Friday's internal demo (@product-lead by Thu 12:00).\n\nCompleted this week:\n- Loan application form and document upload merged.\n\nNext week:\n- Load test the scoring endpoint and finish error alerts.\n\nTarget launch: 2026-12-30 (at risk by 2 days if the bureau API stays down)."}
 />
 
 ## Before and after: vague vs actionable
@@ -86,33 +108,78 @@ When async updates are vague (*"Working on auth"*), leads schedule daily check-i
 
 ## Gotchas
 
-- **Hiding Yellows until they turn Red:** Reporting Green for three weeks and suddenly announcing a 2-week slip destroys trust. Switch to Yellow the moment a dependency slips.
+- **Hiding Ambers until they turn Red:** Reporting Green for three weeks and suddenly announcing a 2-week slip destroys trust. Switch to Amber the moment a dependency slips.
 - **Listing activity instead of progress:** *"Attended 3 meetings, read code"* tells teammates nothing. State what changed or what decision you reached.
-- **Endless Slack ping-pong:** If an async thread hits 4 replies without clarity, hop on a 10-minute call and post the summary back in the thread.
+- **Endless Slack ping-pong:** If an async thread hits 3 replies without agreement (our rule of thumb), hop on a 10-minute call and post the summary back in the thread.
 
 ## Production checklist
 
 - [ ] Daily update names outcomes, next milestone, and any blocker with an owner.
-- [ ] Weekly update opens with `GREEN`, `YELLOW`, or `RED` and the target date.
-- [ ] Every Yellow/Red status pairs the risk with a concrete decision or mitigation.
+- [ ] Weekly update opens with `GREEN`, `AMBER`, or `RED` and the target date.
+- [ ] Every Amber or Red status pairs the risk with a concrete decision or mitigation.
 - [ ] Relevant PRs, tickets, or dashboards are linked for readers who want depth.
 
 <KeyTakeaways
   items={[
-    "Open async updates with status (Green/Yellow/Red) and blockers, not background.",
+    "Open async updates with status (Red, Amber, Green) and blockers, not background.",
     "State outcomes and next milestones instead of listing meetings attended.",
     "Tag the exact owner and deadline whenever you are blocked.",
     "Move from async text to a 10-minute call after 3 unresolved replies.",
   ]}
 />
 
+## Use it in a behavioural interview
+
+**Likely question:** "Tell me about a time a project was at risk. How did you tell people?" (or "…a time you had bad news for your manager")
+
+<Callout title="Model STAR answer (about 60 seconds)">
+**Situation:** "I was building the loan-application screens for a bank. Two weeks before launch, the credit bureau's test API started failing, and we couldn't test scoring."
+
+**Task:** "I owned the weekly status update. I had to warn the product owner early without causing panic."
+
+**Action:** "That Tuesday I changed our status from Green to Amber. The first line said what was at risk and by how much: launch could slip by two days. Then I gave one decision she needed to make, by Thursday noon: use the bureau mock for the internal demo. I tagged the bureau contact in the same message and offered a 10-minute call."
+
+**Result:** "She approved the mock the same day, the demo went ahead, and the bureau fixed the API the next week. We launched on time. She told me she preferred an early Amber to a surprise Red."
+</Callout>
+
+| Weak answer | Strong answer |
+|---|---|
+| "I kept working hard and hoped it would be fixed." | "I moved the status to Amber the day the risk appeared." |
+| "I sent an update about the problem." | "The first line named the risk, the impact and the decision needed, with a deadline." |
+| "It worked out." | "We used the mock for the demo and still launched on time." |
+
+**Follow-ups to expect**
+
+| Question | Short answer |
+|---|---|
+| Why not wait to see if it fixed itself? | "An early warning leaves time for options. A late one leaves only bad news." |
+| Amber or Red, how do you choose? | "Amber: at risk, with a plan. Red: the date slips unless someone decides something." |
+| What goes in a daily stand-up? | "Done, next, blocked, with the person I need and a time." |
+
+## Practice: solve it, then explain it
+
+**Problem.** Rewrite this as a three-line stand-up (Done, Next, Blocked). Say it aloud first.
+
+> "Hi all, yesterday was busy. I had some meetings and looked at the partner-to-core reconciliation job. There's a problem with the date format in the file from the partner, I'm checking. Maybe I need help from someone in the integration team."
+
+<details>
+<summary>Show a model answer</summary>
+
+"**Done:** found why yesterday's reconciliation job failed: the partner file uses DD/MM/YYYY, and we parse MM/DD/YYYY.
+**Next:** fix the parser and add a test with their sample file, PR by 15:00.
+**Blocked:** I need the partner's file spec. @integration-team, who has it? I need it by 11:00."
+
+**Say it:** "I write outcomes, not activities, and every blocker names a person and a time."
+
+</details>
+
 ## Check yourself
 
 <Quiz questions={[
   {
-    question: "When should a project status move from Green to Yellow?",
+    question: "When should a project status move from Green to Amber?",
     options: [
-      { label: "As soon as a risk or blocker appears that could slip the target date if unmitigated", description: "Early Yellow flags give stakeholders time to adjust scope or unblock you.", correct: true },
+      { label: "As soon as a risk or blocker appears that could slip the target date if unmitigated", description: "Early Amber flags give stakeholders time to adjust scope or unblock you.", correct: true },
       { label: "Only after the launch deadline has already passed", description: "That is too late—by then it is Red." },
       { label: "Never, because stakeholders prefer good news", description: "Surprises at launch damage trust far more than early warnings." }
     ]
@@ -123,6 +190,22 @@ When async updates are vague (*"Working on auth"*), leads schedule daily check-i
       { label: "Naming what is stuck, who can unblock it, and when you need an answer", description: "Turns a complaint into a clear request.", correct: true },
       { label: "Writing 'Blocked on backend' with no details", description: "Nobody knows which endpoint or engineer is involved." },
       { label: "Waiting until the next sprint retro to mention it", description: "Blockers should be raised immediately." }
+    ]
+  },
+  {
+    question: "What does the A in RAG stand for?",
+    options: [
+      { label: "Amber (many teams say Yellow)", description: "Red, Amber, Green. Amber means at risk, with a plan.", correct: true },
+      { label: "Approved", description: "RAG is a risk colour, not an approval state." },
+      { label: "Active", description: "Activity says nothing about risk to the date." }
+    ]
+  },
+  {
+    question: "Which update puts the bottom line first (BLUF)?",
+    options: [
+      { label: "\"AMBER: launch may slip 2 days. Need your OK on the mock by Thu 12:00. Details below.\"", description: "Status, impact and the decision needed come first.", correct: true },
+      { label: "\"This week we had a lot of meetings and some API issues, details below.\"", description: "Activity first; the reader still doesn't know the risk." },
+      { label: "\"See the attached 5-page report.\"", description: "It makes the reader search for the main point." }
     ]
   }
 ]} />

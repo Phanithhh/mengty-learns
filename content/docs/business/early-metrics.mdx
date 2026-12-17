@@ -6,7 +6,7 @@ type: explanation
 level: beginner
 tags: [business, metrics, retention, activation]
 status: stable
-updated: "2026-11-28"
+updated: "2026-12-17"
 verified: "2026-11-28"
 cards:
   - q: "What makes a metric actionable?"
@@ -24,6 +24,10 @@ related:
   - business/unit-economics
   - leadership/engineering-health-metrics
 sources:
+  - title: "The Lean Startup (Eric Ries)"
+    url: https://theleanstartup.com/
+  - title: "a16z: 16 Startup Metrics"
+    url: https://a16z.com/16-startup-metrics/
   - title: "Lean Analytics (Alistair Croll and Benjamin Yoskovitz)"
     url: https://leananalyticsbook.com/
   - title: "Paul Graham: Startup = Growth"
@@ -43,6 +47,17 @@ Early on, measure whether people reach value and come back. Track activation and
     "Read retention by cohort and choose the next fix",
   ]}
 />
+
+## Key terms
+
+| Term | Meaning in plain words | Source |
+|---|---|---|
+| **Vanity metric** | A number that goes up without telling you what to do next (total sign-ups, page views), so that it should be context, not proof | Eric Ries, *The Lean Startup* |
+| **Actionable metric** | A number tied to a cause you can change, so that a move in it leads to a decision | Eric Ries, *The Lean Startup* |
+| **Activation** | The first event where a user gets real value, so that you count value reached, not accounts created | Lean Analytics (Croll and Yoskovitz) |
+| **Cohort retention** | The share of a start-period group still active N weeks later, so that you can compare old and new users fairly | Lean Analytics |
+| **Churn** | Customers or revenue lost in a period divided by the starting amount, so that you can see the leak rate | a16z, 16 Startup Metrics |
+
 
 ## 1. Vanity versus actionable
 
@@ -97,7 +112,7 @@ A cohort is a group that started in the same period. Follow each group forward.
 | February | 100 | 64 | 34 | 34% | 26 | 26% |
 | March | 100 | 70 | 41 | 41% | 33 | 33% |
 
-The numbers are illustrative. The useful question is whether the curve flattens and whether newer cohorts do better. A curve that keeps falling to zero means the product is not becoming a habit.
+Each rate is active ÷ cohort size: January week 4 = 30 ÷ 100 = 30%, week 8 = 22 ÷ 100 = 22%. The numbers are illustrative, not benchmarks. The useful question is whether the curve flattens and whether newer cohorts do better. A curve that keeps falling to zero means the product is not becoming a habit.
 
 ## 5. Compute retention in code
 
@@ -165,6 +180,53 @@ Five metrics are enough for a small team. More than that, and nobody looks at th
   text={"Week: ...\nNew users: ...\nActivated users and activation rate: ...\nWeek-4 retention for the newest complete cohort: ...\nPaid conversion: ...\nChurn and top reason: ...\nOne surprise in the data: ...\nDecision for next week: ...\nMetric definition we need to fix: ..."}
 />
 
+## Practice: solve it, then explain it
+
+**Problem.** Last month 240 people signed up. 72 imported data, 48 generated and shared a report (your activation event). Four weeks later, 30 of the 48 activated users are still active. Compute the activation rate and week-4 retention of activated users. Which number do you fix first?
+
+<details>
+<summary>Show a model answer</summary>
+
+- Import rate = 72 ÷ 240 = **30%**
+- Activation rate = 48 ÷ 240 = **20%**
+- Week-4 retention of activated users = 30 ÷ 48 = **62.5%**
+
+People who reach value mostly stay. The big loss is before activation: 168 of 240 never import data. Fix onboarding first, for example import their data by hand for the next cohort.
+
+**Say it:** "Retention after activation is decent, so the product works for those who get there. The leak is the first step, so I would shorten onboarding before buying more sign-ups."
+
+</details>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "A cohort of 150 users has 42 active in week 4. What is week-4 retention?",
+    options: [
+      { label: "28%", description: "42 ÷ 150 = 0.28.", correct: true },
+      { label: "42%", description: "That treats the count as a percentage." },
+      { label: "72%", description: "That is the share who were not active." }
+    ]
+  },
+  {
+    question: "Which is a vanity metric for a weekly report tool?",
+    options: [
+      { label: "Total sign-ups since launch", description: "It only goes up and says nothing about value or what to fix.", correct: true },
+      { label: "Share of new users who send their first report", description: "That is activation, which you can act on." },
+      { label: "Week-4 retention by cohort", description: "That shows whether value repeats." }
+    ]
+  },
+  {
+    question: "Why must the activation definition stay stable?",
+    options: [
+      { label: "If it changes, the trend compares different things", description: "A new definition breaks the line on the chart.", correct: true },
+      { label: "Because tools cannot store a new event", description: "Tools can store it; the problem is comparison." },
+      { label: "Because investors need one definition forever", description: "You may change it, but restart the trend when you do." }
+    ]
+  }
+]} />
+
+
 ## Key takeaways
 
 <KeyTakeaways
@@ -187,3 +249,5 @@ Five metrics are enough for a small team. More than that, and nobody looks at th
 - [Lean Analytics (Alistair Croll and Benjamin Yoskovitz)](https://leananalyticsbook.com/)
 - [Paul Graham: Startup = Growth](https://paulgraham.com/growth.html)
 - [Y Combinator Startup Library](https://www.ycombinator.com/library)
+- [a16z: 16 Startup Metrics](https://a16z.com/16-startup-metrics/)
+- [The Lean Startup (Eric Ries)](https://theleanstartup.com/)

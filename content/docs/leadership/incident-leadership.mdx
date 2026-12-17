@@ -1,115 +1,185 @@
 ---
 title: "Incident Leadership"
-description: How a Team Lead or Incident Commander coordinates outages—separating IC from hands-on debugging, running factual status updates, and driving prevention actions to closure.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: "How a mid-level developer runs an incident call: declare early, take command not the keyboard, send fact-only updates, and close the follow-ups."
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: intermediate
-tags: [leadership, incident-management, sre, reliability, postmortem]
-tested_with:
-  sre_book: "Google SRE Book (Managing Incidents)"
+tags: [leadership, incident-management, sre, reliability, interview]
 cards:
-  - q: "Why should the Incident Commander (IC) avoid hands-on debugging during a multi-person outage?"
-    a: "If the IC gets pulled into tailing logs or writing SQL, nobody holds the big picture, coordinates roles, or tracks time and decisions."
-  - q: "What must every incident status update include, even before the root cause is known?"
-    a: "Current status, user impact, confirmed facts only (no guesses), active mitigation steps, owner, and the exact time of the next update."
-  - q: "What is the leader's main responsibility after a blameless postmortem is written?"
-    a: "Ensuring prevention actions have owners, due dates, and tracked tickets—and actually get closed rather than becoming shelfware."
+  - q: "What are the four incident roles in the Google SRE book?"
+    a: "Incident Command, Operational Work, Communication and Planning."
+  - q: "Why should the incident commander avoid hands-on debugging?"
+    a: "If the commander is in the logs, nobody holds the big picture, assigns work, or keeps updates on time."
+  - q: "When does the SRE book say to declare an incident?"
+    a: "If a second team is needed, the outage is visible to customers, or it's unsolved after an hour of focused analysis. Declare early."
+  - q: "What must every incident update include, even without a root cause?"
+    a: "Status, user impact, confirmed facts only, actions in progress with owners, and the time of the next update."
+  - q: "What is a clear handoff of incident command?"
+    a: "The new commander is fully briefed, and the old one stays until the new one explicitly confirms taking over."
 related:
   - process/incident-management
-  - process/raci
+  - career/growing-mid-to-senior
+  - career/story-bank
   - leadership/trust-safety-conflict
+  - leadership/communication-and-listening
 sources:
-  - title: "Google SRE Book: Managing Incidents"
+  - title: "Google SRE Book, ch. 14 Managing Incidents"
     url: https://sre.google/sre-book/managing-incidents/
+  - title: "Google SRE Book, ch. 15 Postmortem Culture"
+    url: https://sre.google/sre-book/postmortem-culture/
   - title: "PagerDuty Incident Response Documentation"
     url: https://response.pagerduty.com/
-  - title: "key-learning: DevOps, Reliability, and Incident Leadership (author's notes)"
-    url: https://github.com/limme-learning/key-learning/blob/main/management-playbook/12-devops-reliability-and-incident-leadership.md
-  - title: "key-learning: Incident Management and Postmortems (author's notes)"
-    url: https://github.com/limme-learning/key-learning/blob/main/technical-management-playbook/11-incident-management-and-postmortems.md
 ---
 
 ## TL;DR
-During an active outage, an engineering leader's job is **coordination, calm, and fast mitigation—not hero debugging**. Keep the **Incident Commander** role separate from hands-on investigation, send **fact-only status updates** with a next-update timestamp, and ensure postmortem prevention actions are tracked to completion.
+In an outage, the leader's job is **coordination and fast mitigation**, not hero debugging. **Declare early**, separate **command** from **hands-on work**,
+send **fact-only updates** with a next-update time, and track follow-ups to closure. The process itself is in [incident management](/docs/process/incident-management).
 
-## Why it exists
-In high-stress outages, teams often crowd into one screen-share while nobody updates stakeholders, nobody records decisions, and two engineers accidentally run conflicting fixes. Clear incident leadership restores service faster and protects trust afterward.
+## Key terms
 
-## Mental model: You build it, you own how it runs
-Pair the operational playbook in [Incident Management](/docs/process/incident-management) with explicit leadership boundaries:
-- **Stabilize before root-cause hunting:** Roll back, toggle a feature flag, or isolate the failing dependency first.
-- **Command vs execution:** The IC directs and unblocks; investigators and ops run commands.
-- **Facts only externally:** Never speculate about root cause in stakeholder updates until logs confirm it.
+| Term | Meaning (category, difference, purpose) | Source |
+|---|---|---|
+| **Incident Command** | The incident role that holds the overall state, assigns roles and removes blockers, so that the response stays organised | Google SRE Book, ch. 14 |
+| **Operational Work** | The incident role that applies tools to fix the problem, and the only one that changes the system, so that fixes don't conflict | Google SRE Book, ch. 14 |
+| **Communication** | The incident role that is the response team's public face and sends regular updates, so that responders aren't interrupted | Google SRE Book, ch. 14 |
+| **Planning** | The incident role that handles longer-term work (bugs, handoffs, tracking changes to revert), so that nothing is forgotten | Google SRE Book, ch. 14 |
+| **Mitigation** | An action that reduces user impact before the root cause is known, such as a rollback or a feature flag, so that customers recover first | Common SRE practice |
 
-## Do it: Incident RACI and update template
+## Example first: transfers fail at 14:05
 
-### 1. Incident RACI for small engineering teams
+A bank's transfer API starts returning errors for about a third of requests at 14:05, three minutes after a release. Your lead is on a plane. You are the most experienced developer online.
 
-| Activity | Team Lead / IC | Developer | Ops / SRE | PM / Comms | Support |
-|---|---|---|---|---|---|
-| **Declare severity & assign roles** | **A / R** | C | C | I | C |
-| **Stabilize / rollback service** | A | **R** | **R** | I | I |
-| **Investigate logs & root cause** | A | **R** | **R** | I | C |
-| **Communicate customer impact** | C | I | C | **A / R** | C |
-| **Write & close postmortem actions** | **A** | **R** | **R** | I | C |
+- Two developers are already reading logs in a shared screen. Support asks in three channels: "What's happening?"
+- You say: "I'm taking incident command. Vuthy, you're on operations: prepare a rollback of release 418. Lina, you're on comms: post an update to support every 15 minutes. I'll keep the incident doc."
+- You don't open the logs. You ask: "What changed at 14:02? Can we roll back safely?" The rollback starts at 14:12; errors drop by 14:18.
 
-### 2. Fact-only incident update template
+You didn't fix the bug. You made the fix happen faster and kept everyone informed.
+
+## Mental model: stabilise first, command vs execution
+
+- **Declare early.** The SRE book says it's better to declare and close a small incident than to start the process hours too late. Declare if a second team is needed, customers can see it, or it's unsolved after an hour of focused analysis.
+- **Stabilise before root cause.** Roll back, flip a flag, isolate a dependency.
+- **Command vs execution.** The commander directs and unblocks; operations changes the system.
+- **One command post and one live document.** Everyone knows where to find the commander and the current state.
+- **Clear handoff.** When your lead lands, brief them; they confirm "I have command" before you step back.
+
+## Do it: roles and update template
+
+### 1. Roles in a small team
+
+| Activity | Incident commander | Developer (ops) | Comms person | Support |
+|---|---|---|---|---|
+| **Declare severity and assign roles** | **A / R** | C | I | C |
+| **Roll back or mitigate** | A | **R** | I | I |
+| **Investigate root cause** | A | **R** | I | C |
+| **Tell customers and stakeholders** | C | I | **A / R** | C |
+| **Write and close postmortem actions** | **A** | **R** | I | C |
+
+In a team of two, one person can hold command and comms; operations is the other.
+
+### 2. Fact-only update
 
 ```text
 Incident status: Investigating / Mitigating / Monitoring / Resolved
 
 Impact:
-- Checkout API returning 502 for ~30% of EU requests since 14:05 UTC.
+- About 30% of transfers failing with errors since 14:05.
 
 Confirmed facts:
-- Error rate spiked 3 minutes after release #418; database CPU is normal.
+- Errors started 3 minutes after release 418. Database CPU is normal.
 
 Actions in progress:
-- Rolling back release #418 to #417 (Owner: @oncall-ops).
+- Rolling back release 418 to 417 (Owner: Vuthy).
 
-Owner:
-- @team-lead (IC)
+Commander:
+- Sophea
 
 Next update:
-- 14:25 UTC (in 15 minutes)
+- 14:25 (in 15 minutes)
 ```
 
 ## Gotchas
-- **The IC grabbing the keyboard:** The moment the lead starts debugging, communication stops and duplicate work begins.
-- **Skipping rollback rehearsal:** A rollback plan written in a wiki that nobody has tested under pressure often fails during a real outage.
-- **Unclosed postmortems:** A postmortem with five action items and zero tracked tickets guarantees the same outage repeats next quarter.
+- **The commander grabs the keyboard:** updates stop and two people start conflicting fixes.
+- **Guessing in updates:** "Probably the database" in a stakeholder update spreads false stories. Facts only.
+- **Untested rollback:** a rollback nobody has rehearsed often fails under pressure.
+- **Postmortem shelfware:** five actions and no tickets means the same incident next quarter.
+- **Money side effects:** retries of payments must be idempotent, or a rollback plus retry can pay twice.
 
-## Production checklist
-- [ ] On-call engineers know who holds **IC**, **Mitigation**, and **Comms** roles before an outage hits.
-- [ ] Rollback and feature-flag kill switches are rehearsed on staging.
-- [ ] Critical side effects (payments, inventory, webhooks) use idempotency keys so retries are safe.
-- [ ] Every SEV1/SEV2 postmortem action item is reviewed weekly until closed.
+## Use it in a behavioural interview
+
+**Likely question:** "Tell me about a time you handled a production incident." or "…stayed calm under pressure."
+
+<Callout title="Model STAR answer (about 60 seconds)">
+**Situation:** "Right after a release, about a third of transfers in our banking app started failing. My lead was travelling, and I was the most experienced developer online."
+
+**Task:** "I needed to get customers working again quickly and keep support informed."
+
+**Action:** "I declared an incident and said I'd take command. I asked one developer to prepare a rollback and another to post updates to support every 15 minutes. I stayed out of the logs and kept a short incident doc: impact, facts, actions, next update. The release was the only change in the window, so I asked for the rollback instead of waiting for a root cause. When my lead landed, I briefed her and handed over command."
+
+**Result:** "Errors stopped about 15 minutes after we started the rollback. In the blameless postmortem we found a missing config check, and I owned the action to add it to the pipeline, which I closed the next week."
+</Callout>
+
+| Weak answer | Strong answer |
+|---|---|
+| "I jumped in and found the bug." | "I took command, assigned roles, and stayed out of the logs." |
+| "We told support it was the database." | "Updates had facts only and a next-update time." |
+| "We fixed it and moved on." | "Blameless postmortem, one action I owned and closed." |
+
+**Follow-ups to expect**
+
+| Question | Short answer |
+|---|---|
+| How did you decide to roll back? | "The release was the only change in the window, and rollback was tested. Mitigate first, investigate after." |
+| What if rollback wasn't possible? | "Look for a flag or isolate the failing dependency, and escalate early." |
+| What did you learn? | "Declare earlier. We spent ten minutes debugging before anyone took command." |
+
+More on the steps and postmortem template: [incident management](/docs/process/incident-management).
+
+## Practice: solve it, then explain it
+
+**Problem.** 20 minutes into an outage on a KHQR payment service: four people are in the call, two are restarting different pods, the PO asks for a status every two minutes, and nobody knows who's in charge. Write what you say in the next 60 seconds.
+
+<details>
+<summary>Show a model answer</summary>
+
+"I'm taking incident command. Please stop restarting pods for a moment. Sophea, you're operations: only you change the system, tell me before each step. Dara, you're comms: post an update for the PO and support now and every 15 minutes, facts only. Everyone else, check what changed in the last two hours and tell me in the incident doc. Next update at 14:40."
+
+**Say it:** "One commander, one person changing the system, one voice to stakeholders, and a fixed update time. That stops conflicting fixes and status pings."
+
+</details>
 
 ## Check yourself
 
 <Quiz questions={[
   {
-    question: "Why should the Incident Commander avoid tailing logs or writing hotfixes when other responders are available?",
+    question: "Why should the incident commander avoid tailing logs when others can do it?",
     options: [
-      { label: "Someone must hold the big picture, assign tasks, prevent duplicate work, and keep updates on schedule", description: "Separating coordination from hands-on debugging keeps the response organized and faster.", correct: true },
-      { label: "Because Incident Commanders are not allowed to have production read access", description: "ICs often have access; the separation is about cognitive focus, not permissions." },
-      { label: "Because logs are only useful after the postmortem", description: "Responders use logs actively to mitigate and investigate; the IC coordinates them." }
+      { label: "Someone must hold the big picture, assign work and keep updates on time", description: "Separating command from hands-on work keeps the response organised.", correct: true },
+      { label: "Commanders aren't allowed production access", description: "They often have access; the split is about focus." },
+      { label: "Logs are only useful after the postmortem", description: "Responders use logs during the incident; the commander coordinates them." }
     ]
   },
   {
-    question: "Ten minutes into an outage, you still do not know the root cause. What should your stakeholder update say?",
+    question: "Which situation does the SRE book list as a reason to declare an incident?",
     options: [
-      { label: "User impact, confirmed facts so far, active mitigation steps, and the exact time of the next update", description: "Predictable, fact-only updates build trust even while root cause is still under investigation.", correct: true },
-      { label: "Wait until you have 100% certainty on root cause before sending any update", description: "Silence during an outage creates panic and interrupts responders with status pings." },
-      { label: "Guess the most likely developer mistake so stakeholders feel informed", description: "Speculation misleads stakeholders and undermines blameless culture." }
+      { label: "The outage is visible to customers", description: "Others: a second team is needed, or it's unsolved after an hour of focused work.", correct: true },
+      { label: "Only when the root cause is known", description: "Declaring early is the advice; root cause often comes much later." },
+      { label: "Only when the CTO asks", description: "Anyone on call should declare when the criteria are met." }
+    ]
+  },
+  {
+    question: "Ten minutes in, the root cause is unknown. What does your stakeholder update say?",
+    options: [
+      { label: "Impact, confirmed facts, actions in progress, and the next update time", description: "Predictable, fact-only updates build trust.", correct: true },
+      { label: "Nothing until you are 100% sure", description: "Silence causes panic and interrupts responders." },
+      { label: "Your best guess at whose change broke it", description: "Speculation misleads and breaks blameless culture." }
     ]
   }
 ]} />
 
 ## Sources
-- [Google SRE Book: Managing Incidents](https://sre.google/sre-book/managing-incidents/)
+- [Google SRE Book, ch. 14 Managing Incidents](https://sre.google/sre-book/managing-incidents/) (checked 2026-12-17)
+- [Google SRE Book, ch. 15 Postmortem Culture](https://sre.google/sre-book/postmortem-culture/)
 - [PagerDuty Incident Response Documentation](https://response.pagerduty.com/)
-- [key-learning: DevOps, Reliability, and Incident Leadership (author's notes)](https://github.com/limme-learning/key-learning/blob/main/management-playbook/12-devops-reliability-and-incident-leadership.md)
-- [key-learning: Incident Management and Postmortems (author's notes)](https://github.com/limme-learning/key-learning/blob/main/technical-management-playbook/11-incident-management-and-postmortems.md)

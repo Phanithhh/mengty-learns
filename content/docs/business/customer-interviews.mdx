@@ -6,7 +6,7 @@ type: how-to
 level: beginner
 tags: [business, discovery, interviews, research]
 status: stable
-updated: "2026-11-28"
+updated: "2026-12-17"
 verified: "2026-11-28"
 cards:
   - q: "What should you ask about in a customer interview?"
@@ -43,6 +43,16 @@ Interviews are research, not sales. Ask about specific past events, not opinions
     "Turn notes into a decision with a small evidence score",
   ]}
 />
+
+## Key terms
+
+| Term | Meaning in plain words | Source |
+|---|---|---|
+| **The Mom Test** | A set of question rules that ask about the person's life and past actions, not your idea, so that even your mom cannot lie to you | Rob Fitzpatrick, *The Mom Test* |
+| **Compliment** | Praise for your idea ("sounds great"), so that you treat it as noise, not data | *The Mom Test* |
+| **Fluff** | Generic claims, future promises and hypotheticals ("I usually", "I would"), so that you push back to a specific past event | *The Mom Test* |
+| **Commitment** | A next step that costs the person time, reputation or money, so that you can separate real interest from politeness | *The Mom Test* |
+
 
 ## 1. Why interviews lie
 
@@ -161,6 +171,70 @@ Stop when new interviews stop changing what you would build. More interviews can
 - Recording opinions instead of events.
 - Mixing users and buyers in one summary.
 - Treating one enthusiastic person as a market.
+
+## Worked example: tally the evidence
+
+You ran 8 interviews with agency account managers and scored each one with the table above.
+
+| Signal | Interviews with a strong signal | Share |
+|---|---:|---:|
+| Time (dated event) | 6 | 6 ÷ 8 = 75% |
+| Workaround in use | 5 | 5 ÷ 8 = 62.5% |
+| Money (current cost) | 2 | 2 ÷ 8 = 25% |
+| Access (follow-up booked) | 3 | 3 ÷ 8 = 37.5% |
+
+The time and workaround signals repeat, so the pain is real. Money is weak, so the next interviews should find out who pays and what the work costs them. These shares describe your sample; they are not benchmarks.
+
+## Practice: solve it, then explain it
+
+**Problem.** Rewrite these three questions so they pass the Mom Test:
+
+1. "Would you use an app that builds your weekly report?"
+2. "How much would you pay for it?"
+3. "Do you think reporting is a big problem?"
+
+<details>
+<summary>Show a model answer</summary>
+
+1. "Walk me through the last time you built the weekly report. What did you do first?"
+2. "What do you spend on reporting today, in tools or in people's time?"
+3. "When did reporting last cause a problem? What happened next?"
+
+Each version asks about a **specific past event** or a **current cost**, not an opinion about the future.
+
+**Say it:** "I ask about what people did last week, not what they would do. Past behaviour is hard to fake; future promises are free."
+
+</details>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "Which question passes the Mom Test?",
+    options: [
+      { label: "What did you do the last time this happened?", description: "It asks for a specific past event.", correct: true },
+      { label: "Would you buy this if it existed?", description: "A hypothetical future promise: fluff." },
+      { label: "Do you like my idea?", description: "It invites a compliment." }
+    ]
+  },
+  {
+    question: "At the end, the person says: 'Great idea, keep me posted.' What is it?",
+    options: [
+      { label: "A compliment with no commitment", description: "Ask for a next step: a follow-up, an intro, or a pilot.", correct: true },
+      { label: "A strong buying signal", description: "Nothing was given up: no time, money or reputation." },
+      { label: "A reason to stop interviewing", description: "It tells you nothing either way." }
+    ]
+  },
+  {
+    question: "3 of 12 interviews show a current workaround. What share is that?",
+    options: [
+      { label: "25%", description: "3 ÷ 12 = 0.25.", correct: true },
+      { label: "3%", description: "That treats the count as a percentage." },
+      { label: "33%", description: "That is 4 ÷ 12, or 1 ÷ 3." }
+    ]
+  }
+]} />
+
 
 ## Key takeaways
 

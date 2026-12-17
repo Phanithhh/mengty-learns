@@ -1,14 +1,12 @@
 ---
 title: "Writing a One-Page Proposal"
-description: Pitch a technical change, tool migration, or feature architecture on one scannable page that leads to a clear yes/no decision.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Pitch a technical change on one page - ask first, problem, options including doing nothing, risks and rollback - so reviewers can say yes or no.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: intermediate
-tags: [communication, proposals, rfc, architecture, writing]
-tested_with:
-  guide: "Google Technical Writing / ADR"
+tags: [communication, proposals, rfc, architecture, writing, interview]
 cards:
   - q: "Why should an engineering proposal or RFC fit on roughly one page?"
     a: "Short proposals force clear thinking and actually get read before the review meeting, whereas 12-page docs get skimmed or ignored."
@@ -22,7 +20,10 @@ related:
   - communication/writing-bottom-line-first
   - process/adr
   - communication/running-effective-meetings
+  - career/story-bank
 sources:
+  - title: "US Army Regulation 25-50, Preparing and Managing Correspondence (10 October 2020), paras 1-38 and 1-39 (purpose, then main point)"
+    url: https://armypubs.army.mil/epubs/DR_pubs/DR_a/ARN42124-AR_25-50-007-WEB-13.pdf
   - title: "Google Technical Writing Two: Editing and Structuring Docs"
     url: https://developers.google.com/tech-writing/two
   - title: "Michael Nygard: Documenting Architecture Decisions (ADR)"
@@ -31,7 +32,27 @@ sources:
 
 ## TL;DR
 
-Before spending a week building a new service or migration, write a **1-page proposal** covering Problem, Proposed Solution, Alternatives Considered, Risks, and Decision Needed. Keep it short enough that teammates can read it in 5 minutes.
+Before a week of building, write **one page**: the ask first (BLUF), then problem, proposal, alternatives (including "do nothing"), risks and rollback.
+Short enough to read in 5 minutes, so it gets read before the meeting.
+
+## Key terms
+
+| Term | Meaning (category, difference, purpose) | Source |
+|---|---|---|
+| **RFC** (request for comments) | A design document shared before the work starts, so that reviewers can find problems while changes are still cheap | Common engineering practice |
+| **ADR** (architecture decision record) | A short document that records one decision, its context and its consequences, so that future teammates know why the system looks this way | [Nygard (2011)](https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions) |
+| **BLUF** | A writing rule that puts the main point first, so that the reader gets it in one quick read | US Army [AR 25-50](https://armypubs.army.mil/epubs/DR_pubs/DR_a/ARN42124-AR_25-50-007-WEB-13.pdf) |
+
+Not the same as: an RFC asks before deciding; an ADR records after deciding.
+
+## Example first: the first two lines
+
+You want to move the bank's monthly e-statement PDFs to a background job, because the web request times out for business customers with many transactions.
+
+| | Opening of the proposal |
+|---|---|
+| **Weak** | "Background: In 2023 we built the statement module. At that time we chose synchronous generation because… (two paragraphs later) …so maybe we should consider a queue." |
+| **Strong** | "**Ask:** approve moving e-statement PDFs to a background job, starting next sprint; decision by Friday. **Why:** large business statements time out and customers call the hotline. **Rollback:** a feature flag switches back in minutes." |
 
 <YouWillLearn
   items={[
@@ -69,7 +90,7 @@ Building first and asking for review in a 2,000-line PR wastes days when someone
   text={"Title: [Short action title, e.g. Move PDF generation to a background worker]\nAuthor: [@name] · Status: Draft · Decision needed by: [YYYY-MM-DD]\n\n1. Summary & Ask\n- We propose [change] to solve [problem]. Need approval from [@leads] to start [date].\n\n2. Problem & Goal\n- Current pain: [measurable issue, e.g. 8s HTTP timeouts on large invoices].\n- Goal: [target outcome, e.g. <200ms API response, async retry on failure].\n- Non-goals: [what this proposal explicitly will NOT change].\n\n3. Proposed Solution\n- [3–5 bullets or a small diagram describing the architecture and rollout].\n\n4. Alternatives Considered\n- Option A (Do nothing): [why insufficient].\n- Option B ([Simpler/other option]): [trade-off vs proposed].\n\n5. Risks & Rollback\n- Risk: [what could break] -> Mitigation: [feature flag / fallback].\n- Rollback plan: [how to revert safely in <10 minutes]."}
 />
 
-## Tips that double approval speed
+## Tips that speed up approval
 
 - **State Non-Goals explicitly:** Many RFC debates happen because reviewers assume you are also rewriting three adjacent systems. Listing *"Non-goal: changing the billing schema"* stops scope creep immediately.
 - **Give a clear comment deadline:** *"Comments welcome until Wednesday 17:00 UTC; if no blockers, we'll proceed Thursday."*
@@ -97,6 +118,49 @@ Building first and asking for review in a 2,000-line PR wastes days when someone
   ]}
 />
 
+## Use it in a behavioural interview
+
+**Likely question:** "Tell me about a time you proposed a change and got buy-in." (or "…influenced a decision without authority")
+
+<Callout title="Model STAR answer (about 60 seconds)">
+**Situation:** "At the bank, monthly e-statement PDFs were made inside the web request. For business customers with thousands of transactions, the page timed out and they called the hotline."
+
+**Task:** "I wanted to move PDF generation to a background job, but I was a mid-level developer and the change touched three teams."
+
+**Action:** "Instead of building first, I wrote a one-page proposal. The first line was the ask and the decision date. Then the problem with hotline numbers from the support team, the proposal, two alternatives including 'do nothing', and a rollback plan using a feature flag. I listed a non-goal: no change to the statement format. I shared it with a three-day comment window and answered every comment in the doc."
+
+**Result:** "The leads approved it in a 25-minute meeting, mostly because the rollback was clear. We shipped it behind a flag, the timeouts stopped, and the doc became our first ADR."
+</Callout>
+
+| Weak answer | Strong answer |
+|---|---|
+| "I built it and then showed my manager." | "I wrote one page and asked for comments before building." |
+| "I explained why it was a good idea." | "I compared it with two alternatives, including doing nothing." |
+| "They agreed." | "They approved in one meeting, and the doc became an ADR." |
+
+**Follow-ups to expect**
+
+| Question | Short answer |
+|---|---|
+| What if they had rejected it? | "I'd ask which risk worried them and whether a smaller trial would help." |
+| How do you choose between a PR description and a proposal? | "Small, reversible change: PR description. Cross-team or hard to undo: one-page proposal." |
+| Why include 'do nothing'? | "It shows the cost of the status quo, and that I'm not changing things for fun." |
+
+## Practice: solve it, then explain it
+
+**Problem.** Write the first three lines of a proposal to add a second SMS provider as a backup for one-time passwords, because the current provider had two outages last month. Say it aloud first.
+
+<details>
+<summary>Show a model answer</summary>
+
+"**Ask:** approve adding a backup SMS provider for OTP, with automatic switch on failure; decision by 2026-12-24.
+**Why:** two outages last month meant customers couldn't log in or confirm transfers.
+**Risk and rollback:** a config switch turns the backup off in minutes; alternatives (do nothing, email OTP) are on the page."
+
+**Say it:** "I put the ask and the deadline first, then the customer impact, then the safety net, so a reviewer can decide from the top three lines."
+
+</details>
+
 ## Check yourself
 
 <Quiz questions={[
@@ -114,6 +178,14 @@ Building first and asking for review in a 2,000-line PR wastes days when someone
       { label: "Record the final decision and trade-offs in an ADR", description: "ADRs preserve why the choice was made.", correct: true },
       { label: "Delete the proposal so nobody sees old drafts", description: "Keeping the decision record helps future onboarding." },
       { label: "Turn it into a 20-page manual", description: "Keep architecture records concise." }
+    ]
+  },
+  {
+    question: "What should the first line of a one-page proposal be?",
+    options: [
+      { label: "The ask and the decision deadline", description: "That is BLUF: the reader knows at once what you need.", correct: true },
+      { label: "The history of the current system", description: "Useful context, but it belongs lower down or in a link." },
+      { label: "A list of everyone who reviewed it", description: "Reviewers matter, but they are not the main point." }
     ]
   }
 ]} />

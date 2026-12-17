@@ -7,7 +7,7 @@ level: beginner
 cefr: A1
 tags: [english, grammar, g1, kh-focus, verb-be]
 status: stable
-updated: 2026-11-27
+updated: "2026-12-17"
 related:
   - english/g1/word-order
   - english/g1/negatives
@@ -16,8 +16,8 @@ sources:
     url: https://dictionary.cambridge.org/grammar/british-grammar/be
   - title: "British Council: Present simple of be"
     url: https://learnenglish.britishcouncil.org/grammar/a1-a2-grammar/present-simple-be
-  - title: "Moore & Bounchan (2010): Khmer Learner English (LEiA)"
-    url: https://www.camtesol.org/
+  - title: "Bounchan & Moore (2010): Khmer Learner English: A Teacher's Guide to Khmer L1 Interference (LEiA 1(1), 112-123)"
+    url: https://leia.org/LEiA/LEiA%20VOLUMES/Download/LEiA_V1_2010/LEiA_V1_10_Bounchan_Moore_Khmer_Learner_English_A_Teachers_Guide.pdf
 cards:
   - q: "Why can you not write 'The build green' in English?"
     a: "English sentences require a verb. Adjectives like green need a form of be: 'The build is green.'"
@@ -28,6 +28,11 @@ cards:
   - q: "Do you use 'be' with a main action verb like 'works'?"
     a: "No. Say 'The API works', not 'The API is work'."
 ---
+
+## TL;DR
+
+Before an adjective, a noun or a place, English needs am, is, are, was or were: "The build is green."
+But never put is before a normal verb: "The API works", not "The API is work".
 
 <YouWillLearn
   items={[
@@ -42,6 +47,8 @@ cards:
 </Rule>
 
 ## Common mistakes
+
+**Khmer speakers:** Khmer links a noun and an adjective with no verb ("The tree so tall"), so Khmer speakers often drop *be*. Some learners then add it everywhere, even before verbs. Check both.
 
 <Example
   wrong="The build green now."
@@ -123,6 +130,27 @@ cards:
   ]}
 />
 
+## Practice: fix it, then say it
+
+**1. Rewrite.** Each sentence has one mistake. Write the correct sentence.
+
+- My PR ready for review.
+- The logs is empty.
+- The service is crash every night.
+
+**2. Say it aloud.** In an interview: "Describe your current project." Use is/are at least three times. Speak first, then open the answers.
+
+<details>
+<summary>Show the answers</summary>
+
+1. My PR is ready for review.
+2. The logs are empty.
+3. The service crashes every night.
+
+**Model answer:** "I'm a backend developer at a small fintech company. Our main product is a payment app. The backend is in Java and Spring Boot, and the database is PostgreSQL. I'm responsible for the transfer service."
+
+</details>
+
 <KeyTakeaways
   items={[
     "Never drop am, is, are, was, or were before adjectives, nouns, or places.",
@@ -130,6 +158,8 @@ cards:
     "Match singular subjects with is/was and plural subjects with are/were.",
   ]}
 />
+
+## Check yourself
 
 <Quiz
   questions={[
@@ -153,7 +183,7 @@ cards:
       question: "Which sentence avoids the extra 'be' error?",
       options: [
         { label: "The new script runs in two seconds.", description: "Use the action verb runs without is.", correct: true },
-        { label: "The new script is run in two seconds.", description: "Do not add is before an active base verb here." },
+        { label: "The new script running in two seconds.", description: "An -ing verb alone is not a full verb. Use runs, or is running for now." },
         { label: "The new script is runs in two seconds.", description: "Never combine is with a third-person -s verb." },
       ],
     },

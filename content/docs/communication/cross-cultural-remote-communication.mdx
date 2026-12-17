@@ -1,15 +1,15 @@
 ---
 title: "Cross-Cultural and Remote Communication"
-description: Write clearly for distributed, multilingual teams—avoiding idioms, making implicit context explicit, and respecting time zones.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Work well with local and foreign teammates - low- vs high-context and direct vs indirect feedback (Erin Meyer's The Culture Map), plain English and time zones.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: explanation
 level: intermediate
-tags: [communication, remote, cross-cultural, plain-language]
-tested_with:
-  guide: "Microsoft Writing Style Guide / digital.gov"
+tags: [communication, remote, cross-cultural, plain-language, interview]
 cards:
+  - q: "In Erin Meyer's The Culture Map, why are the 'communicating' and 'evaluating' scales separate?"
+    a: "Because a culture can be explicit in everyday talk but soft when criticising, or the opposite. Check both before you judge a message."
   - q: "Why should you avoid idioms and sports metaphors in international engineering teams?"
     a: "Phrases like 'ballpark', 'hit it out of the park', or 'boil the ocean' confuse non-native readers and translate poorly."
   - q: "What is the difference between high-context and low-context communication?"
@@ -22,16 +22,43 @@ related:
   - communication/writing-bottom-line-first
   - communication/async-status-updates
   - leadership/communication-and-listening
+  - career/story-bank
 sources:
-  - title: "Google Technical Writing One: Audience"
-    url: https://developers.google.com/tech-writing/one/audience
+  - title: "Erin Meyer, The Culture Map (PublicAffairs, 2014), book; chapters on communicating and evaluating"
+    url: https://erinmeyer.com/books/the-culture-map/
   - title: "Microsoft Writing Style Guide: Global Communications"
     url: https://learn.microsoft.com/en-us/style-guide/global-communications/writing-tips
+  - title: "Google Technical Writing One: Audience"
+    url: https://developers.google.com/tech-writing/one/audience
 ---
 
 ## TL;DR
 
-In remote and international teams, **explicit is kind**. Use plain words without idioms, write out decisions and owners instead of hinting, and state time zones and ISO dates unambiguously.
+In mixed teams, **explicit is kind**: plain words, no idioms, owners and dates written out, time zones stated.
+People also differ in how directly they criticise, so read feedback with that in mind and ask before you assume.
+
+## Key terms
+
+These come from Erin Meyer's book *The Culture Map*, which places cultures on eight scales. Two matter most for developers.
+
+| Term | Meaning (category, difference, purpose) | Source |
+|---|---|---|
+| **Low-context communication** | A style in which the message is said clearly and literally, so that the listener doesn't need shared background to understand it | Meyer, *The Culture Map*, communicating scale |
+| **High-context communication** | A style in which much of the message is implied and read between the lines, so that people who share background can say a lot in few words | Meyer, same scale |
+| **Direct vs indirect negative feedback** | Two ends of the evaluating scale: criticism said plainly, or softened with qualifiers and positive framing, so that you can read a "small concern" at its real weight | Meyer, *The Culture Map*, evaluating scale |
+
+Meyer treats these as two separate scales. A teammate can be very literal in specs but very soft when criticising, or the other way round.
+
+## Example first: a code-review comment between Phnom Penh and abroad
+
+A foreign senior developer reviews your PR for the bank's transfer service. A local teammate reviews it too.
+
+| Comment | How to read it, and how to reply |
+|---|---|
+| Foreign senior: "This is wrong. The retry will double-charge." | Direct feedback on the code, not on you. **Reply:** "Thanks, good catch. I'll add an idempotency key and ping you." |
+| Local teammate: "Maybe we could think a bit more about the retry?" | Indirect, but it may be the same serious concern. **Reply:** "Do you mean the retry could charge twice? If so, I'll fix it before merge." |
+| You, **weak**: "Maybe it's OK?" | Too indirect for a mixed team; nobody knows if you agree. |
+| You, **strong**: "I agree it can double-charge. Fix in this PR, today." | Clear decision, owner and time. |
 
 <YouWillLearn
   items={[
@@ -73,9 +100,12 @@ In an office, a raised eyebrow or a quick desk chat fixes ambiguity. On a remote
 
 ## Respecting silence and different communication styles
 
-- **Give async thinking time:** Non-native speakers often write stronger technical feedback when given 24 hours to read a doc than when put on the spot in a fast English call.
 - **Separate directness from rudeness:** Short written messages (*"Missing error check on line 42"*) are often meant efficiently, not angrily. Assume good intent first, and add a brief warm word when reviewing PRs.
 - **Rotate painful time slots:** If two regions have only a 1-hour overlap, rotate who takes the early/late call instead of making one region sacrifice evenings every week.
+
+<MyTake>
+Give people time to think. In my experience, many teammates who use English as a second language give sharper review comments on a doc they read the day before than on the spot in a fast call. That is an observation, not a study result.
+</MyTake>
 
 ## Sentence patterns for global async messages
 
@@ -122,6 +152,49 @@ In an office, a raised eyebrow or a quick desk chat fixes ambiguity. On a remote
   ]}
 />
 
+## Use it in a behavioural interview
+
+**Likely question:** "Tell me about a time you worked with people from a different culture or time zone." (or "…a misunderstanding with a remote colleague")
+
+<Callout title="Model STAR answer (about 60 seconds)">
+**Situation:** "At a software house in Phnom Penh, I built payment features with a foreign tech lead who was six hours behind us. In my first month, his review comments felt harsh, like 'This is wrong.', and my local teammates' comments were so soft that problems were missed."
+
+**Task:** "I wanted reviews to catch real problems without anyone feeling attacked or ignored."
+
+**Action:** "I asked the tech lead on a call how he meant his comments. He said they were only about the code. I started reading both styles more carefully: when a local teammate wrote 'maybe think about the retry', I replied 'Do you mean it can charge twice?' I also suggested we label comments 'must fix' or 'suggestion', and write dates with time zones in our handover notes."
+
+**Result:** "Within a few weeks, reviews were faster and nobody had to guess. The labels became part of our PR template, and the tech lead said our handover notes saved him a morning call."
+</Callout>
+
+| Weak answer | Strong answer |
+|---|---|
+| "Foreigners are very direct, so I got used to it." | "I asked how he meant his comments instead of guessing." |
+| "My teammates were too shy." | "I turned soft comments into clear questions to check their weight." |
+| "Communication got better." | "We added 'must fix / suggestion' labels to the PR template." |
+
+**Follow-ups to expect**
+
+| Question | Short answer |
+|---|---|
+| How do you avoid stereotypes? | "The scales describe tendencies, not people. I ask each person what they meant." |
+| How do you handle time zones? | "ISO dates with a time zone, a written handover, and we rotate the painful meeting slot." |
+| How do you disagree with a senior foreign colleague? | "Politely and clearly, with data: 'I see a risk: X. Can we test it?'" |
+
+## Practice: solve it, then explain it
+
+**Problem.** Rewrite this message for a team in Phnom Penh (ICT, UTC+7) and Berlin. Say it aloud first.
+
+> "Hey guys, let's touch base on the KHQR stuff after lunch on 03/04, ballpark 30 mins, might be worth looking at the logs before."
+
+<details>
+<summary>Show a model answer</summary>
+
+"Hi all, let's meet about the QR payment errors on 2027-04-03 at 14:00 ICT (09:00 CEST in Berlin), 30 minutes. Before the call, please read yesterday's error log (link). Agenda: decide if we roll back the parser change."
+
+**Say it:** "I replace idioms with plain words, write the date in ISO form with both time zones, and turn a hint into a clear request."
+
+</details>
+
 ## Check yourself
 
 <Quiz questions={[
@@ -139,6 +212,14 @@ In an office, a raised eyebrow or a quick desk chat fixes ambiguity. On a remote
       { label: "2026-12-04 at 09:00 UTC (16:00 ICT)", description: "ISO date plus explicit time zone removes all ambiguity.", correct: true },
       { label: "12/04 at 9am", description: "Could mean April 12 or December 4 in an unknown timezone." },
       { label: "Friday morning", description: "One team's Friday morning is another team's Thursday night." }
+    ]
+  },
+  {
+    question: "A local teammate comments on your PR: \"Maybe we could look at the error handling a little?\" What is the best reply?",
+    options: [
+      { label: "\"Do you mean a failed call could leave the transfer half done? If so, I'll fix it before merge.\"", description: "Checks the real weight of soft (indirect) feedback.", correct: true },
+      { label: "Ignore it, because it says 'maybe'", description: "Indirect feedback can carry a serious concern." },
+      { label: "\"Why didn't you just say it's wrong?\"", description: "It blames their style instead of clarifying the content." }
     ]
   }
 ]} />

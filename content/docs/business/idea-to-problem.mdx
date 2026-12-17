@@ -6,7 +6,7 @@ type: explanation
 level: beginner
 tags: [business, validation, product, discovery]
 status: stable
-updated: "2026-11-28"
+updated: "2026-12-17"
 verified: "2026-11-28"
 cards:
   - q: "What makes a problem real rather than hypothetical?"
@@ -24,6 +24,8 @@ related:
   - business/mvp-make-something-people-want
   - process/idea-to-production
 sources:
+  - title: "The Lean Startup (Eric Ries)"
+    url: https://theleanstartup.com/
   - title: "Paul Graham: How to Get Startup Ideas"
     url: https://paulgraham.com/startupideas.html
   - title: "The Mom Test (Rob Fitzpatrick)"
@@ -43,6 +45,16 @@ An idea is a guess about a problem. Validate the problem before you build the pr
     "Keep an evidence log you can act on",
   ]}
 />
+
+## Key terms
+
+| Term | Meaning in plain words | Source |
+|---|---|---|
+| **Problem** | A repeated cost in time, money or errors that a specific group already feels, so that you build for real pain, not a guess | Paul Graham, "How to Get Startup Ideas" |
+| **Workaround** | A spreadsheet, script, manual step or paid tool people use today, so that you can see the pain in behaviour | Rob Fitzpatrick, *The Mom Test* |
+| **Made-up ("sitcom") idea** | An idea invented to be a startup idea instead of noticed in real life, so that you know to test it harder | Paul Graham, "How to Get Startup Ideas" |
+| **Decision rule** | A continue-or-stop threshold written before a test, so that you cannot reinterpret the result afterwards | Eric Ries, *The Lean Startup* (validated learning) |
+
 
 ## 1. The expensive mistake
 
@@ -81,7 +93,7 @@ If none of these exist, you have a hypothesis, not a problem.
 
 Imagine a 15-person agency. Every Friday, an account manager copies numbers from three tools into a slide deck. It takes two hours. The deck is sometimes wrong, and clients ask for changes on Monday.
 
-That is a problem with behaviour: a workaround, a recurring cost, and an error path. The team can test a fix before building a product. They can run the report by hand for three clients, or write a script that reads the same exports.
+That is a problem with behaviour: a workaround, a recurring cost, and an error path. With 4 account managers, it costs 4 × 2 hours × 52 weeks = 416 hours a year (an assumed team size, not a benchmark). The team can test a fix before building a product. They can run the report by hand for three clients, or write a script that reads the same exports.
 
 If nobody asks to use the script after two weeks, the problem was not painful enough. If people ask to add more clients, you have a pull signal.
 
@@ -134,6 +146,51 @@ Stopping early is a successful test. It saves the months you would have spent bu
 - Building a landing page before talking to anyone.
 - Treating one loud customer as a market.
 
+## Practice: solve it, then explain it
+
+**Problem.** Before the test you wrote: "Continue if at least 3 of 12 people describe the same weekly workaround and at least 1 already pays for a partial fix." Results: 9 said "great idea", 4 described a weekly export that takes about 1 hour, and 1 pays $15 a month for a partial tool. Continue or stop? How many hours a year do the 4 lose?
+
+<details>
+<summary>Show a model answer</summary>
+
+- Workaround: 4 ≥ 3. Paying: 1 ≥ 1. The rule says **continue**.
+- The 9 compliments count for nothing. They are opinions, not behaviour.
+- Hours lost = 4 people × 1 hour × 52 weeks = **208 hours a year**.
+
+**Say it:** "I set the rule before the interviews. Four people showed the same weekly workaround and one already pays, so the problem is real enough to test a small fix."
+
+</details>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "Which is the strongest evidence of a problem?",
+    options: [
+      { label: "Two people already pay for a partial fix", description: "Money spent today is behaviour, not opinion.", correct: true },
+      { label: "Ten people say they would use it", description: "Future promises are cheap and often wrong." },
+      { label: "Your friends like the idea", description: "Friends are polite, so their praise is weak evidence." }
+    ]
+  },
+  {
+    question: "A task takes 2 hours every week for 3 people. How many hours a year is that?",
+    options: [
+      { label: "312", description: "2 × 3 × 52 = 312.", correct: true },
+      { label: "104", description: "That is one person only: 2 × 52." },
+      { label: "156", description: "That uses 1 hour, not 2: 3 × 52." }
+    ]
+  },
+  {
+    question: "When should you write the decision rule?",
+    options: [
+      { label: "Before the test", description: "Otherwise you will explain away any result.", correct: true },
+      { label: "After you see the results", description: "That is a rationalisation, not a rule." },
+      { label: "Only if the results look bad", description: "Then the rule is just a way to keep going." }
+    ]
+  }
+]} />
+
+
 ## Key takeaways
 
 <KeyTakeaways
@@ -156,3 +213,4 @@ Stopping early is a successful test. It saves the months you would have spent bu
 - [Paul Graham: How to Get Startup Ideas](https://paulgraham.com/startupideas.html)
 - [The Mom Test (Rob Fitzpatrick)](https://www.momtestbook.com/)
 - [Y Combinator Startup Library](https://www.ycombinator.com/library)
+- [The Lean Startup (Eric Ries)](https://theleanstartup.com/)

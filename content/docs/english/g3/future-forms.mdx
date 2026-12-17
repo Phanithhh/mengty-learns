@@ -7,7 +7,7 @@ level: intermediate
 cefr: B1
 tags: [english, grammar, g3, future]
 status: stable
-updated: 2026-11-27
+updated: "2026-12-17"
 related:
   - english/g3/future-continuous-and-perfect
   - english/g3/present-continuous
@@ -26,6 +26,11 @@ cards:
   - q: "When do you use present simple for the future?"
     a: "For fixed schedules, timetables, and release windows: The maintenance window starts at 02:00 UTC."
 ---
+
+## TL;DR
+
+Use will for a decision now ("I'll check"), going to for a plan, present continuous for a booked meeting, present simple for a timetable.
+Often more than one form is correct; this page shows the most natural one.
 
 <YouWillLearn
   items={[
@@ -98,15 +103,15 @@ cards:
 />
 
 <Example
-  wrong="Next quarter, we will migrate to Postgres 16. (decided last month)"
-  right="Next quarter, we're going to migrate to Postgres 16."
-  reason="A plan already decided before the conversation sounds most natural with going to."
+  wrong="I will going to finish the ticket tomorrow."
+  right="I'm going to finish the ticket tomorrow."
+  reason="Choose one form: will + base verb, or am/is/are going to + base verb. Never both."
 />
 
 <Example
-  wrong="We'll have a design review with the mobile team tomorrow at 10 a.m."
-  right="We're having a design review with the mobile team tomorrow at 10 a.m."
-  reason="A confirmed meeting on the calendar uses present continuous."
+  wrong="Tomorrow I fixing the login bug."
+  right="Tomorrow I'm fixing the login bug."
+  reason="Khmer has no helper verb here, so learners drop am. Present continuous needs am/is/are + -ing."
 />
 
 <Example
@@ -121,11 +126,17 @@ cards:
   reason="Modal will is followed directly by the base verb without to."
 />
 
-<Example
-  wrong="Look at that memory graph—the pod will crash."
-  right="Look at that memory graph—the pod is going to crash."
-  reason="For predictions based on clear evidence you can see right now, use going to."
-/>
+### Correct, but less natural
+
+These sentences are not wrong. Native speakers often choose the second one.
+
+| OK | More natural | Why |
+|---|---|---|
+| Next quarter, we will migrate to Postgres 16. | Next quarter, we're going to migrate to Postgres 16. | The plan was made before you speak. |
+| We'll have a design review tomorrow at 10. | We're having a design review tomorrow at 10. | The meeting is already in the calendar. |
+| Look at that memory graph: the pod will crash. | Look at that memory graph: the pod is going to crash. | You can see the evidence now. |
+
+Both *will* and *going to* can make predictions. *Going to* is more common when the evidence is in front of you.
 
 ## Sentence patterns
 
@@ -158,6 +169,27 @@ cards:
   ]}
 />
 
+## Practice: fix it, then say it
+
+**1. Rewrite.** Each sentence has one mistake. Write the correct sentence.
+
+- I will to send the report.
+- Tomorrow I fixing the bug.
+- I will going to refactor this next sprint.
+
+**2. Say it aloud.** In an interview: "What are your plans for the next year?" Use going to and will. Speak first, then open the answers.
+
+<details>
+<summary>Show the answers</summary>
+
+1. I'll send the report.
+2. Tomorrow I'm fixing the bug. (or: I'm going to fix)
+3. I'm going to refactor this next sprint.
+
+**Model answer:** "Next year I'm going to get better at system design, and I'm going to take the AWS associate exam. I think I'll be ready for more senior tasks by then."
+
+</details>
+
 <KeyTakeaways
   items={[
     "Use will ('ll) for instant decisions, offers, and promises made right now.",
@@ -165,6 +197,8 @@ cards:
     "Use present continuous for booked meetings and present simple for fixed schedules.",
   ]}
 />
+
+## Check yourself
 
 <Quiz
   questions={[
@@ -180,7 +214,7 @@ cards:
       question: "Which sentence fits a confirmed calendar meeting?",
       options: [
         { label: "We're meeting the infra team at 3 p.m. tomorrow.", description: "Confirmed arrangement uses present continuous.", correct: true },
-        { label: "We meet the infra team at 3 p.m. tomorrow (one-off).", description: "One-off confirmed meetings prefer present continuous." },
+        { label: "We will meeting the infra team at 3 p.m. tomorrow.", description: "After will, use the base verb: will meet." },
         { label: "We're going to meeting the infra team.", description: "Going to takes base verb, not -ing." },
       ],
     },
@@ -193,11 +227,11 @@ cards:
       ],
     },
     {
-      question: "You see CPU at 99% and climbing fast. Which prediction fits best?",
+      question: "Memory is at 99% and climbing fast. Which prediction fits best?",
       options: [
-        { label: "The container is going to OOM-kill soon.", description: "Prediction from present visible evidence uses going to.", correct: true },
-        { label: "The container OOM-kills soon.", description: "Needs going to for an evidence-based prediction." },
-        { label: "The container is OOM-killing yesterday.", description: "Incorrect tense." },
+        { label: "The container is going to get OOM-killed soon.", description: "Going to for a prediction from evidence you see now. The kernel kills the container, so use the passive: get OOM-killed.", correct: true },
+        { label: "The container OOM-kills soon.", description: "Present simple is for schedules, not predictions. Also, the container does not kill; it gets killed." },
+        { label: "The container is OOM-killed yesterday.", description: "Yesterday is past, and this is a prediction about the future." },
       ],
     },
     {

@@ -6,7 +6,7 @@ type: reference
 level: beginner
 tags: [business, lean-canvas, strategy, worksheet]
 status: stable
-updated: "2026-11-28"
+updated: "2026-12-17"
 verified: "2026-11-28"
 cards:
   - q: "What is a Lean Canvas?"
@@ -34,7 +34,7 @@ sources:
 
 ## TL;DR
 
-A Lean Canvas is a one-page map of a business idea. Fill in the problem, customer, value promise, solution, channels, revenue, costs, metrics, and unfair advantage. Treat every box as a guess and update it as evidence arrives.
+A Lean Canvas is a one-page map of a business idea. Fill in the problem, customer, value proposition, solution, channels, revenue, costs, metrics, and unfair advantage. Treat every box as a guess and update it as evidence arrives.
 
 <YouWillLearn
   items={[
@@ -43,6 +43,16 @@ A Lean Canvas is a one-page map of a business idea. Fill in the problem, custome
     "Separate evidence from assumptions",
   ]}
 />
+
+## Key terms
+
+| Term | Meaning in plain words | Source |
+|---|---|---|
+| **Lean Canvas** | A one-page business model with nine boxes, adapted from the Business Model Canvas, so that you can write and test a plan in minutes | Ash Maurya, LEANSTACK |
+| **Unique value proposition** | A single clear message that says why you are different and worth attention, so that the right customer understands it fast | Ash Maurya, LEANSTACK |
+| **Existing alternatives** | How the customer solves the problem today, so that you know what you must beat | Ash Maurya, LEANSTACK |
+| **Unfair advantage** | Something that cannot be easily copied or bought, so that competitors cannot just clone you | Ash Maurya, LEANSTACK |
+
 
 ## 1. Why one page
 
@@ -55,11 +65,11 @@ The Lean Canvas adapts the Business Model Canvas for a new product. It swaps par
 <OnePicture
   id="lean-canvas-shape"
   title="The core of a Lean Canvas"
-  caption="Start with the problem and the customer. The value promise links them to a solution and a way to measure it."
+  caption="Start with the problem and the customer. The value proposition links them to a solution and a way to measure it."
   nodes={[
     { id: 'problem', label: 'Problem', subtitle: 'The costly job', icon: 'class', category: 'abstraction', rank: 0, order: 0 },
     { id: 'customer', label: 'Customer', subtitle: 'Who feels it', icon: 'user', category: 'client', rank: 1, order: 0 },
-    { id: 'value', label: 'Value promise', subtitle: 'Why it is better', icon: 'service', category: 'service', rank: 2, order: 0 },
+    { id: 'value', label: 'Value proposition', subtitle: 'Why it is better', icon: 'service', category: 'service', rank: 2, order: 0 },
     { id: 'solution', label: 'Solution', subtitle: 'The smallest answer', icon: 'class', category: 'concrete', rank: 3, order: 0 },
     { id: 'metrics', label: 'Key metrics', subtitle: 'What proves it', icon: 'db', category: 'data', rank: 4, order: 0 },
   ]}
@@ -77,7 +87,7 @@ The Lean Canvas adapts the Business Model Canvas for a new product. It swaps par
 |---|---|---|
 | Problem | What costly job is not getting done well? | Small clinics rebuild the same compliance checklist in spreadsheets. |
 | Customer segments | Who feels the pain and who pays? | Practice manager feels it; clinic owner approves the budget. |
-| Unique value promise | Why is this better than the current workaround? | A checklist that stays current with the rules, without a consultant. |
+| Unique value proposition | Why is this better than the current workaround? | A checklist that stays current with the rules, without a consultant. |
 | Solution | What is the smallest answer to the top problem? | A shared checklist with version history and a monthly rule update. |
 | Channels | How will customers find and buy it? | Practice-manager communities, accountant referrals, a short demo. |
 | Revenue streams | How does money come in? | Monthly subscription per clinic, annual discount. |
@@ -89,7 +99,7 @@ The Lean Canvas adapts the Business Model Canvas for a new product. It swaps par
 
 <Template
   title="Lean Canvas worksheet"
-  text={"Product: ...\nDate: ...\n\nProblem (top 3):\n1. ...\n2. ...\n3. ...\n\nCustomer segments:\n- User: ...\n- Buyer: ...\n\nUnique value promise:\n...\n\nSolution (top 3):\n1. ...\n2. ...\n3. ...\n\nChannels:\n...\n\nRevenue streams:\n...\n\nCost structure:\n...\n\nKey metrics:\n...\n\nUnfair advantage:\n..."}
+  text={"Product: ...\nDate: ...\n\nProblem (top 3):\n1. ...\n2. ...\n3. ...\n\nCustomer segments:\n- User: ...\n- Buyer: ...\n\nUnique value proposition:\n...\n\nSolution (top 3):\n1. ...\n2. ...\n3. ...\n\nChannels:\n...\n\nRevenue streams:\n...\n\nCost structure:\n...\n\nKey metrics:\n...\n\nUnfair advantage:\n..."}
 />
 
 A small TypeScript type helps a team keep the canvas in a repo or a dashboard:
@@ -135,17 +145,74 @@ The snippet is illustrative and is not run by this site.
 
 - Filling the solution box with a feature list.
 - Writing "everyone" as the customer.
-- Using a slogan as the value promise.
+- Using a slogan as the value proposition.
 - Listing a feature as the unfair advantage.
 - Forgetting the cost of support and rule maintenance.
 - Treating the canvas as a plan that must be defended.
+
+## Worked example: check the revenue box against the cost box
+
+For the clinic checklist tool, assume a price of $49 per clinic per month and these monthly costs: hosting $300, rule research $1,200, support $8 per clinic.
+
+- Fixed costs = 300 + 1,200 = **$1,500**
+- Each clinic contributes 49 − 8 = **$41**
+- Clinics needed to cover fixed costs = 1,500 ÷ 41 ≈ 36.6, so **37 clinics**
+
+The numbers are assumptions, not benchmarks. The point: two boxes on one page already tell you how many customers the channels box must find.
+
+## Practice: solve it, then explain it
+
+**Problem.** A friend's canvas says: Problem "people are busy". Customer "everyone". Unique value proposition "the best app". Unfair advantage "great team". Price $10/month, fixed costs $2,000/month, cost per customer $2. Fix the four weak boxes and compute break-even customers.
+
+<details>
+<summary>Show a model answer</summary>
+
+- **Problem:** name a costly, repeated job, e.g. "Freelance accountants spend 3 hours a month chasing client receipts."
+- **Customer:** one segment, with early adopters, e.g. "solo accountants with 20+ small clients".
+- **Unique value proposition:** a specific result, e.g. "Receipts arrive by the 5th without chasing."
+- **Unfair advantage:** leave it blank or write a real one (an exclusive partnership, a data set). "Great team" can be hired by others.
+- **Break-even:** 2,000 ÷ (10 − 2) = **250 customers**.
+
+**Say it:** "Every box is a guess, and a vague guess cannot be tested. I narrowed each one so the next interview can prove it wrong."
+
+</details>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "Price $30, cost per customer $6, fixed costs $4,800 a month. How many customers to break even?",
+    options: [
+      { label: "200", description: "4,800 ÷ (30 − 6) = 4,800 ÷ 24 = 200.", correct: true },
+      { label: "160", description: "That ignores the cost per customer: 4,800 ÷ 30." },
+      { label: "800", description: "That divides by the cost per customer only." }
+    ]
+  },
+  {
+    question: "Which is a real unfair advantage?",
+    options: [
+      { label: "An exclusive data partnership that others cannot get", description: "It cannot be easily copied or bought.", correct: true },
+      { label: "Hard work and passion", description: "Competitors can have that too." },
+      { label: "A lower price", description: "Anyone can cut a price." }
+    ]
+  },
+  {
+    question: "Where should you start filling a Lean Canvas?",
+    options: [
+      { label: "Problem and customer segments", description: "The rest of the canvas depends on who has which problem.", correct: true },
+      { label: "Solution", description: "Starting from the solution leads to a product looking for a problem." },
+      { label: "Revenue streams", description: "Revenue only makes sense once the customer and problem are clear." }
+    ]
+  }
+]} />
+
 
 ## Key takeaways
 
 <KeyTakeaways
   items={[
     "A Lean Canvas is a one-page set of guesses, not a business plan.",
-    "Start with the problem and the customer, then connect the value promise.",
+    "Start with the problem and the customer, then connect the value proposition.",
     "Put numbers in the metrics block and costs in the cost block.",
     "An unfair advantage must be hard to copy, not just a feature.",
   ]}

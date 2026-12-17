@@ -6,7 +6,7 @@ type: explanation
 level: intermediate
 tags: [business, unit-economics, cac, ltv, payback]
 status: stable
-updated: "2026-11-28"
+updated: "2026-12-17"
 verified: "2026-11-28"
 cards:
   - q: "What does CAC measure?"
@@ -24,6 +24,8 @@ related:
   - business/early-metrics
   - business/product-market-fit
 sources:
+  - title: "a16z: 16 Startup Metrics"
+    url: https://a16z.com/16-startup-metrics/
   - title: "Y Combinator Startup Library"
     url: https://www.ycombinator.com/library
   - title: "Lean Analytics (Alistair Croll and Benjamin Yoskovitz)"
@@ -43,6 +45,17 @@ Unit economics asks whether one customer is worth more than it costs to get and 
     "Avoid the common ways unit economics mislead",
   ]}
 />
+
+## Key terms
+
+| Term | Meaning in plain words | Source |
+|---|---|---|
+| **CAC** | A cost per customer that divides acquisition spend by new customers in the same period, so that you can compare channels | a16z, 16 Startup Metrics |
+| **Blended vs paid CAC** | Two versions of CAC: blended counts all new customers, paid counts only those from paid channels, so that spend decisions use the right one | a16z, 16 Startup Metrics |
+| **LTV** | A value estimate that multiplies gross profit per period by the expected customer lifetime, so that you know what one customer is worth | a16z, 16 Startup Metrics |
+| **Churn** | A rate that counts the customers (or revenue) lost in a period divided by the starting number, so that you can estimate lifetime as 1 ÷ churn | a16z, 16 Startup Metrics |
+| **Payback period** | A time measure that divides CAC by gross profit per month, so that you see how long cash is tied up | Common SaaS usage; derived from the terms above |
+
 
 ## 1. The four numbers
 
@@ -101,7 +114,7 @@ Payback = 600 ÷ 40 = **15 months**.
 
 LTV:CAC = 1,000 ÷ 600 = **1.67**.
 
-The example is illustrative. It shows why a healthy-looking price can still produce a weak unit economic. Fifteen months of payback may be fine for a low-churn business with cash in the bank. It is dangerous for a business that pays for growth before the cash arrives.
+The example is illustrative. It shows why a healthy-looking price can still produce weak unit economics. Fifteen months of payback may be fine for a low-churn business with cash in the bank. It is dangerous for a business that pays for growth before the cash arrives.
 
 ## 4. The same calculation in code
 
@@ -181,6 +194,59 @@ The snippet is illustrative and is not run by this site. The guards matter: zero
 - Celebrating a high LTV:CAC ratio while payback is longer than the cash runway.
 - Using a single blended number for very different segments.
 
+## Practice: solve it, then explain it
+
+**Problem.** A product has CAC $400, ARPU $40 per month, gross margin 75%, and monthly churn 5%. The team wants to cut the price to $30 to grow faster. Assume churn and margin stay the same. Compute gross profit per month, LTV, payback and LTV:CAC before and after.
+
+<details>
+<summary>Show a model answer</summary>
+
+Before:
+- Gross profit per month = 40 × 0.75 = **$30**
+- LTV = 30 ÷ 0.05 = **$600**
+- Payback = 400 ÷ 30 ≈ **13.3 months**
+- LTV:CAC = 600 ÷ 400 = **1.5**
+
+After ($30 price):
+- Gross profit per month = 30 × 0.75 = **$22.50**
+- LTV = 22.50 ÷ 0.05 = **$450**
+- Payback = 400 ÷ 22.50 ≈ **17.8 months**
+- LTV:CAC = 450 ÷ 400 ≈ **1.13**
+
+**Say it:** "The price cut only helps if it lowers CAC or churn enough to make up for 25% less gross profit per customer. With the same CAC and churn, payback gets about four months longer."
+
+</details>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "Gross profit is $20 per month and monthly churn is 4%. What is LTV with the simple formula?",
+    options: [
+      { label: "$500", description: "20 ÷ 0.04 = 500.", correct: true },
+      { label: "$80", description: "That multiplies by churn instead of dividing by it." },
+      { label: "$800", description: "That divides by 2.5%, not 4%." }
+    ]
+  },
+  {
+    question: "You want to know if more ad spend pays off. Which CAC should you use?",
+    options: [
+      { label: "Paid CAC for that channel", description: "It isolates the customers that the spend actually bought.", correct: true },
+      { label: "Blended CAC", description: "Organic customers make blended CAC look cheaper than the paid channel really is." },
+      { label: "Total spend divided by all customers ever", description: "It mixes periods and channels, so it answers no real question." }
+    ]
+  },
+  {
+    question: "Why use gross profit, not revenue, in LTV?",
+    options: [
+      { label: "Serving the customer costs money, so revenue overstates what they contribute", description: "Hosting, support and payment fees come out first.", correct: true },
+      { label: "Revenue is harder to measure", description: "Revenue is usually the easiest number to get." },
+      { label: "Investors forbid using revenue", description: "It is a correctness issue, not a rule from investors." }
+    ]
+  }
+]} />
+
+
 ## Key takeaways
 
 <KeyTakeaways
@@ -203,3 +269,4 @@ The snippet is illustrative and is not run by this site. The guards matter: zero
 - [Y Combinator Startup Library](https://www.ycombinator.com/library)
 - [Lean Analytics (Alistair Croll and Benjamin Yoskovitz)](https://leananalyticsbook.com/)
 - [Paul Graham: Startup = Growth](https://paulgraham.com/growth.html)
+- [a16z: 16 Startup Metrics](https://a16z.com/16-startup-metrics/)

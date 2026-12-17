@@ -6,7 +6,7 @@ type: explanation
 level: beginner
 tags: [business, pricing, revenue, packaging]
 status: stable
-updated: "2026-11-28"
+updated: "2026-12-17"
 verified: "2026-11-28"
 cards:
   - q: "What should software pricing be based on?"
@@ -24,6 +24,8 @@ related:
   - business/lean-canvas
   - business/product-market-fit
 sources:
+  - title: "a16z: 16 Startup Metrics"
+    url: https://a16z.com/16-startup-metrics/
   - title: "Y Combinator Startup Library"
     url: https://www.ycombinator.com/library
   - title: "Y Combinator Startup School"
@@ -34,7 +36,7 @@ sources:
 
 ## TL;DR
 
-Price against the value the customer gets, not your costs. Pick one value metric, package around it, and test willingness to pay with real buyers. Raise prices before you add discounts.
+Price against the value the customer gets, not your costs. Pick one value metric and package around it. Test willingness to pay with real quotes, and give discounts only for a clear reason.
 
 <YouWillLearn
   items={[
@@ -43,6 +45,17 @@ Price against the value the customer gets, not your costs. Pick one value metric
     "Run a pricing test without guessing from surveys alone",
   ]}
 />
+
+## Key terms
+
+| Term | Meaning in plain words | Source |
+|---|---|---|
+| **Cost-plus pricing** | A pricing method that adds a margin to your cost, so that the price covers cost but ignores customer value | Standard pricing term |
+| **Value-based pricing** | A pricing method that starts from the value the customer gets, so that the price is capped by value, not by cost | *Monetizing Innovation* (Ramanujam and Tacke) |
+| **Willingness to pay** | The highest price a buyer would accept for a package, so that you test it with real quotes, not guesses | *Monetizing Innovation* |
+| **Value metric** | The unit you charge for (seat, project, transaction), so that the bill grows with the value the customer gets | Common SaaS usage; no single standard source |
+| **MRR** | Recurring revenue per month (ARR ÷ 12), so that subscription income is comparable month to month | a16z, 16 Startup Metrics |
+
 
 ## 1. Cost-plus versus value-based
 
@@ -141,7 +154,7 @@ If most buyers accept immediately, the price may be too low. If most say no with
 
 Discounts are a tool, not a default. Use them for a clear reason: annual prepayment, a case study, a design partner, or a short pilot with a defined end.
 
-Annual plans improve cash flow and reduce churn, but they should not hide a weak monthly offer. Offer two months free for annual prepayment only when the unit economics still work.
+Annual plans improve cash flow and lock in the customer for the contract term, but they should not hide a weak monthly offer. Offer two months free for annual prepayment only when the unit economics still work.
 
 ## 7. A pricing page checklist
 
@@ -160,6 +173,54 @@ Annual plans improve cash flow and reduce churn, but they should not hide a weak
 - Discounting before testing the list price.
 - Hiding the price and forcing every buyer into a call.
 - Changing prices without grandfathering existing customers.
+
+## Practice: solve it, then explain it
+
+**Problem.** Use the three plans above. Option A: raise Starter from 29 to 35 and keep 20 seats. Option B: keep prices and move 4 Starter seats up to Team. Which option adds more MRR?
+
+<details>
+<summary>Show a model answer</summary>
+
+Start: 2,269.
+
+- Option A: 20 × (35 − 29) = **+120**, so MRR = 2,389.
+- Option B: 4 × (99 − 29) = **+280**, so MRR = 2,549.
+
+Option B adds more, and it does not risk losing price-sensitive Starter customers. It only works if those 4 clinics really need shared checklists, so test the upgrade offer first.
+
+**Say it:** "A small change in the plan mix moved MRR more than a list-price rise, so I would check who outgrew Starter before touching the price."
+
+</details>
+
+## Check yourself
+
+<Quiz questions={[
+  {
+    question: "10 seats at 49 and 2 seats at 199. What is MRR?",
+    options: [
+      { label: "888", description: "10 × 49 + 2 × 199 = 490 + 398 = 888.", correct: true },
+      { label: "248", description: "That adds the two prices and ignores seats." },
+      { label: "2,976", description: "That multiplies 12 seats by 248." }
+    ]
+  },
+  {
+    question: "Which is a good value metric for a shared checklist tool?",
+    options: [
+      { label: "Seats, because value grows as more staff use the checklist", description: "The unit matches how value grows.", correct: true },
+      { label: "Server CPU minutes", description: "That tracks your cost, not the customer's value." },
+      { label: "Five metrics at once", description: "Customers cannot predict the bill." }
+    ]
+  },
+  {
+    question: "Every buyer accepts your quote at once, with no questions. What may that mean?",
+    options: [
+      { label: "The price may be too low", description: "No push-back at all suggests room to test a higher price.", correct: true },
+      { label: "The segment is wrong", description: "A wrong segment usually says no." },
+      { label: "You should add discounts", description: "Discounts lower a price that may already be low." }
+    ]
+  }
+]} />
+
 
 ## Key takeaways
 
@@ -183,3 +244,4 @@ Annual plans improve cash flow and reduce churn, but they should not hide a weak
 - [Y Combinator Startup Library](https://www.ycombinator.com/library)
 - [Y Combinator Startup School](https://www.startupschool.org/)
 - [The Lean Startup (Eric Ries)](https://theleanstartup.com/)
+- [a16z: 16 Startup Metrics](https://a16z.com/16-startup-metrics/)

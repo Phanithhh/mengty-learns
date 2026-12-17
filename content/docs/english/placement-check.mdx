@@ -1,13 +1,25 @@
 ---
 title: "English placement check"
-description: Answer 20 questions to find your starting group—G1, G2, or G3.
+description: "Answer 20 questions to find your starting group: G1, G2, or G3."
 kind: lesson
 type: tutorial
 level: beginner
 cefr: A1
 tags: [english, placement, self-assessment]
 status: stable
-updated: 2026-11-27
+updated: "2026-12-17"
+related:
+  - english/top-20-mistakes
+  - english/g1/word-order
+  - english/g2/articles-part-1
+  - english/g3/tense-review
+sources:
+  - title: "British Council LearnEnglish: Articles 'a', 'an', 'the'"
+    url: https://learnenglish.britishcouncil.org/grammar/a1-a2-grammar/articles-a-an-the
+  - title: "British Council LearnEnglish: Past perfect"
+    url: https://learnenglish.britishcouncil.org/grammar/b1-b2-grammar/past-perfect
+  - title: "British Council LearnEnglish: Future continuous and future perfect"
+    url: https://learnenglish.britishcouncil.org/grammar/b1-b2-grammar/future-continuous-and-future-perfect
 cards:
   - q: "What does a score of 0-7 on the placement check mean?"
     a: "Start at G1 (Sentence basics). Focus on word order, verb be, and simple questions."
@@ -19,6 +31,11 @@ cards:
     a: "Answer every question honestly. Guessing inflates your score and puts you in the wrong group."
 ---
 
+## TL;DR
+
+Answer 20 short questions. Count your correct answers, then use the score guide to pick G1, G2 or G3.
+An honest score saves you time.
+
 <YouWillLearn
   items={[
     "Find your starting group: G1, G2, or G3",
@@ -27,7 +44,7 @@ cards:
   ]}
 />
 
-Answer every question on your own before reading the options. Guess as little as possible—an honest score helps you more than a high one.
+Answer every question on your own before reading the options. Guess as little as possible: an honest score helps you more than a high one. Keep a tally on paper: one point for each first-try correct answer.
 
 ## Score guide
 
@@ -41,12 +58,12 @@ Answer every question on your own before reading the options. Guess as little as
 
 <Quiz questions={[
   {
-    question: "Choose the correct word order. The engineer ___ a bug.",
+    question: "Which sentence has the correct word order?",
     options: [
-      { label: "found", description: "Subject + verb + object: 'The engineer found a bug.' This is standard English word order.", correct: true },
-      { label: "a bug found", description: "Object before verb is not standard English word order." },
-      { label: "found a bug the engineer", description: "Subject must come before the verb in a statement." },
-      { label: "bug found the engineer a", description: "No recognizable English word order." },
+      { label: "The engineer found a bug in the login code yesterday.", description: "Subject + verb + object + place + time. This is standard English word order.", correct: true },
+      { label: "The engineer a bug found in the login code yesterday.", description: "The object (a bug) must come after the verb (found)." },
+      { label: "Found the engineer a bug in the login code yesterday.", description: "In a statement, the subject comes before the verb." },
+      { label: "The engineer found yesterday a bug in the login code.", description: "Do not put the time between the verb and its object." },
     ],
   },
   {
@@ -122,12 +139,12 @@ Answer every question on your own before reading the options. Guess as little as
     ],
   },
   {
-    question: "Fill in the blank. '___ API key is in the config file.'",
+    question: "Your teammate asks: 'Where is the key for the payment service?' You answer: '___ API key is in the config file.'",
     options: [
-      { label: "The", description: "Use 'the' because both speaker and listener know which specific API key is meant.", correct: true },
-      { label: "A", description: "Use 'a' for a first mention or when the listener does not yet know which key is meant." },
-      { label: "An", description: "'An' is used before a vowel sound, but 'API' in context refers to a specific known key, so 'the' is correct." },
-      { label: "Some", description: "'Some' is used for unspecified quantities of uncountable or plural nouns, not for a specific singular noun." },
+      { label: "The", description: "You both know which key: the one for the payment service. So use 'the'.", correct: true },
+      { label: "A", description: "'A' is for a first mention. Also, API starts with a vowel sound, so it would be 'an'." },
+      { label: "An", description: "'An API key' is fine for a first mention, but here you both already know which key it is." },
+      { label: "Some", description: "'Some' goes with plural or uncountable nouns, not a singular 'key'." },
     ],
   },
   {
@@ -149,12 +166,12 @@ Answer every question on your own before reading the options. Guess as little as
     ],
   },
   {
-    question: "Which sentence uses a possessive correctly?",
+    question: "One person, Dara, wrote the fix. Which sentence uses a possessive correctly?",
     options: [
-      { label: "The team's velocity dropped this sprint.", description: "Apostrophe + s after 'team' correctly shows possession.", correct: true },
-      { label: "The teams velocity dropped this sprint.", description: "Without the apostrophe, 'teams' reads as a plural noun, not a possessive." },
-      { label: "The team velocity dropped this sprint.", description: "No possessive marker. Add apostrophe + s: 'team's velocity'." },
-      { label: "The teams' velocity dropped this sprint.", description: "If 'team' is singular, use 'team's'. 'Teams'' would mean multiple teams own one velocity." },
+      { label: "Dara's fix passed code review.", description: "Name + apostrophe + s shows that the fix belongs to Dara.", correct: true },
+      { label: "Daras fix passed code review.", description: "Without the apostrophe, 'Daras' looks like a plural." },
+      { label: "The fix of Dara passed code review.", description: "For people, English uses 's: Dara's fix." },
+      { label: "Dara fix passed code review.", description: "No possessive marker. Add 's: Dara's fix." },
     ],
   },
   {
@@ -185,12 +202,12 @@ Answer every question on your own before reading the options. Guess as little as
     ],
   },
   {
-    question: "Choose the correct form. 'The app ___ since the last deploy.'",
+    question: "Choose the correct form. 'The app ___ three times since the last deploy.'",
     options: [
-      { label: "has crashed", description: "Present perfect with 'since' links a past event to the present: the app crashed and is still affecting the present situation.", correct: true },
-      { label: "crashed", description: "Past simple is used with a finished time. 'Since' points to an ongoing connection with now, so present perfect is needed." },
-      { label: "had crashed", description: "Past perfect ('had crashed') is used before another past event, not with 'since' in a present-to-now context." },
-      { label: "crashes", description: "Present simple ('crashes') describes a habit, not an event that started at a past point and continues now." },
+      { label: "has crashed", description: "Present perfect + since: a count of events from a past point up to now.", correct: true },
+      { label: "crashed", description: "Past simple goes with a finished time (yesterday). 'Since' runs up to now, so use present perfect." },
+      { label: "had crashed", description: "Past perfect looks back from another past moment, not from now." },
+      { label: "crashes", description: "Present simple is for habits and facts, not a count up to now." },
     ],
   },
   {
@@ -203,7 +220,7 @@ Answer every question on your own before reading the options. Guess as little as
     ],
   },
   {
-    question: "Which form expresses a fixed future arrangement?",
+    question: "Which form is most natural for a meeting already in your calendar?",
     options: [
       { label: "We are meeting the client at 10 a.m. tomorrow.", description: "Present continuous ('are meeting') describes a fixed, confirmed future arrangement.", correct: true },
       { label: "We will meet the client at 10 a.m. tomorrow.", description: "'Will' is correct but is more typically used for decisions or predictions, not a pre-arranged appointment. Present continuous is the preferred form for confirmed plans." },

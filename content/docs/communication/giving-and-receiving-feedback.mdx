@@ -1,14 +1,12 @@
 ---
 title: "Giving and Receiving Feedback"
-description: Deliver specific, non-defensive feedback using the Situation-Behavior-Impact (SBI) model, and receive feedback without shutting down.
-updated: "2026-11-27"
-verified: "2026-11-27"
+description: Give specific, calm feedback with CCL's Situation-Behavior-Impact (SBI) model, and receive feedback without getting defensive.
+updated: "2026-12-17"
+verified: "2026-12-17"
 kind: note
 type: how-to
 level: beginner
-tags: [communication, feedback, sbi, teamwork]
-tested_with:
-  framework: "CCL SBI Model"
+tags: [communication, feedback, sbi, teamwork, interview]
 cards:
   - q: "What do the three letters in the SBI feedback model stand for?"
     a: "Situation (when and where it happened), Behavior (what you directly observed), and Impact (what effect it had on the work or team)."
@@ -22,16 +20,41 @@ related:
   - communication/difficult-conversations
   - leadership/coaching-feedback-growth
   - craft/reviewing-a-pr
+  - career/story-bank
 sources:
-  - title: "Center for Creative Leadership: Using Situation-Behavior-Impact (SBI) to Understand Intent"
+  - title: "Center for Creative Leadership: Use Situation-Behavior-Impact (SBI) to Understand Intent"
     url: https://www.ccl.org/articles/leading-effectively-articles/closing-the-gap-between-intent-vs-impact-sbii/
-  - title: "Google re:Work: Guide to Developing and Supporting Your Team"
-    url: https://rework.withgoogle.com/en/guides/managers-develop-and-support-your-team
+  - title: "Amy C. Edmondson (1999), Psychological Safety and Learning Behavior in Work Teams, Administrative Science Quarterly 44(2)"
+    url: https://doi.org/10.2307/2666999
 ---
 
 ## TL;DR
 
-Use **Situation -> Behavior -> Impact (SBI)** so feedback stays factual and actionable instead of personal. When receiving feedback, listen first, ask for a concrete example, and avoid arguing in the first 30 seconds.
+Give feedback as **Situation, Behavior, Impact (SBI)**: one moment, what you saw, what it caused. It stays about facts, not character.
+When you receive feedback, listen, say thanks, ask for one example, and decide later what to change.
+
+## Key terms
+
+| Term | Meaning (category, difference, purpose) | Source |
+|---|---|---|
+| **SBI** | A feedback model that names one Situation, the observable Behavior and its Impact, so that feedback is about facts, not character | [CCL](https://www.ccl.org/articles/leading-effectively-articles/closing-the-gap-between-intent-vs-impact-sbii/) |
+| **SBII** | An extension of SBI that adds a question about the person's Intent, so that you close the gap between what they meant and what happened | CCL, same page |
+| **Observable behavior** | An action that a camera could record ("merged before CI finished"), so that the listener can't argue with a guess about motive | CCL, same page |
+
+Not the same as: **a performance review**. SBI is an everyday tool between peers. Ratings and pay belong to the manager.
+
+How you *receive* feedback matters too. Amy Edmondson defines psychological safety as "a shared belief held by members of a team that the team is safe for interpersonal risk taking" ([Edmondson, 1999](https://doi.org/10.2307/2666999)). If you thank people for hard feedback, giving it feels less risky next time.
+
+## Example first: a Slack message at a Phnom Penh bank
+
+Sokha, a developer on the mobile banking team, pushed a hotfix for the transfer-limit screen at 18:00 on Friday without telling QA. QA tested the old build all Saturday morning.
+
+| | Message to Sokha (private DM) |
+|---|---|
+| **Weak** | "You always rush things. Please be more professional." |
+| **Strong** | "Hi Sokha, about Friday's transfer-limit hotfix (S): it went to UAT at 18:00 and the QA channel didn't get a note (B). Vanna tested the old build until Saturday noon (I). What was the plan for telling QA? (Intent) Could we add a 'QA notified' box to the hotfix checklist?" |
+
+The weak message gives Sokha nothing to change and attacks his character. The strong one names one moment, one action and one effect, then asks.
 
 <YouWillLearn
   items={[
@@ -87,7 +110,7 @@ Vague feedback (*"You need to communicate better"*) leaves people guessing what 
       note: "Works equally well for praise and course correction",
     },
     {
-      pattern: "Thanks for flagging that. Can you walk me through one example so I make sure I follow?",
+      pattern: "Thanks for flagging that. Can you walk me through one example so I'm sure I understand?",
       example: "Thanks for flagging that. Can you share one PR comment where my tone felt too abrupt?",
       note: "Receiving feedback without getting defensive",
     },
@@ -102,12 +125,12 @@ Vague feedback (*"You need to communicate better"*) leaves people guessing what 
 ## Gotchas
 
 - **The "feedback sandwich":** Hiding a real concern between two fake compliments makes people distrust your praise and miss the actual point. Be direct and kind instead.
-- **Waiting for the annual review:** Feedback loses its context fast. Share it within 24–48 hours while both of you still remember the details.
+- **Waiting for the annual review:** Feedback loses its context fast. Give it soon, while you both remember the details, and name the exact day ("Friday's release"), not "last week".
 - **Public critique:** Praise in public; give corrective feedback in private.
 
 ## Production checklist
 
-- [ ] Feedback is shared privately within 48 hours of the event.
+- [ ] Feedback is shared privately and soon, naming the exact day or event.
 - [ ] Statement includes concrete Situation, observable Behavior, and real Impact.
 - [ ] No mind-reading ("you were lazy / didn't care").
 - [ ] Conversation ends with one clear next step.
@@ -120,6 +143,53 @@ Vague feedback (*"You need to communicate better"*) leaves people guessing what 
     "Give corrective feedback promptly and privately.",
   ]}
 />
+
+## Use it in a behavioural interview
+
+**Likely question:** "Tell me about a time you gave feedback to a colleague." (or "…received feedback you didn't agree with")
+
+<Callout title="Model STAR answer (about 60 seconds)">
+**Situation:** "On our mobile banking team, a teammate pushed two hotfixes to UAT late on a Friday without telling QA."
+
+**Task:** "QA lost half a day testing the wrong build. I wanted to fix the habit without damaging a good working relationship."
+
+**Action:** "On Monday I asked him for ten minutes in private. I named the day, what happened, the hotfix went in with no note in the QA channel, and the impact: QA tested the old build until noon. Then I asked what his plan had been. He thought the CI bot told QA automatically. It didn't. We agreed to add a 'QA notified' step to the hotfix checklist, and he added it himself."
+
+**Result:** "The next hotfixes all had a QA note, and QA stopped asking 'which build?' in stand-up. He later gave me SBI feedback on my long PRs, which I took as a good sign."
+</Callout>
+
+| Weak answer | Strong answer |
+|---|---|
+| "I told him to be more careful." | "I named one day, one action and its impact." |
+| "He was lazy about process." | "I asked his intent and found a wrong belief about the CI bot." |
+| "We talked and it got better." | "We agreed one checklist step, and I saw it used on the next hotfixes." |
+
+**Follow-ups to expect**
+
+| Question | Short answer |
+|---|---|
+| What if he had got angry? | "I'd stop, listen, and repeat his point back. The goal is the next hotfix, not winning." |
+| How do you take feedback? | "I thank the person, ask for one example, and tell them what I'll change." |
+| Feedback to your manager? | "Same model, in private, about impact on the work, and I ask about intent first." |
+
+Save your own version in the [story bank](/docs/career/story-bank); the answer shape is in [STAR answers](/docs/career/behavioral-star).
+
+## Practice: solve it, then explain it
+
+**Problem.** Say each answer aloud before you open the model.
+
+1. Rewrite as SBI: "You never update Jira. It's annoying." (Context: in this morning's stand-up, the loan-approval ticket still said "In progress", but the code was merged on Monday. The PM told the branch team it wasn't ready.)
+2. A senior developer comments on your PR: "This is messy." Write your reply in one or two sentences.
+
+<details>
+<summary>Show a model answer</summary>
+
+1. "In this morning's stand-up (S), the loan-approval ticket still showed 'In progress', though the PR was merged on Monday (B). The PM told the branch team it wasn't ready, so they waited two more days (I). Was something still open on it? Could we move tickets when we merge?"
+2. "Thanks for looking. Could you point me to one part that feels messy, so I'm sure I understand what to change?"
+
+**Say it:** "I keep feedback to one moment, one action and its effect, and when I receive vague feedback I ask for one concrete example before I react."
+
+</details>
 
 ## Check yourself
 
@@ -138,6 +208,14 @@ Vague feedback (*"You need to communicate better"*) leaves people guessing what 
       { label: "Listen, thank them, and ask for a specific example to verify your understanding", description: "Buys thinking time and surfaces concrete facts.", correct: true },
       { label: "Explain every reason why they are wrong right away", description: "Immediate defensiveness shuts down useful feedback." },
       { label: "Ignore it completely", description: "Missing blind spots slows growth." }
+    ]
+  },
+  {
+    question: "Which part of this feedback breaks the SBI 'Behavior' rule? \"In Tuesday's code review, you didn't care about the null checks, so prod crashed.\"",
+    options: [
+      { label: "\"you didn't care\"", description: "That guesses a motive. Observable behavior would be \"the PR had no null check on the account ID\".", correct: true },
+      { label: "\"In Tuesday's code review\"", description: "That is a good, specific Situation." },
+      { label: "\"so prod crashed\"", description: "That is the Impact, and it is a fact the team can check." }
     ]
   }
 ]} />
