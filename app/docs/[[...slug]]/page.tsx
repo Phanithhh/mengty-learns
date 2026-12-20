@@ -13,7 +13,7 @@ import type { Metadata } from 'next';
 import { createRelativeLink } from 'fumadocs-ui/mdx';
 import { getPageImageUrl, gitConfig } from '@/lib/shared';
 import { OutdatedBanner } from '@/components/learn/OutdatedBanner';
-import { PageFooter } from '@/components/learn/PageFooter';
+import { PageFooter, type RelatedLink } from '@/components/learn/PageFooter';
 import { MarkDone } from '@/components/learn/MarkDone';
 import { FiveMinuteToggle } from '@/components/learn/FiveMinuteToggle';
 import { Illustration } from '@/components/illustrations';
@@ -121,9 +121,19 @@ export default async function Page({ params }: { params: Promise<{ slug?: string
           </ul>
         </section>
       )}
-      <PageFooter related={page.data.related} sources={page.data.sources} slug={page.url} />
+      <PageFooter related={resolveRelated(page.data.related)} sources={page.data.sources} />
     </DocsPage>
   );
+}
+
+// `related` holds slugs like "career/first-90-days". Show each page's real title
+// (two sections can share a basename). lib/related-links.test.ts fails on a
+// slug with no page, so nothing is silently dropped here.
+function resolveRelated(slugs: string[] = []): RelatedLink[] {
+  return slugs.flatMap((slug) => {
+    const doc = source.getPage(slug.split('/'));
+    return doc ? [{ slug, title: doc.data.title, url: doc.url }] : [];
+  });
 }
 
 // Only the slugs from generateStaticParams exist; anything else is a static 404
