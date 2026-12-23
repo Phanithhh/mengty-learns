@@ -1,5 +1,21 @@
 {
   "title": "Business & startups",
   "icon": "business",
-  "pages": ["idea-to-problem", "customer-interviews", "mvp-make-something-people-want", "product-market-fit", "lean-canvas", "pricing-basics", "unit-economics", "early-metrics", "fundraising-basics", "company-legal-basics", "side-project-to-product", "founder-weekly-rhythm"]
+  "pages": [
+    "---Find the problem---",
+    "idea-to-problem",
+    "customer-interviews",
+    "lean-canvas",
+    "---Build the product---",
+    "mvp-make-something-people-want",
+    "product-market-fit",
+    "side-project-to-product",
+    "early-metrics",
+    "---Run the business---",
+    "pricing-basics",
+    "unit-economics",
+    "fundraising-basics",
+    "company-legal-basics",
+    "founder-weekly-rhythm"
+  ]
 }
