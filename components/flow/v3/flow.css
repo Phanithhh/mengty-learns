@@ -18,6 +18,15 @@
   cursor: default;
 }
 
+/* Readers can drag nodes to rearrange a diagram (Player "Reset" restores it). */
+.flow-v3-canvas .react-flow__node.draggable {
+  cursor: grab;
+}
+
+.flow-v3-canvas .react-flow__node.draggable.dragging {
+  cursor: grabbing;
+}
+
 .flow-v3-canvas .react-flow__edge-path {
   transition: stroke 200ms var(--ease-ios), stroke-width 200ms var(--ease-ios);
 }

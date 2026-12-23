@@ -8,10 +8,12 @@ import {
   Maximize2,
   Minus,
   MoreHorizontal,
+  Move,
   Pause,
   Play,
   Plus,
   RotateCcw,
+  Undo2,
 } from 'lucide-react';
 import {
   Component,
@@ -76,6 +78,30 @@ function usePrefersReducedMotion(): boolean {
     getReducedMotionSnapshot,
     () => false,
   );
+}
+
+function subscribeCoarsePointer(callback: () => void): () => void {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return () => {};
+  }
+  const mq = window.matchMedia('(pointer: coarse)');
+  mq.addEventListener('change', callback);
+  return () => mq.removeEventListener('change', callback);
+}
+
+function getCoarsePointerSnapshot(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(pointer: coarse)').matches;
+}
+
+/**
+ * Touch screens scroll the page with the same gesture that would drag a node,
+ * so there node dragging is opt-in through the "Rearrange" toggle.
+ */
+function useCoarsePointer(): boolean {
+  return useSyncExternalStore(subscribeCoarsePointer, getCoarsePointerSnapshot, () => false);
 }
 
 function getStepHeadline(step: ParsedFlowStep, index: number): string {
@@ -150,7 +176,11 @@ export function Player({
   const [layoutMeta, setLayoutMeta] = useState<FlowCanvasLayoutMeta>({
     canvasHeight: 320,
     panMode: false,
+    rearranged: false,
   });
+  const coarsePointer = useCoarsePointer();
+  const [rearrangeOn, setRearrangeOn] = useState<boolean>(false);
+  const nodesDraggable = !coarsePointer || rearrangeOn;
 
   const canvasContainerRef = useRef<HTMLDivElement | null>(null);
   const canvasControlsRef = useRef<FlowCanvasControls | null>(null);
@@ -165,7 +195,9 @@ export function Player({
 
   const handleLayoutChange = useCallback((meta: FlowCanvasLayoutMeta) => {
     setLayoutMeta((prev) =>
-      prev.canvasHeight === meta.canvasHeight && prev.panMode === meta.panMode
+      prev.canvasHeight === meta.canvasHeight &&
+      prev.panMode === meta.panMode &&
+      prev.rearranged === meta.rearranged
         ? prev
         : meta,
     );
@@ -355,6 +387,34 @@ export function Player({
         </h3>
 
         <div className="relative flex shrink-0 items-center gap-1">
+          {layoutMeta.rearranged && (
+            <button
+              type="button"
+              onClick={() => canvasControlsRef.current?.resetLayout()}
+              disabled={!hasCanvasControls}
+              aria-label="Reset layout"
+              title="Reset layout"
+              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-control px-2 text-footnote font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-40"
+            >
+              <Undo2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+              <span className="hidden sm:inline">Reset</span>
+            </button>
+          )}
+          {coarsePointer && (
+            <button
+              type="button"
+              onClick={() => setRearrangeOn((prev) => !prev)}
+              aria-pressed={rearrangeOn}
+              aria-label="Rearrange nodes"
+              title="Rearrange nodes"
+              className={cn(
+                'inline-flex h-8 w-8 items-center justify-center rounded-control transition-colors hover:bg-secondary hover:text-foreground',
+                rearrangeOn ? 'bg-primary-soft text-primary' : 'text-muted-foreground',
+              )}
+            >
+              <Move className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          )}
           {layoutMeta.panMode && (
             <>
               <button
@@ -450,6 +510,7 @@ export function Player({
                 precomputed={precomputedLayouts?.[activeVariant?.id ?? 'default']}
                 onControlsReady={handleControlsReady}
                 onLayoutChange={handleLayoutChange}
+                draggable={nodesDraggable}
               />
             </Suspense>
           </FlowCanvasErrorBoundary>
