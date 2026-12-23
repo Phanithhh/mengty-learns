@@ -37,6 +37,7 @@
 | 3.3a | The pan hint ("Drag to see more") appears **only** when content actually overflows (measured), with a fade edge on the overflowing side. Never when everything fits. |
 | 3.4 | The camera does **not** move on step change (no auto-pan), so readers keep their orientation. |
 | 3.5 | Zoom controls appear only when §3.3 pan mode is active. |
+| 3.6 | **Readers may rearrange a `<Flow>`:** nodes are draggable (groups never are). A dragged node stays inside the visible canvas, the camera never auto-pans, and edges touching it route live (smoothstep from the handles; the precomputed skip lane and pill box are dropped). A **Reset** button appears only after a drag and restores the computed layout. Positions are never persisted and reset on a variant, direction or width-bucket change. On touch screens (`pointer: coarse`) dragging is opt-in through the **Rearrange** toggle so page scrolling keeps working. The static `<Diagram>` stays non-interactive. |
 
 ## 4. Nodes
 
@@ -57,7 +58,7 @@
 | 5.2 | **Handles follow direction:** LR leaves the **right** side and enters the **left**. TB leaves the **bottom** and enters the **top**. A back-edge (response) in LR uses the **opposite pair** (out left / in right) and is routed **below** the forward edge. |
 | 5.3 | **Request and response never overlap:** when both directions exist between the same two nodes, draw two parallel edges **offset ±10px** from the centre line (request above or left, response below or right). |
 | 5.4 | Tree connectors (class hierarchies, layers): **elbow/bus style**. A vertical from the parent's bottom-centre to a horizontal bus, then a vertical to each child's top-centre. **No diagonals.** |
-| 5.5 | Edges must not pass through nodes or group labels (dagre routing plus the §9 test). |
+| 5.5 | Edges must not pass through nodes or group labels (dagre routing plus the §9 test). Where an edge must enter a group under its label, the label is drawn **above** the edge layer on the group's own fill (Flow: `GroupLabel` in a `ViewportPortal`; Diagram: an SVG text halo), so the line runs behind the label, never through it. |
 | 5.6 | **Stroke:** idle 1.5px in `--border-strong` (≥ 3:1 against the canvas, per WCAG 1.4.11). Visited 2px accent at 55%. Active 2.5px accent. Response is dashed (6 4). Error uses `--destructive`. |
 | 5.7 | The arrowhead is 10px and stops **4px before** the node border. One arrowhead per edge. |
 | 5.8 | **Every edge attaches to a node handle at both ends.** No free-floating ends and no arrows that stop in empty space. |
@@ -79,7 +80,7 @@
 | 7.1 | Tokens only (`--card`, `--grouped`, `--border-strong`, `--primary`, `--destructive`, …). No hex values in diagram code. |
 | 7.2 | A diagram uses **at most 3 semantic colours**: accent (flow), destructive (error), and muted (idle). Category tints are allowed on icon tiles only. |
 | 7.3 | Check **both themes**: labels ≥ 4.5:1, lines and arrows ≥ 3:1 against the canvas. |
-| 7.4 | Canvas = `--grouped` background with `rounded-panel`, inside a `rounded-card` with **one frame only** (no nested borders). |
+| 7.4 | Canvas = `--grouped` background with `rounded-panel`, inside a `rounded-card` with **one frame only** (no nested borders). React Flow's built-in `group` node border is reset in `flow.css`; `GroupNode` draws the only group frame. |
 
 ## 8. Motion and accessibility
 

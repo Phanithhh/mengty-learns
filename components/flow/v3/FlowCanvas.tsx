@@ -7,7 +7,10 @@ import './flow.css';
 import {
   ReactFlow,
   ReactFlowProvider,
+  ViewportPortal,
   useReactFlow,
+  type OnNodesChange,
+  type XYPosition,
 } from '@xyflow/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '../../../lib/utils';
@@ -23,20 +26,25 @@ import type {
   FlowNode,
   ParsedFlowStep,
 } from '../types';
-import { GroupNode } from './GroupNode';
+import { GroupLabel, GroupNode } from './GroupNode';
 import { IosNode } from './IosNode';
 import { StepEdge } from './StepEdge';
 import { buildFlowGraphFromPrecomputed, type ClientFlowGraph } from './graph';
+import { applyNodeOverrides, clampToRect, layoutIdentity, type NodeOverrides } from './drag';
 
 export interface FlowCanvasControls {
   zoomIn: () => void;
   zoomOut: () => void;
   fitView: () => void;
+  /** Put every dragged node back where the layout placed it. */
+  resetLayout: () => void;
 }
 
 export interface FlowCanvasLayoutMeta {
   canvasHeight: number;
   panMode: boolean;
+  /** True once the reader has dragged a node away from the computed layout. */
+  rearranged: boolean;
 }
 
 export interface FlowCanvasProps {
@@ -51,6 +59,8 @@ export interface FlowCanvasProps {
   precomputed?: SerializedLayout[];
   onControlsReady?: (controls: FlowCanvasControls | null) => void;
   onLayoutChange?: (meta: FlowCanvasLayoutMeta) => void;
+  /** Readers may drag nodes to rearrange the diagram (never persisted). */
+  draggable?: boolean;
 }
 
 const NODE_TYPES = {
@@ -111,6 +121,7 @@ function FlowCanvasInner({
   precomputed,
   onControlsReady,
   onLayoutChange,
+  draggable = true,
 }: FlowCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const containerWidth = useContainerWidth(containerRef);
@@ -190,13 +201,60 @@ function FlowCanvasInner({
   ]);
 
   const { panMode, canvasHeight, direction, bounds, zoom } = graph;
+
+  // Dragged positions belong to one computed layout: a new variant, direction or
+  // width bucket starts from the clean layout again (no stale offsets).
+  const layoutId = layoutIdentity(flowKey, direction, bounds);
+  const [overrides, setOverrides] = useState<NodeOverrides>({ layoutId, positions: {} });
+  const positions = overrides.layoutId === layoutId ? overrides.positions : null;
+  const rearranged = positions !== null && Object.keys(positions).length > 0;
+
+  const display = useMemo(
+    () => applyNodeOverrides(graph, positions, draggable),
+    [graph, positions, draggable],
+  );
+
+  const handleNodesChange = useCallback<OnNodesChange>(
+    (changes) => {
+      const moves = changes.getByType('position').filter((c) => c.position);
+      if (moves.length === 0) return;
+      // Keep dragged nodes inside the visible canvas so nothing is ever clipped
+      // (§3.1). In pan mode the canvas scrolls, so only the layout origin bounds it.
+      const vp = reactFlow.getViewport();
+      const visible = panMode
+        ? null
+        : {
+            x: -vp.x / vp.zoom,
+            y: -vp.y / vp.zoom,
+            width: containerWidth / vp.zoom,
+            height: canvasHeight / vp.zoom,
+          };
+      setOverrides((prev) => {
+        const next: Record<string, XYPosition> =
+          prev.layoutId === layoutId ? { ...prev.positions } : {};
+        for (const move of moves) {
+          const node = graph.nodes.find((n) => n.id === move.id);
+          if (!node || node.type !== 'ios') continue;
+          next[move.id] = visible
+            ? clampToRect(move.position!, node.data.width, node.data.height, visible)
+            : move.position!;
+        }
+        return { layoutId, positions: next };
+      });
+    },
+    [reactFlow, panMode, containerWidth, canvasHeight, layoutId, graph.nodes],
+  );
+
+  const resetLayout = useCallback(() => {
+    setOverrides({ layoutId, positions: {} });
+  }, [layoutId]);
   // §3.3a: pan hint only on MEASURED overflow, never when everything fits.
   const [hasHorizontalOverflow, setHasHorizontalOverflow] = useState(false);
   const [overflowSide, setOverflowSide] = useState<'left' | 'right' | null>(null);
 
   useEffect(() => {
-    onLayoutChange?.({ canvasHeight, panMode });
-  }, [canvasHeight, panMode, onLayoutChange]);
+    onLayoutChange?.({ canvasHeight, panMode, rearranged });
+  }, [canvasHeight, panMode, rearranged, onLayoutChange]);
 
   useEffect(() => {
     onControlsReady?.({
@@ -207,9 +265,10 @@ function FlowCanvasInner({
           padding: FIT_PADDING,
           duration: reducedMotion ? 0 : 200,
         }),
+      resetLayout,
     });
     return () => onControlsReady?.(null);
-  }, [reactFlow, reducedMotion, onControlsReady]);
+  }, [reactFlow, reducedMotion, onControlsReady, resetLayout]);
 
   // Measure actual rendered overflow (§3.3a): only show pan hint when content really exceeds the canvas.
   const measureOverflow = useCallback(() => {
@@ -286,11 +345,15 @@ function FlowCanvasInner({
       }}
     >
       <ReactFlow
-        nodes={graph.nodes}
-        edges={graph.edges}
+        nodes={display.nodes}
+        edges={display.edges}
         nodeTypes={NODE_TYPES}
         edgeTypes={EDGE_TYPES}
-        nodesDraggable={false}
+        onNodesChange={handleNodesChange}
+        onNodeDragStop={measureOverflow}
+        nodesDraggable={draggable}
+        nodeDragThreshold={4}
+        autoPanOnNodeDrag={false}
         nodesConnectable={false}
         elementsSelectable={false}
         zoomOnScroll={false}
@@ -303,7 +366,21 @@ function FlowCanvasInner({
         maxZoom={2}
         proOptions={{ hideAttribution: true }}
         onMoveEnd={measureOverflow}
-      />
+      >
+        <ViewportPortal>
+          {graph.nodes.map((node) =>
+            node.type === 'group' ? (
+              <GroupLabel
+                key={node.id}
+                label={node.data.label}
+                x={node.position.x}
+                y={node.position.y}
+                width={node.data.width}
+              />
+            ) : null,
+          )}
+        </ViewportPortal>
+      </ReactFlow>
       {hasHorizontalOverflow && (
         <>
           {/* fade edge on the overflowing side (§3.3a) */}

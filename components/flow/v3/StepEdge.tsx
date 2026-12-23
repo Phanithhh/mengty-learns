@@ -33,6 +33,8 @@ export interface StepEdgeData extends Record<string, unknown> {
   /** Compact layouts show only the active edge's pill while stepping. */
   compact?: boolean;
   isOverview?: boolean;
+  /** An endpoint was dragged by the reader: route live, ignore precomputed lanes/boxes. */
+  moved?: boolean;
 }
 
 export type FlowStepEdge = Edge<StepEdgeData, 'step'>;
@@ -71,7 +73,8 @@ export function StepEdge({
   const offsetY = data?.offsetY ?? 0;
   const isTreeEdge = data?.isTreeEdge ?? false;
   const direction = data?.direction ?? 'LR';
-  const skipLaneCoord = data?.skipLaneCoord;
+  const moved = data?.moved ?? false;
+  const skipLaneCoord = moved ? undefined : data?.skipLaneCoord;
 
   const sx = sourceX + offsetX;
   const sy = sourceY + offsetY;
@@ -115,7 +118,22 @@ export function StepEdge({
   // §6.3: the pill box is placed by the layout so it never overlaps a node, a badge,
   // another pill or the canvas edge. Compact layouts (narrow cards) draw only the
   // active edge's pill while stepping; the step text already explains the hop.
-  const labelBox = data?.labelBox;
+  // After a drag the precomputed box is stale: put the same-size pill at the live
+  // edge midpoint, on the side opposite the step badge (below for LR, left for TB).
+  const labelBox =
+    moved && data?.labelBox
+      ? {
+          ...data.labelBox,
+          x:
+            direction === 'LR'
+              ? labelX - data.labelBox.width / 2
+              : labelX - data.labelBox.width - 14,
+          y:
+            direction === 'LR'
+              ? labelY + 14 - data.labelBox.height / 2
+              : labelY - data.labelBox.height / 2,
+        }
+      : data?.labelBox;
   const showLabel =
     Boolean(data?.label && labelBox) &&
     (!data?.compact || data?.isOverview || isActive);

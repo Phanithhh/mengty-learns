@@ -18,6 +18,26 @@
   cursor: default;
 }
 
+/* §7.4 one frame only: React Flow's built-in "group" type adds its own square
+   border around our rounded GroupNode panel, which read as a second, misaligned
+   frame. GroupNode draws the only frame. */
+.flow-v3-canvas .react-flow__node-group {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  box-shadow: none;
+}
+
+/* Readers can drag nodes to rearrange a diagram (Player "Reset" restores it). */
+.flow-v3-canvas .react-flow__node.draggable {
+  cursor: grab;
+}
+
+.flow-v3-canvas .react-flow__node.draggable.dragging {
+  cursor: grabbing;
+}
+
 .flow-v3-canvas .react-flow__edge-path {
   transition: stroke 200ms var(--ease-ios), stroke-width 200ms var(--ease-ios);
 }
