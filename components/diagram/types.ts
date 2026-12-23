@@ -93,6 +93,12 @@ export const FlowStepSchema = z.object({
   text: z.string().min(1, 'Step text is required'),
   kind: FlowEdgeKindSchema.default('request'),
   label: z.string().max(12, 'Edge label must be <= 12 characters').optional(),
+  /**
+   * Alternate path (IcePanel-style branch) this step belongs to, e.g. "Timeout".
+   * Steps without a path are shared by every path; the reader picks one path
+   * and steps through the shared steps plus that path's own steps, in order.
+   */
+  path: z.string().min(1).max(18, 'Path name must be <= 18 characters').optional(),
 });
 
 export type FlowStep = z.input<typeof FlowStepSchema>;
@@ -182,6 +188,15 @@ function validateNodesAndSteps(
   }
 
   validateGroups(groups, nodeIds, basePath, ctx);
+
+  const pathNames = new Set(steps.map((step) => step.path).filter(Boolean));
+  if (pathNames.size === 1) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: [...basePath, 'steps'],
+      message: `Steps name only one path ("${[...pathNames][0]}"). Alternate paths need at least two; drop "path" for a single route.`,
+    });
+  }
 
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i];

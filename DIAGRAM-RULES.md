@@ -38,6 +38,9 @@
 | 3.4 | The camera does **not** move on step change (no auto-pan), so readers keep their orientation. |
 | 3.5 | Zoom controls appear only when §3.3 pan mode is active. |
 | 3.6 | **Readers may rearrange a `<Flow>`:** nodes are draggable (groups never are). A dragged node stays inside the visible canvas, the camera never auto-pans, and edges touching it route live (smoothstep from the handles; the precomputed skip lane and pill box are dropped). A **Reset** button appears only after a drag and restores the computed layout. Positions are never persisted and reset on a variant, direction or width-bucket change. On touch screens (`pointer: coarse`) dragging is opt-in through the **Rearrange** toggle so page scrolling keeps working. The static `<Diagram>` stays non-interactive. |
+| 3.7 | **Edge bends:** every `<Flow>` edge has a bend handle at its midpoint (shown on canvas hover, while *Rearrange* is on, and always on a bent edge). Dragging it moves the edge's lane across the flow axis (LR: up/down, TB: left/right) and the edge routes orthogonally through the lane (rounded 8px corners, §5.1); double-click straightens it. The lane stays inside the visible canvas. Bends count as a rearrangement (Reset clears them) and are never persisted. Edge ends never reattach to another node, because that would change what the diagram says. The handle slides past the active badge, and badges and pills draw above handles. |
+| 3.8 | **Click to jump:** clicking a node goes to the first step (on the chosen path) that uses it; clicking an edge goes to the next step that draws it, cycling through repeats. A drag is never a click (4px threshold). |
+| 3.9 | **Expanded view:** the *Expand* button turns the card into a full-window dialog (Escape or the button closes it). The diagram gets the free height (the layout is centred, not re-zoomed past §3.3), and from 1024px the step list sits in a side panel beside the canvas; below 1024px it follows the controls. |
 
 ## 4. Nodes
 
@@ -49,6 +52,7 @@
 | 4.4 | **Dimming never touches text:** inactive nodes keep text at full contrast (≥ 4.5:1). Dim them with a muted border, a desaturated icon tile, and a background step only. **No `opacity` on the node element.** |
 | 4.5 | Active node: 2px accent ring + a subtle accent background tint (8%) + shadow. No scale jump above 1.02. |
 | 4.6 | Variant for "problem/bad" nodes: dashed border in `--border-strong` + a small "✕" badge. **Red is reserved for errors** and never used for "bad design". |
+| 4.7 | **Focus:** while stepping, nodes outside the active step step back (`--grouped` background, desaturated icon tile, no shadow) and the two active nodes keep the ring (§4.5). Nodes used only by another alternate path (§6.5) also get a dashed border. Text keeps full contrast either way (§4.4). |
 
 ## 5. Edges
 
@@ -63,6 +67,7 @@
 | 5.7 | The arrowhead is 10px and stops **4px before** the node border. One arrowhead per edge. |
 | 5.8 | **Every edge attaches to a node handle at both ends.** No free-floating ends and no arrows that stop in empty space. |
 | 5.9 | **Skip-rank edges** (an edge connecting nodes more than one rank apart) are allowed only when the content really skips the middle node. They're routed in a dedicated lane **≥ 24px clear** of the nodes they pass, enter the target from its side handle, and never run along or under another node's border. If the hop doesn't really skip the middle node, model it as separate edges. |
+| 5.10 | **Off-path edges** (drawn only by another alternate path, §6.5) stay visible but quieter: 1.25px, dotted (2 4), idle colour. They never show a badge. |
 
 ## 6. Step badges and labels
 
@@ -72,6 +77,7 @@
 | 6.2 | The badge sits at the edge midpoint, **offset 14px perpendicular to the line** (above for LR, right for TB). It must never cover a line junction, an arrowhead or a node. |
 | 6.3 | Optional edge labels (e.g. "HTTP", "SQL"): 12px / 500 pill with a card background and a 1px border. Max 12 characters. Pills prefer the midpoint opposite the badge, and the layout places them clear of nodes, group labels, badges, other pills, and canvas bounds (trying along-segment positions including segment bends). LR rank gaps widen to hold the widest pill plus clearance. Compact flows show only the active edge's pill while stepping, and a pill with no free spot is dropped (the step text names it). |
 | 6.4 | The full numbering lives in the step list (Player) and the `<ol>` fallback, matched by colour and number. |
+| 6.5 | **Alternate paths** (IcePanel-style branches): a step may name a `path` (≤ 18 characters, e.g. `'Reply lost'`). Steps without a path are shared. A flow that uses paths names **at least two**; the reader picks one with the *Path* chips and steps through the shared steps plus that path's steps, in authored order, numbered along the path. The first path named is the default. Deep links carry it (`?flow=…&step=…&path=…`). Switching path keeps the current step when it is shared, else goes back to the last shared step. The 8-step limit counts every step in the flow, across paths. |
 
 ## 7. Colour and theme
 
@@ -106,5 +112,6 @@
 - [ ] `rank`/`order` hints only, no pixel coordinates
 - [ ] Every step has a `title` (≤ 6 words) and `text` (≤ 2 lines)
 - [ ] Response steps marked `kind: 'response'` and errors `kind: 'error'`
+- [ ] A real fork (success vs timeout, cache hit vs miss) uses `path` on the branch-specific steps (§6.5), not one long story that mixes both outcomes
 - [ ] **Responses retrace the real path:** if the request went Browser → Gateway → API, the response goes API → Gateway → Browser (2 steps), not API → Browser directly. Draw a direct skip edge (§5.9) only when the system really bypasses the middle hop (e.g. a CDN, or direct server return).
 - [ ] `pnpm qa:diagrams` screenshots reviewed at 360 and 1280, light and dark

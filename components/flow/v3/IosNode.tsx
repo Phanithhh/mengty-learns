@@ -47,6 +47,8 @@ export interface IosNodeData extends Record<string, unknown> {
   isActive: boolean;
   isOverview: boolean;
   isError: boolean;
+  /** Used only by another alternate path than the one being walked. */
+  offPath?: boolean;
   width: number;
   height: number;
 }
@@ -63,7 +65,9 @@ const HIDDEN_HANDLE =
 export function IosNode({ data }: NodeProps<IosFlowNode>) {
   const Icon = ICON_MAP[data.icon] ?? Server;
   const tint = CATEGORY_STYLE[data.category] ?? CATEGORY_STYLE.service;
-  const isDimmed = !data.isOverview && !data.isActive;
+  // §4.4 focus: nodes outside the active step (or off the chosen path) step back.
+  // Only the frame, background and icon tile change; text keeps full contrast.
+  const isDimmed = Boolean(data.offPath) || (!data.isOverview && !data.isActive);
   const isProblem = data.variant === 'problem';
   const compact = data.compact ?? false;
 
@@ -77,8 +81,9 @@ export function IosNode({ data }: NodeProps<IosFlowNode>) {
         'transition-[transform,box-shadow,background-color,border-color] duration-200 ease-[var(--ease-ios)]',
         'motion-reduce:transition-none motion-reduce:transform-none',
         isDimmed
-          ? 'border border-border bg-card/85 shadow-none'
+          ? 'border border-border bg-grouped shadow-none'
           : 'border border-border bg-card shadow-xs',
+        data.offPath && 'border-dashed',
         isProblem && 'border-dashed border-[var(--border-strong)]',
         data.isActive && [
           'scale-[1.02] motion-reduce:scale-100 shadow-sm ring-2',
@@ -101,7 +106,7 @@ export function IosNode({ data }: NodeProps<IosFlowNode>) {
         className={cn(
           'flex shrink-0 items-center justify-center',
           compact ? 'h-7 w-7 rounded-[8px]' : 'h-9 w-9 rounded-[10px]',
-          isDimmed && 'saturate-50',
+          isDimmed && 'opacity-55 saturate-0',
         )}
         style={{ backgroundColor: tint.bg, color: tint.fg }}
         aria-hidden="true"

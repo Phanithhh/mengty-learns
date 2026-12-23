@@ -5,6 +5,8 @@ import type { ClientFlowGraph } from "./graph";
 export interface NodeOverrides {
   layoutId: string;
   positions: Record<string, XYPosition>;
+  /** Dragged edge bends: the lane coordinate per edge id (flow units). */
+  bends?: Record<string, number>;
 }
 
 export interface Rect {
@@ -38,28 +40,39 @@ export function clampToRect(
   };
 }
 
+/** True when the reader has moved anything away from the computed layout. */
+export function hasOverrides(overrides: Pick<NodeOverrides, 'positions' | 'bends'> | null): boolean {
+  if (!overrides) return false;
+  return Object.keys(overrides.positions).length > 0 || Object.keys(overrides.bends ?? {}).length > 0;
+}
+
 /**
- * Apply dragged positions to a computed graph. Diagram nodes become draggable
- * (groups never are). Edges touching a moved node are flagged `moved`, so the
- * edge drops its precomputed skip lane and label box and routes from the live
- * handle positions instead.
+ * Apply dragged positions and bends to a computed graph. Diagram nodes become
+ * draggable (groups never are). Edges touching a moved node are flagged
+ * `moved`, so the edge drops its precomputed skip lane and label box and routes
+ * from the live handle positions instead; a bent edge routes through its lane.
  */
 export function applyNodeOverrides(
   graph: ClientFlowGraph,
-  positions: Record<string, XYPosition> | null,
+  overrides: Pick<NodeOverrides, 'positions' | 'bends'> | null,
   draggable: boolean,
-): Pick<ClientFlowGraph, "nodes" | "edges"> {
-  const moved = positions ?? {};
+): Pick<ClientFlowGraph, 'nodes' | 'edges'> {
+  const moved = overrides?.positions ?? {};
+  const bends = overrides?.bends ?? {};
   const nodes = graph.nodes.map((node) => {
-    if (node.type !== "ios") return node;
+    if (node.type !== 'ios') return node;
     const position = moved[node.id];
     return { ...node, draggable, position: position ?? node.position };
   });
   const edges = graph.edges.map((edge) => {
-    if (!moved[edge.source] && !moved[edge.target]) return edge;
+    const bend = bends[edge.id];
+    const isMoved = Boolean(moved[edge.source] || moved[edge.target]);
+    if (!isMoved && bend === undefined) return edge;
     return {
       ...edge,
-      data: edge.data ? { ...edge.data, moved: true } : edge.data,
+      data: edge.data
+        ? { ...edge.data, ...(isMoved ? { moved: true } : {}), ...(bend !== undefined ? { bend } : {}) }
+        : edge.data,
     };
   });
   return { nodes, edges };

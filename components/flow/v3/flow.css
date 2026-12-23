@@ -47,3 +47,34 @@
     transition: none;
   }
 }
+
+/* Edge bend handles: hidden until the reader points at the canvas, always shown
+   on a bent edge and while rearranging on touch (.flow-v3-editing). */
+.flow-bend-handle {
+  opacity: 0;
+  transition: opacity 150ms var(--ease-ios);
+}
+
+.flow-v3-canvas:hover .flow-bend-handle,
+.flow-v3-editing .flow-bend-handle,
+.flow-bend-handle[data-bent] {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .flow-v3-canvas:not(.flow-v3-editing) .flow-bend-handle:not([data-bent]) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flow-bend-handle {
+    transition: none;
+  }
+}
+
+/* Edges are clickable: a click jumps to the step that draws the edge. */
+.flow-v3-canvas .react-flow__edge {
+  cursor: pointer;
+}

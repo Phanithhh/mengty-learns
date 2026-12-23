@@ -31,10 +31,13 @@ export function buildFlowDeepLinkRelative(
   hash: string,
   flowId: string,
   stepIndex: number,
+  path?: string | null,
 ): string {
   const params = new URLSearchParams(search);
   params.set('flow', flowId);
   params.set('step', String(stepIndex + 1));
+  if (path) params.set('path', path);
+  else params.delete('path');
   const qs = params.toString();
   return `${pathname}${qs ? `?${qs}` : ''}${hash}`;
 }
@@ -46,9 +49,12 @@ export function buildFlowDeepLinkUrl(
   href: string,
   flowId: string,
   stepIndex: number,
+  path?: string | null,
 ): string {
   const url = new URL(href);
   url.searchParams.set('flow', flowId);
   url.searchParams.set('step', String(stepIndex + 1));
+  if (path) url.searchParams.set('path', path);
+  else url.searchParams.delete('path');
   return url.toString();
 }
