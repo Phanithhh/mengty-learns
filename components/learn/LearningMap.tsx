@@ -1,11 +1,12 @@
 import { source } from '@/lib/source';
 import { LearningMapLazy } from './LearningMapLazy';
 import type { LearningMapItem } from './LearningMapClient';
-import { orderPages } from './learning-map-order';
+import { metaGroup, orderPages } from './learning-map-order';
 
 /**
- * Server component that builds the ordered beginner -> advanced path for a
- * section and delegates completion state to LearningMapClient.
+ * Server component that builds the ordered path for a section (sidebar groups
+ * when the section has them, otherwise beginner -> advanced) and delegates
+ * completion state to LearningMapClient.
  */
 export function LearningMap({ section }: { section: string }) {
   const pages = orderPages(
@@ -17,6 +18,7 @@ export function LearningMap({ section }: { section: string }) {
     title: page.data.title,
     level: page.data.level ?? 'intermediate',
     kind: page.data.kind ?? 'note',
+    group: metaGroup(page.slugs),
   }));
 
   return (
