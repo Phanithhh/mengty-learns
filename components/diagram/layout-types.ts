@@ -215,3 +215,68 @@ export function buildSkipRankPath(
   ].join(' ');
   return { path, labelX: laneCoord, labelY: midY };
 }
+
+/**
+ * Orthogonal path through a reader-chosen lane (a dragged edge bend): out of the
+ * source handle, across to the lane, along it, and into the target handle, with
+ * rounded corners. LR: the lane is a y coordinate; TB: an x coordinate. Works
+ * for lanes on either side of the nodes.
+ */
+export function buildBendPath(
+  sx: number,
+  sy: number,
+  tx: number,
+  ty: number,
+  direction: LayoutDirection,
+  laneCoord: number,
+): { path: string; labelX: number; labelY: number } {
+  const stepOut = 18;
+  let points: Array<[number, number]>;
+  let labelX: number;
+  let labelY: number;
+  if (direction === 'LR') {
+    const outDir = tx >= sx ? 1 : -1;
+    const x1 = sx + outDir * stepOut;
+    const x2 = tx - outDir * stepOut;
+    points = [[sx, sy], [x1, sy], [x1, laneCoord], [x2, laneCoord], [x2, ty], [tx, ty]];
+    labelX = (x1 + x2) / 2;
+    labelY = laneCoord;
+  } else {
+    const outDir = ty >= sy ? 1 : -1;
+    const y1 = sy + outDir * stepOut;
+    const y2 = ty - outDir * stepOut;
+    points = [[sx, sy], [sx, y1], [laneCoord, y1], [laneCoord, y2], [tx, y2], [tx, ty]];
+    labelX = laneCoord;
+    labelY = (y1 + y2) / 2;
+  }
+  return { path: roundedPolyline(points, EDGE_RADIUS), labelX, labelY };
+}
+
+/** SVG path through the points with each corner rounded (radius clamped to the segments). */
+export function roundedPolyline(points: Array<[number, number]>, radius: number): string {
+  const pts = points.filter(
+    (p, i) => i === 0 || p[0] !== points[i - 1][0] || p[1] !== points[i - 1][1],
+  );
+  if (pts.length < 2) return pts.length ? `M ${pts[0][0]} ${pts[0][1]}` : '';
+  const parts = [`M ${pts[0][0]} ${pts[0][1]}`];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [px, py] = pts[i - 1];
+    const [cx, cy] = pts[i];
+    const [nx, ny] = pts[i + 1];
+    const inLen = Math.hypot(cx - px, cy - py);
+    const outLen = Math.hypot(nx - cx, ny - cy);
+    const r = Math.min(radius, inLen / 2, outLen / 2);
+    if (r <= 0) {
+      parts.push(`L ${cx} ${cy}`);
+      continue;
+    }
+    const ax = cx - ((cx - px) / inLen) * r;
+    const ay = cy - ((cy - py) / inLen) * r;
+    const bx = cx + ((nx - cx) / outLen) * r;
+    const by = cy + ((ny - cy) / outLen) * r;
+    parts.push(`L ${ax} ${ay}`, `Q ${cx} ${cy} ${bx} ${by}`);
+  }
+  const last = pts[pts.length - 1];
+  parts.push(`L ${last[0]} ${last[1]}`);
+  return parts.join(' ');
+}
