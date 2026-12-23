@@ -7,6 +7,7 @@ import './flow.css';
 import {
   ReactFlow,
   ReactFlowProvider,
+  ViewportPortal,
   useReactFlow,
   type OnNodesChange,
   type XYPosition,
@@ -25,7 +26,7 @@ import type {
   FlowNode,
   ParsedFlowStep,
 } from '../types';
-import { GroupNode } from './GroupNode';
+import { GroupLabel, GroupNode } from './GroupNode';
 import { IosNode } from './IosNode';
 import { StepEdge } from './StepEdge';
 import { buildFlowGraphFromPrecomputed, type ClientFlowGraph } from './graph';
@@ -365,7 +366,21 @@ function FlowCanvasInner({
         maxZoom={2}
         proOptions={{ hideAttribution: true }}
         onMoveEnd={measureOverflow}
-      />
+      >
+        <ViewportPortal>
+          {graph.nodes.map((node) =>
+            node.type === 'group' ? (
+              <GroupLabel
+                key={node.id}
+                label={node.data.label}
+                x={node.position.x}
+                y={node.position.y}
+                width={node.data.width}
+              />
+            ) : null,
+          )}
+        </ViewportPortal>
+      </ReactFlow>
       {hasHorizontalOverflow && (
         <>
           {/* fade edge on the overflowing side (§3.3a) */}
