@@ -2,9 +2,11 @@
   "title": "Security",
   "pages": [
     "index",
+    "---Foundations---",
     "owasp-top-10",
     "asvs-5-overview",
     "threat-modeling",
+    "---Identity and access---",
     "authn-vs-authz",
     "passwords",
     "sessions-vs-jwt",
@@ -12,17 +14,20 @@
     "keycloak-realms-clients-roles",
     "sso-architecture-keycloak",
     "internal-vs-external-apis",
-    "compliance-pci-gdpr-soc2",
-    "pci-dss-for-developers",
+    "---Web attacks---",
     "xss-csp",
     "sql-injection",
     "csrf-ssrf",
     "security-headers",
     "file-uploads",
     "rate-limiting",
+    "---Secrets and supply chain---",
     "secrets-management",
     "encryption-kms-hsm",
-    "supply-chain"
+    "supply-chain",
+    "---Compliance---",
+    "compliance-pci-gdpr-soc2",
+    "pci-dss-for-developers"
   ],
   "icon": "security"
 }

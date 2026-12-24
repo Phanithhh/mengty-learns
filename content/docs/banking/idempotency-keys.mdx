@@ -80,11 +80,12 @@ A cheque number. If the same cheque is presented twice, the bank sees the number
   steps={[
     { edge: 'app->api', title: 'First attempt', text: 'POST with Idempotency-Key k-71, amount 25.00.', label: 'POST' },
     { edge: 'api->db', title: 'Pay and store key', text: 'Transfer row stores the key and the request hash.', label: 'INSERT' },
-    { edge: 'api->app', title: 'Reply lost', text: 'The network drops the 201. The app times out.', kind: 'error', label: 'lost' },
-    { edge: 'app->api', title: 'Retry, same key', text: 'Same key, same body.', label: 'POST' },
-    { edge: 'api->db', title: 'Key found', text: 'Same hash: no new payment.', label: 'SELECT' },
-    { edge: 'db->api', title: 'First result', text: 'The stored transfer id and time.', kind: 'response', label: 'found' },
-    { edge: 'api->app', title: 'Same receipt', text: '201 with the same transfer id. Money moved once.', kind: 'response', label: '201' },
+    { edge: 'api->app', title: 'Reply lost', text: 'The network drops the 201. The app times out.', kind: 'error', label: 'lost', path: 'Reply lost' },
+    { edge: 'app->api', title: 'Retry, same key', text: 'Same key, same body.', label: 'POST', path: 'Reply lost' },
+    { edge: 'api->db', title: 'Key found', text: 'Same hash: no new payment.', label: 'SELECT', path: 'Reply lost' },
+    { edge: 'db->api', title: 'First result', text: 'The stored transfer id and time.', kind: 'response', label: 'found', path: 'Reply lost' },
+    { edge: 'api->app', title: 'Same receipt', text: '201 with the same transfer id. Money moved once.', kind: 'response', label: '201', path: 'Reply lost' },
+    { edge: 'api->app', title: 'Receipt arrives', text: '201 with the transfer id. The key is never needed again.', kind: 'response', label: '201', path: 'Reply arrives' },
   ]}
 />
 

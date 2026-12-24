@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { compareRank, metaRank, orderPages, type LearningPageLike } from './learning-map-order';
+import { compareRank, isSeparator, metaGroup, metaRank, orderPages, type LearningPageLike } from './learning-map-order';
+import { groupItems, summaryLabel } from './learning-map-groups';
 
 interface TestPage extends LearningPageLike {
   url: string;
@@ -65,5 +66,41 @@ describe('learning map ordering', () => {
       'intermediate-note',
       'advanced-note',
     ]);
+  });
+
+  it('reads the sidebar group a page sits under', () => {
+    expect(metaGroup(['architecture', 'layered'])).toBe('Architecture styles');
+    expect(metaGroup(['architecture', 'design-a-payment-system'])).toBe('System design');
+    expect(metaGroup(['architecture', 'index'])).toBeNull();
+    expect(metaGroup(['english', 'g1', 'word-order'])).toBeNull();
+  });
+
+  it('orders a grouped flat section by the sidebar order, not by level', () => {
+    const slugs = metaPages('architecture').filter((entry) => !isSeparator(entry) && entry !== 'index');
+    const pages = slugs.map((slug, i) => page(['architecture', slug], i % 2 ? 'beginner' : 'advanced'));
+    expect(orderPages([...pages].reverse()).map((p) => p.slugs[1])).toEqual(slugs);
+  });
+
+  it('lists every page of a grouped section exactly once', () => {
+    for (const section of ['architecture', 'security', 'design', 'career', 'spring', 'banking']) {
+      const entries = metaPages(section).filter((entry) => !isSeparator(entry));
+      expect(new Set(entries).size).toBe(entries.length);
+      for (const entry of entries) {
+        expect(fs.existsSync(`content/docs/${section}/${entry}.mdx`)).toBe(true);
+      }
+    }
+  });
+
+  it('splits items into consecutive groups with continuous numbering', () => {
+    const items = [{ group: 'A' }, { group: 'A' }, { group: 'B' }, { group: 'C' }, { group: 'C' }];
+    const groups = groupItems(items);
+    expect(groups.map((g) => [g.label, g.start, g.items.length])).toEqual([
+      ['A', 0, 2],
+      ['B', 2, 1],
+      ['C', 3, 2],
+    ]);
+    expect(summaryLabel(items, groups)).toBe('5 pages · 3 groups');
+    const flat = [{}, {}];
+    expect(summaryLabel(flat, groupItems(flat))).toBe('2 pages · beginner to advanced');
   });
 });

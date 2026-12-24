@@ -7,7 +7,10 @@ import './flow.css';
 import {
   ReactFlow,
   ReactFlowProvider,
+  ViewportPortal,
   useReactFlow,
+  type OnNodesChange,
+  type XYPosition,
 } from '@xyflow/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '../../../lib/utils';
@@ -23,20 +26,33 @@ import type {
   FlowNode,
   ParsedFlowStep,
 } from '../types';
-import { GroupNode } from './GroupNode';
+import { GroupLabel, GroupNode } from './GroupNode';
 import { IosNode } from './IosNode';
 import { StepEdge } from './StepEdge';
 import { buildFlowGraphFromPrecomputed, type ClientFlowGraph } from './graph';
+import {
+  applyNodeOverrides,
+  clampToRect,
+  hasOverrides,
+  layoutIdentity,
+  type NodeOverrides,
+} from './drag';
+import { EdgeEditContext } from './edge-edit';
+import { applyStepState } from './step-state';
 
 export interface FlowCanvasControls {
   zoomIn: () => void;
   zoomOut: () => void;
   fitView: () => void;
+  /** Put every dragged node back where the layout placed it. */
+  resetLayout: () => void;
 }
 
 export interface FlowCanvasLayoutMeta {
   canvasHeight: number;
   panMode: boolean;
+  /** True once the reader has dragged a node away from the computed layout. */
+  rearranged: boolean;
 }
 
 export interface FlowCanvasProps {
@@ -51,6 +67,20 @@ export interface FlowCanvasProps {
   precomputed?: SerializedLayout[];
   onControlsReady?: (controls: FlowCanvasControls | null) => void;
   onLayoutChange?: (meta: FlowCanvasLayoutMeta) => void;
+  /** Readers may drag nodes and edge bends to rearrange the diagram (never persisted). */
+  draggable?: boolean;
+  /** Show bend handles without hover (touch "Rearrange" mode). */
+  editing?: boolean;
+  /**
+   * Reader position on an alternate path: original indices of the steps on the
+   * path and the index within them (-1 = overview). Defaults to every step.
+   */
+  stepState?: { onPath: number[]; position: number };
+  /** A node or edge was clicked (not dragged): jump to its step. */
+  onNodeSelect?: (nodeId: string) => void;
+  onEdgeSelect?: (edgeId: string) => void;
+  /** Taller area to centre the diagram in (full-screen view), px. */
+  minHeight?: number;
 }
 
 const NODE_TYPES = {
@@ -111,6 +141,12 @@ function FlowCanvasInner({
   precomputed,
   onControlsReady,
   onLayoutChange,
+  draggable = true,
+  editing = false,
+  stepState,
+  onNodeSelect,
+  onEdgeSelect,
+  minHeight,
 }: FlowCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const containerWidth = useContainerWidth(containerRef);
@@ -189,14 +225,94 @@ function FlowCanvasInner({
     reducedMotion,
   ]);
 
-  const { panMode, canvasHeight, direction, bounds, zoom } = graph;
+  const { panMode, direction, bounds, zoom } = graph;
+  // Full-screen view: centre the same layout in a taller area.
+  const canvasHeight = Math.max(graph.canvasHeight, minHeight ?? 0);
+  const layoutCanvasHeight = graph.canvasHeight;
+
+  // Dragged positions belong to one computed layout: a new variant, direction or
+  // width bucket starts from the clean layout again (no stale offsets).
+  const layoutId = layoutIdentity(flowKey, direction, bounds);
+  const [overrides, setOverrides] = useState<NodeOverrides>({ layoutId, positions: {}, bends: {} });
+  const current = overrides.layoutId === layoutId ? overrides : null;
+  const rearranged = hasOverrides(current);
+
+  const display = useMemo(() => {
+    const placed = applyNodeOverrides(graph, current, draggable);
+    const withPlacement = { ...graph, ...placed };
+    return stepState
+      ? applyStepState(withPlacement, steps, stepState.onPath, stepState.position)
+      : withPlacement;
+  }, [graph, current, draggable, stepState, steps]);
+
+  const visibleRect = useCallback(() => {
+    const vp = reactFlow.getViewport();
+    return {
+      x: -vp.x / vp.zoom,
+      y: -vp.y / vp.zoom,
+      width: containerWidth / vp.zoom,
+      height: canvasHeight / vp.zoom,
+    };
+  }, [reactFlow, containerWidth, canvasHeight]);
+
+  const setBend = useCallback(
+    (edgeId: string, laneCoord: number | null) => {
+      // Keep the lane inside the visible canvas (§3.1), 8px clear of its edge.
+      const rect = panMode ? null : visibleRect();
+      setOverrides((prev) => {
+        const base = prev.layoutId === layoutId ? prev : { layoutId, positions: {}, bends: {} };
+        const bends = { ...(base.bends ?? {}) };
+        if (laneCoord === null) {
+          delete bends[edgeId];
+        } else {
+          let lane = laneCoord;
+          if (rect) {
+            const lo = direction === 'LR' ? rect.y + 8 : rect.x + 8;
+            const hi = direction === 'LR' ? rect.y + rect.height - 8 : rect.x + rect.width - 8;
+            lane = Math.min(Math.max(lane, lo), hi);
+          }
+          bends[edgeId] = lane;
+        }
+        return { ...base, bends };
+      });
+    },
+    [panMode, visibleRect, layoutId, direction],
+  );
+  const edgeEdit = useMemo(() => ({ setBend, editable: draggable }), [setBend, draggable]);
+
+  const handleNodesChange = useCallback<OnNodesChange>(
+    (changes) => {
+      const moves = changes.getByType('position').filter((c) => c.position);
+      if (moves.length === 0) return;
+      // Keep dragged nodes inside the visible canvas so nothing is ever clipped
+      // (§3.1). In pan mode the canvas scrolls, so only the layout origin bounds it.
+      const visible = panMode ? null : visibleRect();
+      setOverrides((prev) => {
+        const base = prev.layoutId === layoutId ? prev : { layoutId, positions: {}, bends: {} };
+        const next: Record<string, XYPosition> = { ...base.positions };
+        for (const move of moves) {
+          const node = graph.nodes.find((n) => n.id === move.id);
+          if (!node || node.type !== 'ios') continue;
+          next[move.id] = visible
+            ? clampToRect(move.position!, node.data.width, node.data.height, visible)
+            : move.position!;
+        }
+        return { ...base, positions: next };
+      });
+    },
+    [panMode, visibleRect, layoutId, graph.nodes],
+  );
+
+  const resetLayout = useCallback(() => {
+    setOverrides({ layoutId, positions: {}, bends: {} });
+  }, [layoutId]);
   // §3.3a: pan hint only on MEASURED overflow, never when everything fits.
   const [hasHorizontalOverflow, setHasHorizontalOverflow] = useState(false);
   const [overflowSide, setOverflowSide] = useState<'left' | 'right' | null>(null);
 
   useEffect(() => {
-    onLayoutChange?.({ canvasHeight, panMode });
-  }, [canvasHeight, panMode, onLayoutChange]);
+    onLayoutChange?.({ canvasHeight: layoutCanvasHeight, panMode, rearranged });
+  }, [layoutCanvasHeight, panMode, rearranged, onLayoutChange]);
 
   useEffect(() => {
     onControlsReady?.({
@@ -207,9 +323,10 @@ function FlowCanvasInner({
           padding: FIT_PADDING,
           duration: reducedMotion ? 0 : 200,
         }),
+      resetLayout,
     });
     return () => onControlsReady?.(null);
-  }, [reactFlow, reducedMotion, onControlsReady]);
+  }, [reactFlow, reducedMotion, onControlsReady, resetLayout]);
 
   // Measure actual rendered overflow (§3.3a): only show pan hint when content really exceeds the canvas.
   const measureOverflow = useCallback(() => {
@@ -274,7 +391,7 @@ function FlowCanvasInner({
   return (
     <div
       ref={containerRef}
-      className="flow-v3-canvas relative h-full w-full"
+      className={cn('flow-v3-canvas relative h-full w-full', editing && 'flow-v3-editing')}
       onDoubleClick={() => {
         if (!panMode) {
           reactFlow.fitView({
@@ -285,12 +402,19 @@ function FlowCanvasInner({
         }
       }}
     >
+      <EdgeEditContext.Provider value={edgeEdit}>
       <ReactFlow
-        nodes={graph.nodes}
-        edges={graph.edges}
+        nodes={display.nodes}
+        edges={display.edges}
         nodeTypes={NODE_TYPES}
         edgeTypes={EDGE_TYPES}
-        nodesDraggable={false}
+        onNodesChange={handleNodesChange}
+        onNodeDragStop={measureOverflow}
+        onNodeClick={onNodeSelect ? (_e, node) => node.type === 'ios' && onNodeSelect(node.id) : undefined}
+        onEdgeClick={onEdgeSelect ? (_e, edge) => onEdgeSelect(edge.id) : undefined}
+        nodesDraggable={draggable}
+        nodeDragThreshold={4}
+        autoPanOnNodeDrag={false}
         nodesConnectable={false}
         elementsSelectable={false}
         zoomOnScroll={false}
@@ -303,7 +427,22 @@ function FlowCanvasInner({
         maxZoom={2}
         proOptions={{ hideAttribution: true }}
         onMoveEnd={measureOverflow}
-      />
+      >
+        <ViewportPortal>
+          {graph.nodes.map((node) =>
+            node.type === 'group' ? (
+              <GroupLabel
+                key={node.id}
+                label={node.data.label}
+                x={node.position.x}
+                y={node.position.y}
+                width={node.data.width}
+              />
+            ) : null,
+          )}
+        </ViewportPortal>
+      </ReactFlow>
+      </EdgeEditContext.Provider>
       {hasHorizontalOverflow && (
         <>
           {/* fade edge on the overflowing side (§3.3a) */}

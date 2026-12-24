@@ -117,7 +117,7 @@ The rate board at a branch is a printed sheet (the cache) copied from the treasu
   nodes={[
     { id: 'app', label: 'API Service', subtitle: 'Reads cache first', icon: 'pod', category: 'service', rank: 0, order: 0 },
     { id: 'redis', label: 'Redis Cache', subtitle: 'In-memory KV', icon: 'db', category: 'data', rank: 1, order: 0 },
-    { id: 'db', label: 'Primary DB', subtitle: 'Source of truth', icon: 'db', category: 'concrete', rank: 2, order: 0 },
+    { id: 'db', label: 'Primary DB', subtitle: 'Source of truth', icon: 'db', category: 'concrete', rank: 1, order: 1 },
   ]}
   steps={[
     { edge: 'app->redis', title: 'Check Redis for key', text: 'The API asks Redis for fx:board before touching the database.', label: 'GET key' },

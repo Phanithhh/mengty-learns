@@ -156,16 +156,6 @@ function DiagramStage({
                   stroke="var(--border)"
                   strokeWidth={1}
                 />
-                <text
-                  x={group.x + 16}
-                  y={group.y + 22}
-                  fill="var(--muted-foreground)"
-                  fontSize={11}
-                  fontWeight={600}
-                  letterSpacing="0.06em"
-                >
-                  {group.label.toUpperCase()}
-                </text>
               </g>
             ))}
 
@@ -254,6 +244,26 @@ function DiagramStage({
                 </g>
               );
             })}
+
+            {/* §5.5: group labels sit above the edges, with a halo in the group's own
+                fill, so an edge entering a group runs behind its label, not through it. */}
+            {computed.groups.map((group) => (
+              <text
+                key={`label-${group.id}`}
+                x={group.x + 16}
+                y={group.y + 22}
+                fill="var(--muted-foreground)"
+                stroke="color-mix(in oklab, var(--card) 55%, var(--grouped))"
+                strokeWidth={5}
+                strokeLinejoin="round"
+                paintOrder="stroke"
+                fontSize={11}
+                fontWeight={600}
+                letterSpacing="0.06em"
+              >
+                {group.label.toUpperCase()}
+              </text>
+            ))}
           </g>
         </svg>
 

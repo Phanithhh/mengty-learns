@@ -3,16 +3,20 @@
   "icon": "platform",
   "pages": [
     "index",
+    "---Platform design---",
     "secure-deployment-platform",
     "security-baseline",
-    "ansible-essentials",
+    "---Edge and access---",
     "nginx-edge",
     "api-gateway-kong-gravitee",
-    "vault-secrets",
     "vpn-private-access",
+    "---Automation and secrets---",
+    "ansible-essentials",
+    "vault-secrets",
+    "devsecops-pipeline",
+    "---Observability---",
     "prometheus-grafana",
     "elk-logging",
-    "devsecops-pipeline",
     "slo-and-runbooks"
   ]
 }

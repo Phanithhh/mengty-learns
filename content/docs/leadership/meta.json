@@ -3,18 +3,21 @@
   "icon": "leadership",
   "pages": [
     "index",
+    "---Stepping up---",
     "becoming-a-team-lead",
-    "clarity-and-alignment",
-    "delegation-and-ownership",
+    "first-90-days",
+    "t-shaped-leader-and-roadmap",
+    "---People---",
     "communication-and-listening",
     "coaching-feedback-growth",
     "trust-safety-conflict",
+    "delegation-and-ownership",
+    "---Running the team---",
+    "clarity-and-alignment",
     "decision-making",
     "operating-rhythm",
     "stakeholder-communication",
     "incident-leadership",
-    "engineering-health-metrics",
-    "t-shaped-leader-and-roadmap",
-    "first-90-days"
+    "engineering-health-metrics"
   ]
 }

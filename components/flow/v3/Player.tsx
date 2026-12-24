@@ -6,12 +6,16 @@ import {
   ChevronRight,
   Link2,
   Maximize2,
+  Minimize2,
   Minus,
   MoreHorizontal,
+  Move,
   Pause,
   Play,
   Plus,
   RotateCcw,
+  Scan,
+  Undo2,
 } from 'lucide-react';
 import {
   Component,
@@ -44,6 +48,12 @@ import type {
 } from '../types';
 import type { PrecomputedLayoutsByVariant } from '../../diagram/layout-types';
 import type { FlowCanvasControls, FlowCanvasLayoutMeta } from './FlowCanvas';
+import {
+  firstStepForNode,
+  listPaths,
+  nextStepForEdge,
+  pathStepIndices,
+} from './step-state';
 
 const STEP_INTERVAL_MS = 2200;
 
@@ -76,6 +86,30 @@ function usePrefersReducedMotion(): boolean {
     getReducedMotionSnapshot,
     () => false,
   );
+}
+
+function subscribeCoarsePointer(callback: () => void): () => void {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return () => {};
+  }
+  const mq = window.matchMedia('(pointer: coarse)');
+  mq.addEventListener('change', callback);
+  return () => mq.removeEventListener('change', callback);
+}
+
+function getCoarsePointerSnapshot(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(pointer: coarse)').matches;
+}
+
+/**
+ * Touch screens scroll the page with the same gesture that would drag a node,
+ * so there node dragging is opt-in through the "Rearrange" toggle.
+ */
+function useCoarsePointer(): boolean {
+  return useSyncExternalStore(subscribeCoarsePointer, getCoarsePointerSnapshot, () => false);
 }
 
 function getStepHeadline(step: ParsedFlowStep, index: number): string {
@@ -134,15 +168,30 @@ export function Player({
     () => activeVariant?.groups ?? propGroups ?? [],
     [activeVariant, propGroups],
   );
-  const steps: ParsedFlowStep[] = useMemo(
+  const allSteps: ParsedFlowStep[] = useMemo(
     () => activeVariant?.steps ?? propSteps ?? [],
     [activeVariant, propSteps],
+  );
+  // Alternate paths (IcePanel-style branches): the reader walks the shared steps
+  // plus one path's own steps. `steps` below is that path-local list, so the
+  // player, dots, caption and step list number steps along the chosen path.
+  const paths = useMemo(() => listPaths(allSteps), [allSteps]);
+  const [chosenPath, setChosenPath] = useState<string | null>(null);
+  const hasPaths = paths.length > 0;
+  const activePath = chosenPath && paths.includes(chosenPath) ? chosenPath : (paths[0] ?? null);
+  const onPath = useMemo(() => pathStepIndices(allSteps, activePath), [allSteps, activePath]);
+  const steps: ParsedFlowStep[] = useMemo(
+    () => onPath.map((idx) => allSteps[idx]),
+    [onPath, allSteps],
   );
   const layoutMode: FlowLayoutMode = activeVariant?.layout ?? propLayout;
   const preferredDirection: FlowDirection | undefined = activeVariant?.direction ?? propDirection;
 
   // -1 = Overview start state, 0..steps.length-1 = active step
   const [stepIndex, setStepIndex] = useState<number>(-1);
+  const stepState = useMemo(() => ({ onPath, position: stepIndex }), [onPath, stepIndex]);
+  const [expanded, setExpanded] = useState<boolean>(false);
+  const [expandedHeight, setExpandedHeight] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [menuOpen, setMenuOpen] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
@@ -150,7 +199,11 @@ export function Player({
   const [layoutMeta, setLayoutMeta] = useState<FlowCanvasLayoutMeta>({
     canvasHeight: 320,
     panMode: false,
+    rearranged: false,
   });
+  const coarsePointer = useCoarsePointer();
+  const [rearrangeOn, setRearrangeOn] = useState<boolean>(false);
+  const nodesDraggable = !coarsePointer || rearrangeOn;
 
   const canvasContainerRef = useRef<HTMLDivElement | null>(null);
   const canvasControlsRef = useRef<FlowCanvasControls | null>(null);
@@ -165,7 +218,9 @@ export function Player({
 
   const handleLayoutChange = useCallback((meta: FlowCanvasLayoutMeta) => {
     setLayoutMeta((prev) =>
-      prev.canvasHeight === meta.canvasHeight && prev.panMode === meta.panMode
+      prev.canvasHeight === meta.canvasHeight &&
+      prev.panMode === meta.panMode &&
+      prev.rearranged === meta.rearranged
         ? prev
         : meta,
     );
@@ -198,11 +253,16 @@ export function Player({
   useEffect(() => {
     if (hasMountedDeepLinkRef.current) return;
     hasMountedDeepLinkRef.current = true;
-    const parsed = parseFlowDeepLink(window.location.search, id, steps.length);
+    const params = new URLSearchParams(window.location.search);
+    const linkedPath = params.get('flow') === id ? params.get('path') : null;
+    const path = linkedPath && paths.includes(linkedPath) ? linkedPath : activePath;
+    if (path !== activePath) setChosenPath(path);
+    const count = pathStepIndices(allSteps, path).length;
+    const parsed = parseFlowDeepLink(window.location.search, id, count);
     if (parsed !== null) {
       setStepIndex(parsed);
     }
-  }, [id, steps.length]);
+  }, [id, allSteps, paths, activePath]);
 
   const syncDeepLink = useCallback(
     (nextIndex: number) => {
@@ -213,10 +273,11 @@ export function Player({
         window.location.hash,
         id,
         nextIndex,
+        activePath,
       );
       window.history.replaceState(null, '', nextUrl);
     },
-    [id],
+    [id, activePath],
   );
 
   const goToStep = useCallback(
@@ -239,14 +300,84 @@ export function Player({
 
       setIsPlaying(false);
       setActiveVariantId(next.id);
-      if (stepIndex >= 0 && next.steps.length === steps.length) {
+      setChosenPath(null);
+      if (stepIndex >= 0 && next.steps.length === allSteps.length && listPaths(next.steps).length === 0) {
         syncDeepLink(stepIndex);
       } else {
         setStepIndex(-1);
       }
     },
-    [variants, activeVariant?.id, stepIndex, steps.length, syncDeepLink],
+    [variants, activeVariant?.id, stepIndex, allSteps.length, syncDeepLink],
   );
+
+  // Switching path keeps the reader on the shared steps they have seen: stay on
+  // the same step when it is shared, else go back to the last shared one.
+  const handlePathChange = useCallback(
+    (path: string) => {
+      if (path === activePath) return;
+      setIsPlaying(false);
+      const current = stepIndex >= 0 ? onPath[stepIndex] : undefined;
+      const nextOnPath = pathStepIndices(allSteps, path);
+      let nextIndex = -1;
+      if (current !== undefined) {
+        nextIndex = nextOnPath.indexOf(current);
+        if (nextIndex < 0) {
+          nextIndex = nextOnPath.findLastIndex((idx) => idx < current && !allSteps[idx].path);
+        }
+      }
+      setChosenPath(path);
+      setStepIndex(nextIndex);
+    },
+    [activePath, stepIndex, onPath, allSteps],
+  );
+
+  // Click a node or an edge on the canvas: jump to the step that uses it.
+  const handleNodeSelect = useCallback(
+    (nodeId: string) => {
+      const target = firstStepForNode(allSteps, onPath, nodeId);
+      if (target >= 0) goToStep(target);
+    },
+    [allSteps, onPath, goToStep],
+  );
+  const handleEdgeSelect = useCallback(
+    (edgeId: string) => {
+      const target = nextStepForEdge(allSteps, onPath, edgeId, stepIndex);
+      if (target >= 0) goToStep(target);
+    },
+    [allSteps, onPath, stepIndex, goToStep],
+  );
+
+  // Expanded view: the card fills the window, the diagram gets the free height
+  // and, from 1024px, the step list sits beside it. Escape closes it.
+  useEffect(() => {
+    if (!expanded) return;
+    // Leave room for the header, path chips, caption and controls on screen.
+    const chrome = 300 + (hasPaths ? 44 : 0);
+    const measure = () => setExpandedHeight(Math.max(320, window.innerHeight - chrome));
+    measure();
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') setExpanded(false);
+    };
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('resize', measure);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = overflow;
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [expanded, hasPaths]);
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const wasExpandedRef = useRef(false);
+  useEffect(() => {
+    // Keep keyboard stepping working after opening or closing the expanded view.
+    if (expanded !== wasExpandedRef.current) sectionRef.current?.focus({ preventScroll: true });
+    wasExpandedRef.current = expanded;
+  }, [expanded]);
+  const canvasHeight = expanded
+    ? Math.max(layoutMeta.canvasHeight, expandedHeight)
+    : layoutMeta.canvasHeight;
 
   // Fixed ~2.2s autoplay timer
   useEffect(() => {
@@ -310,7 +441,7 @@ export function Player({
   const handleCopyLink = useCallback(async () => {
     if (typeof window === 'undefined') return;
     const targetStep = stepIndex >= 0 ? stepIndex : 0;
-    const url = buildFlowDeepLinkUrl(window.location.href, id, targetStep);
+    const url = buildFlowDeepLinkUrl(window.location.href, id, targetStep, activePath);
     try {
       await navigator.clipboard.writeText(url);
       setCopied(true);
@@ -321,7 +452,7 @@ export function Player({
     } catch {
       setMenuOpen(false);
     }
-  }, [id, stepIndex]);
+  }, [id, stepIndex, activePath]);
 
   const activeStep = !isOverview ? steps[stepIndex] : undefined;
   const activeHeadline = activeStep ? getStepHeadline(activeStep, stepIndex) : '';
@@ -331,13 +462,21 @@ export function Player({
 
   return (
     <section
+      ref={sectionRef}
       id={`flow-${id}`}
       tabIndex={0}
-      role="region"
+      role={expanded ? 'dialog' : 'region'}
+      aria-modal={expanded || undefined}
       aria-label={title ?? `Process flow ${id}`}
       onKeyDown={handleKeyDown}
-      className="my-6 rounded-card bg-card p-4 shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-5"
+      className={cn(
+        'bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        expanded
+          ? 'fixed inset-0 z-50 m-0 !max-h-none overflow-y-auto p-4 sm:p-6 lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-6'
+          : 'my-6 rounded-card p-4 shadow-sm sm:p-5',
+      )}
     >
+      <div className="min-w-0">
       {hasVariants && variants && (
         <div className="mb-3 [&>div]:w-full sm:[&>div]:w-auto [&>div>button]:flex-1 sm:[&>div>button]:flex-initial">
           <SegmentedControl
@@ -355,6 +494,34 @@ export function Player({
         </h3>
 
         <div className="relative flex shrink-0 items-center gap-1">
+          {layoutMeta.rearranged && (
+            <button
+              type="button"
+              onClick={() => canvasControlsRef.current?.resetLayout()}
+              disabled={!hasCanvasControls}
+              aria-label="Reset layout"
+              title="Reset layout"
+              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-control px-2 text-footnote font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-40"
+            >
+              <Undo2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+              <span className="hidden sm:inline">Reset</span>
+            </button>
+          )}
+          {coarsePointer && (
+            <button
+              type="button"
+              onClick={() => setRearrangeOn((prev) => !prev)}
+              aria-pressed={rearrangeOn}
+              aria-label="Rearrange nodes"
+              title="Rearrange nodes"
+              className={cn(
+                'inline-flex h-8 w-8 items-center justify-center rounded-control transition-colors hover:bg-secondary hover:text-foreground',
+                rearrangeOn ? 'bg-primary-soft text-primary' : 'text-muted-foreground',
+              )}
+            >
+              <Move className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          )}
           {layoutMeta.panMode && (
             <>
               <button
@@ -389,6 +556,20 @@ export function Player({
 
           <button
             type="button"
+            onClick={() => setExpanded((prev) => !prev)}
+            aria-label={expanded ? 'Close expanded view' : 'Expand diagram'}
+            title={expanded ? 'Close (Esc)' : 'Expand'}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-control text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+          >
+            {expanded ? (
+              <Minimize2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+            ) : (
+              <Scan className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setMenuOpen((prev) => !prev)}
             aria-label="Flow options"
             aria-expanded={menuOpen}
@@ -420,41 +601,72 @@ export function Player({
         </div>
       </div>
 
+      {paths.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Alternate paths">
+          <span className="mr-1 text-footnote font-medium text-muted-foreground">Path</span>
+          {paths.map((path) => {
+            const isOn = path === activePath;
+            return (
+              <button
+                key={path}
+                type="button"
+                onClick={() => handlePathChange(path)}
+                aria-pressed={isOn}
+                className={cn(
+                  'inline-flex min-h-8 items-center rounded-pill border px-3 text-footnote font-medium transition-colors',
+                  isOn
+                    ? 'border-primary bg-primary-soft text-primary'
+                    : 'border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground',
+                )}
+              >
+                {path}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Canvas */}
       <div
         ref={canvasContainerRef}
-        style={{ height: layoutMeta.canvasHeight }}
+        style={{ height: canvasHeight }}
         className="relative w-full overflow-hidden rounded-panel bg-grouped"
       >
         {shouldLoadCanvas ? (
           <FlowCanvasErrorBoundary
             fallback={
               <div className="relative h-full w-full">
-                <FlowSkeleton nodes={nodes} steps={steps} title={title} />
+                <FlowSkeleton nodes={nodes} steps={allSteps} title={title} />
                 <p className="absolute bottom-2 left-3 rounded-pill border bg-card/90 px-2.5 py-1 text-caption-1 text-muted-foreground">
                   Interactive flow unavailable offline — showing static diagram.
                 </p>
               </div>
             }
           >
-            <Suspense fallback={<FlowSkeleton nodes={nodes} steps={steps} title={title} />}>
+            <Suspense fallback={<FlowSkeleton nodes={nodes} steps={allSteps} title={title} />}>
               <LazyFlowCanvas
                 flowKey={`${id}-${activeVariant?.id ?? 'default'}`}
                 nodes={nodes}
-                steps={steps}
+                steps={allSteps}
                 groups={groups}
                 layoutMode={layoutMode}
                 direction={preferredDirection}
-                activeStepIndex={stepIndex}
+                activeStepIndex={stepIndex >= 0 ? (onPath[stepIndex] ?? -1) : -1}
+                stepState={stepState}
+                onNodeSelect={handleNodeSelect}
+                onEdgeSelect={handleEdgeSelect}
+                editing={coarsePointer && rearrangeOn}
+                minHeight={expanded ? expandedHeight : undefined}
                 reducedMotion={reducedMotion}
                 precomputed={precomputedLayouts?.[activeVariant?.id ?? 'default']}
                 onControlsReady={handleControlsReady}
                 onLayoutChange={handleLayoutChange}
+                draggable={nodesDraggable}
               />
             </Suspense>
           </FlowCanvasErrorBoundary>
         ) : (
-          <FlowSkeleton nodes={nodes} steps={steps} title={title} />
+          <FlowSkeleton nodes={nodes} steps={allSteps} title={title} />
         )}
       </div>
 
@@ -591,7 +803,59 @@ export function Player({
         </button>
       </div>
 
-      {/* Server-rendered <details> grouped list */}
+      </div>
+
+      {expanded ? (
+        <aside aria-label="Steps" className="mt-4 lg:mt-0 lg:max-h-[calc(100dvh-3rem)] lg:overflow-y-auto">
+          <h4 className="m-0 mb-2 text-footnote font-semibold uppercase tracking-wide text-muted-foreground">
+            {activePath ? `${activePath} · ` : ''}{steps.length} steps
+          </h4>
+          <ol className="m-0 mt-2 list-none divide-y divide-separator overflow-hidden rounded-panel bg-grouped p-0">
+            {steps.map((step, idx) => {
+              const isCurrent = idx === stepIndex;
+              const headline = getStepHeadline(step, idx);
+              return (
+                <li key={`${step.edge}-${idx}`} className="m-0 p-0">
+                    <button
+                      type="button"
+                      onClick={() => goToStep(idx)}
+                      className={cn(
+                        'flex min-h-tap w-full items-start gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-secondary/70',
+                        isCurrent && 'bg-secondary',
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'mt-0.5 inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-pill px-1.5 text-[11px] font-semibold tabular-nums',
+                          isCurrent
+                              ? step.kind === 'error'
+                                ? 'bg-destructive text-destructive-foreground'
+                                : 'bg-primary text-primary-foreground'
+                              : 'bg-card text-muted-foreground',
+                        )}
+                      >
+                        {idx + 1}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-subheadline font-semibold text-foreground">
+                          {headline}
+                          {step.path && (
+                            <span className="ml-2 inline-flex items-center rounded-pill bg-primary-soft px-1.5 align-[1px] text-caption-2 font-medium text-primary">
+                              {step.path}
+                            </span>
+                          )}
+                        </span>
+                        <span className="block text-footnote text-muted-foreground">
+                          {step.text}
+                        </span>
+                      </span>
+                    </button>
+                </li>
+              );
+            })}
+          </ol>
+        </aside>
+      ) : (
       <details className="mt-3 group">
         <summary className="inline-flex min-h-tap cursor-pointer list-none items-center gap-1.5 text-subheadline font-medium text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
           <span className="inline-block transition-transform duration-200 group-open:rotate-90 motion-reduce:transition-none">
@@ -629,6 +893,11 @@ export function Player({
                   <span className="min-w-0 flex-1">
                     <span className="block text-subheadline font-semibold text-foreground">
                       {headline}
+                      {step.path && (
+                        <span className="ml-2 inline-flex items-center rounded-pill bg-primary-soft px-1.5 align-[1px] text-caption-2 font-medium text-primary">
+                          {step.path}
+                        </span>
+                      )}
                     </span>
                     <span className="block text-footnote text-muted-foreground">
                       {step.text}
@@ -640,6 +909,7 @@ export function Player({
           })}
         </ol>
       </details>
+      )}
     </section>
   );
 }

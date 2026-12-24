@@ -23,6 +23,29 @@ export function readMetaOrder(dir: string): string[] {
   }
 }
 
+const SEPARATOR = /^---(?:\[[^\]]+\])?(.+)---$/;
+
+/** True for a sidebar group label entry (`---Label---`) in meta.json. */
+export function isSeparator(entry: string): boolean {
+  return entry.startsWith('---');
+}
+
+/**
+ * The sidebar group a page sits under: the label of the nearest `---Label---`
+ * above it in its folder's meta.json, or null when the folder has no groups.
+ */
+export function metaGroup(slugs: string[]): string | null {
+  if (slugs.length < 2) return null;
+  const order = readMetaOrder(slugs.slice(0, -1).join('/'));
+  let label: string | null = null;
+  for (const entry of order) {
+    const match = SEPARATOR.exec(entry);
+    if (match) label = match[1].trim();
+    else if (entry === slugs[slugs.length - 1]) return label;
+  }
+  return null;
+}
+
 /** Position of a page in the sidebar: its index in meta.json at every folder level. */
 export function metaRank(slugs: string[]): number[] {
   const rank: number[] = [];
@@ -42,11 +65,15 @@ export function compareRank(a: number[], b: number[]): number {
 }
 
 /**
- * A section split into subfolders (e.g. english/g1, g2, g3) is a curriculum:
- * follow the sidebar order. A flat section goes beginner -> advanced first.
+ * A section split into subfolders (e.g. english/g1, g2, g3) or into sidebar
+ * groups (`---Label---`) is a curriculum: follow the sidebar order. A flat,
+ * ungrouped section goes beginner -> advanced first.
  */
 export function orderPages<T extends LearningPageLike>(all: T[]): T[] {
-  const nested = all.some((page) => page.slugs.length > 2);
+  const grouped = all.some((page) =>
+    readMetaOrder(page.slugs.slice(0, -1).join('/')).some(isSeparator),
+  );
+  const nested = grouped || all.some((page) => page.slugs.length > 2);
   return all
     .map((page) => ({ page, rank: metaRank(page.slugs) }))
     .sort((a, b) => {

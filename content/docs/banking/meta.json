@@ -2,21 +2,24 @@
   "title": "Banking",
   "icon": "banking",
   "pages": [
+    "---Core ledger---",
     "how-a-bank-system-fits-together",
     "double-entry-ledger",
+    "available-vs-ledger-balance",
+    "end-of-day-batch",
+    "---Payments---",
     "safe-money-transfer",
     "idempotency-keys",
     "payment-states-and-timeouts",
     "clearing-settlement-nostro",
     "reconciliation",
-    "available-vs-ledger-balance",
-    "end-of-day-batch",
+    "khqr-and-bakong-overview",
+    "---Controls and compliance---",
     "audit-trail",
     "maker-checker",
     "step-up-authentication",
     "kyc-aml-for-developers",
-    "khqr-and-bakong-overview",
-    "change-and-release",
-    "regulation-for-developers"
+    "regulation-for-developers",
+    "change-and-release"
   ]
 }

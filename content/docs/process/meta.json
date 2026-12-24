@@ -2,21 +2,25 @@
   "title": "Process",
   "pages": [
     "index",
+    "---Ways of working---",
     "scrum-kanban-waterfall",
     "project-kickoff-checklist",
     "idea-to-production",
+    "retrospectives",
+    "---Planning and decisions---",
     "prd-and-user-stories",
+    "estimation-and-prioritization",
     "raci",
     "adr",
+    "tech-debt-tracking",
+    "---Quality and testing---",
     "dor-dod-quality-gates",
     "code-review",
     "testing-strategy",
     "e2e-playwright-cypress",
     "contract-testing",
-    "incident-management",
-    "retrospectives",
-    "estimation-and-prioritization",
-    "tech-debt-tracking"
+    "---Operations---",
+    "incident-management"
   ],
   "icon": "process"
 }

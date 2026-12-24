@@ -75,7 +75,7 @@ With **OIDC**, GitHub acts as an Identity Provider (IdP) and signs a short-lived
   nodes={[
     { id: 'job', label: 'GH Actions Job', subtitle: 'id-token: write', icon: 'ci', category: 'client', rank: 0, order: 0 },
     { id: 'oidc', label: 'GitHub OIDC', subtitle: 'Signs JWT', icon: 'gateway', category: 'edge', rank: 1, order: 0 },
-    { id: 'sts', label: 'Cloud STS / IAM', subtitle: 'Checks sub & aud', icon: 'service', category: 'service', rank: 2, order: 0 },
+    { id: 'sts', label: 'Cloud STS / IAM', subtitle: 'Checks sub & aud', icon: 'service', category: 'service', rank: 1, order: 1 },
   ]}
   steps={[
     { edge: 'job->oidc', title: 'Request job OIDC token', text: 'Job with id-token: write asks GitHub OIDC for a JWT scoped to this run.', label: 'Request JWT' },
